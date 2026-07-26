@@ -17,6 +17,18 @@ test("chunk by bytes", () => {
   assert.equal(batches.length, 3);
 });
 
+test("single oversized message is truncated at a valid UTF-8 boundary", () => {
+  const message = { role: "assistant", content: "中".repeat(11000), marker: "keep" };
+  const batches = chunkMessages([message]);
+  const saved = batches[0][0];
+
+  assert.equal(batches.length, 1);
+  assert.ok(Buffer.byteLength(saved.content, "utf8") <= 32000);
+  assert.ok(!saved.content.includes("�"));
+  assert.equal(saved.marker, "keep");
+  assert.equal(saved.content, "中".repeat(Math.floor(32000 / 3)));
+});
+
 test("addMemories text writes with concrete scope and sync flag", async () => {
   const c = makeFakeClient({ addMemories: {} });
   const scope = { appId: "a", tenantId: "t", agentId: "g", runId: "r" };
