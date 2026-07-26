@@ -14,6 +14,7 @@ test("apiKey mode ok", () => {
   assert.equal(r.config.auth.apiKey, "k");
   assert.equal(r.config.storeName, "claude_code_mem");
   assert.equal(r.config.searchTopK, 5);
+  assert.equal(r.config.retrievalEnabled, true);
   assert.equal(r.config.dream.applyMode, "safe_auto");
 });
 
@@ -48,4 +49,14 @@ test("overrides parse numbers and booleans", () => {
   assert.equal(r.config.searchTopK, 8);
   assert.equal(r.config.enableRerank, false);
   assert.equal(r.config.dream.confidence, 0.7);
+});
+
+test("automatic retrieval can be disabled and env overrides file", () => {
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_RETRIEVAL_ENABLED: "false",
+  }, { retrievalEnabled: true });
+  assert.equal(r.ok, true);
+  assert.equal(r.config.retrievalEnabled, false);
 });
