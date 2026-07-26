@@ -8900,11 +8900,24 @@ ${lines.join("\n")}`;
 
 // src/core/add.mjs
 var bytes = (s) => Buffer.byteLength(String(s ?? ""), "utf8");
+function truncateUtf8(value, maxBytes) {
+  const text2 = String(value ?? "");
+  const buf = Buffer.from(text2, "utf8");
+  if (buf.length <= maxBytes) return text2;
+  let end = maxBytes;
+  while (end > 0 && (buf[end] & 192) === 128) end--;
+  return buf.subarray(0, end).toString("utf8");
+}
+function normalizeMessage(message, maxBytes) {
+  const content = truncateUtf8(message?.content, maxBytes);
+  return content === message?.content ? message : { ...message, content };
+}
 function chunkMessages(messages, maxCount = 20, maxBytes = 32e3) {
   const batches = [];
   let cur = [];
   let curBytes = 0;
-  for (const m of messages) {
+  for (const input of messages) {
+    const m = normalizeMessage(input, maxBytes);
     const b = bytes(m.content);
     if (cur.length > 0 && (cur.length >= maxCount || curBytes + b > maxBytes)) {
       batches.push(cur);

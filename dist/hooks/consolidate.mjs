@@ -2028,6 +2028,10 @@ async function runDream(client, config, {
 import fs2 from "node:fs";
 import os3 from "node:os";
 import path2 from "node:path";
+var LOCK_WAIT_MS = 5e3;
+var LOCK_STALE_MS = 3e4;
+var LOCK_RETRY_MS = 10;
+var WAITER = new Int32Array(new SharedArrayBuffer(4));
 function stateDir(home = os3.homedir()) {
   return path2.join(home, ".tablestore-memory");
 }
@@ -2044,14 +2048,45 @@ function writeJson(file, obj) {
   fs2.writeFileSync(tmp, JSON.stringify(obj, null, 2));
   fs2.renameSync(tmp, file);
 }
+function withStateLock(dir, fn) {
+  fs2.mkdirSync(dir, { recursive: true });
+  const lock = path2.join(dir, ".state.lock");
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (; ; ) {
+    try {
+      fs2.mkdirSync(lock);
+      break;
+    } catch (e) {
+      if (e?.code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - fs2.statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          fs2.rmSync(lock, { recursive: true, force: true });
+          continue;
+        }
+      } catch (statError) {
+        if (statError?.code === "ENOENT") continue;
+        throw statError;
+      }
+      if (Date.now() >= deadline) throw new Error(`timed out acquiring state lock: ${lock}`);
+      Atomics.wait(WAITER, 0, 0, LOCK_RETRY_MS);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    fs2.rmSync(lock, { recursive: true, force: true });
+  }
+}
 var dreamFile = (dir) => path2.join(dir, "dream-state.json");
 function getDreamWatermark(dir, key) {
   return readJson(dreamFile(dir))[key] ?? null;
 }
 function setDreamWatermark(dir, key, value) {
-  const all = readJson(dreamFile(dir));
-  all[key] = value;
-  writeJson(dreamFile(dir), all);
+  withStateLock(dir, () => {
+    const all = readJson(dreamFile(dir));
+    all[key] = value;
+    writeJson(dreamFile(dir), all);
+  });
 }
 
 // src/hooks/consolidate.mjs

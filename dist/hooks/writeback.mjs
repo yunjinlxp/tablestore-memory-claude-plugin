@@ -1987,11 +1987,24 @@ async function ensureMemoryStore(client, config, { ensured = globalEnsured } = {
 
 // src/core/add.mjs
 var bytes = (s) => Buffer.byteLength(String(s ?? ""), "utf8");
+function truncateUtf8(value, maxBytes) {
+  const text = String(value ?? "");
+  const buf = Buffer.from(text, "utf8");
+  if (buf.length <= maxBytes) return text;
+  let end = maxBytes;
+  while (end > 0 && (buf[end] & 192) === 128) end--;
+  return buf.subarray(0, end).toString("utf8");
+}
+function normalizeMessage(message, maxBytes) {
+  const content = truncateUtf8(message?.content, maxBytes);
+  return content === message?.content ? message : { ...message, content };
+}
 function chunkMessages(messages, maxCount = 20, maxBytes = 32e3) {
   const batches = [];
   let cur = [];
   let curBytes = 0;
-  for (const m of messages) {
+  for (const input of messages) {
+    const m = normalizeMessage(input, maxBytes);
     const b = bytes(m.content);
     if (cur.length > 0 && (cur.length >= maxCount || curBytes + b > maxBytes)) {
       batches.push(cur);
@@ -2040,20 +2053,28 @@ function entryMessage(line) {
 function readNewMessages(jsonl, cursor = 0) {
   const lines = parseLines(jsonl);
   if (lines.length < cursor) {
-    return { messages: [], newCursor: lines.length, reset: true };
+    return { messages: [], messageCursors: [], newCursor: lines.length, reset: true };
   }
   const messages = [];
+  const messageCursors = [];
   for (let i = cursor; i < lines.length; i++) {
     const m = entryMessage(lines[i]);
-    if (m) messages.push(m);
+    if (m) {
+      messages.push(m);
+      messageCursors.push(i + 1);
+    }
   }
-  return { messages, newCursor: lines.length, reset: false };
+  return { messages, messageCursors, newCursor: lines.length, reset: false };
 }
 
 // src/core/state.mjs
 import fs2 from "node:fs";
 import os3 from "node:os";
 import path2 from "node:path";
+var LOCK_WAIT_MS = 5e3;
+var LOCK_STALE_MS = 3e4;
+var LOCK_RETRY_MS = 10;
+var WAITER = new Int32Array(new SharedArrayBuffer(4));
 function stateDir(home = os3.homedir()) {
   return path2.join(home, ".tablestore-memory");
 }
@@ -2070,15 +2091,46 @@ function writeJson(file, obj) {
   fs2.writeFileSync(tmp, JSON.stringify(obj, null, 2));
   fs2.renameSync(tmp, file);
 }
+function withStateLock(dir, fn) {
+  fs2.mkdirSync(dir, { recursive: true });
+  const lock = path2.join(dir, ".state.lock");
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (; ; ) {
+    try {
+      fs2.mkdirSync(lock);
+      break;
+    } catch (e) {
+      if (e?.code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - fs2.statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          fs2.rmSync(lock, { recursive: true, force: true });
+          continue;
+        }
+      } catch (statError) {
+        if (statError?.code === "ENOENT") continue;
+        throw statError;
+      }
+      if (Date.now() >= deadline) throw new Error(`timed out acquiring state lock: ${lock}`);
+      Atomics.wait(WAITER, 0, 0, LOCK_RETRY_MS);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    fs2.rmSync(lock, { recursive: true, force: true });
+  }
+}
 var cursorsFile = (dir) => path2.join(dir, "writeback-state.json");
 function getCursor(dir, sessionId) {
   const n = readJson(cursorsFile(dir))[sessionId];
   return Number.isInteger(n) ? n : 0;
 }
 function setCursor(dir, sessionId, n) {
-  const all = readJson(cursorsFile(dir));
-  all[sessionId] = n;
-  writeJson(cursorsFile(dir), all);
+  withStateLock(dir, () => {
+    const all = readJson(cursorsFile(dir));
+    all[sessionId] = n;
+    writeJson(cursorsFile(dir), all);
+  });
 }
 
 // src/hooks/writeback.mjs
@@ -2094,7 +2146,7 @@ async function runWriteback(input, { client, config, logger = makeLogger(), stat
     return;
   }
   const cursor = getCursor(dir, sessionId);
-  const { messages, newCursor, reset } = readNewMessages(jsonl, cursor);
+  const { messages, messageCursors, newCursor, reset } = readNewMessages(jsonl, cursor);
   if (reset) {
     setCursor(dir, sessionId, newCursor);
     return;
@@ -2105,7 +2157,13 @@ async function runWriteback(input, { client, config, logger = makeLogger(), stat
   }
   await ensureMemoryStore(client, config);
   const scope = writeScope(config, { sessionId });
-  await addMemories(client, config, { messages, scope, sync: false });
+  const batches = chunkMessages(messages);
+  let completedMessages = 0;
+  for (const batch of batches) {
+    await addMemories(client, config, { messages: batch, scope, sync: false });
+    completedMessages += batch.length;
+    setCursor(dir, sessionId, messageCursors[completedMessages - 1]);
+  }
   setCursor(dir, sessionId, newCursor);
 }
 function readStdin() {
