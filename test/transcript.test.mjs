@@ -32,6 +32,13 @@ test("readNewMessages from cursor returns only new lines", () => {
   assert.equal(r.newCursor, 3);
 });
 
+test("readNewMessages returns the raw end cursor for each accepted message", () => {
+  const ignored = JSON.stringify({ type: "progress", data: {} });
+  const jsonl = [L("user", "a"), ignored, L("assistant", "b")].join("\n");
+  const r = readNewMessages(jsonl, 0);
+  assert.deepEqual(r.messageCursors, [1, 3]);
+});
+
 test("readNewMessages resets when transcript shrank", () => {
   const jsonl = [L("user", "a")].join("\n");
   const r = readNewMessages(jsonl, 5);

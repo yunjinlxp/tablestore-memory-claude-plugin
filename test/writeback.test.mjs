@@ -36,6 +36,38 @@ test("second run with no new messages does not write", async () => {
   assert.ok(!client.calls.some(c => c.name === "addMemories"));
 });
 
+test("checkpoints each successful batch and retries only the failed suffix", async () => {
+  const dir = tmp();
+  const tp = path.join(dir, "t.jsonl");
+  fs.writeFileSync(tp, Array.from({ length: 25 }, (_, i) => L("user", `m${i}`)).join("\n"));
+  let attempt = 0;
+  const first = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: () => {
+      attempt++;
+      if (attempt === 2) throw new Error("transient second-batch failure");
+      return {};
+    },
+  });
+
+  await assert.rejects(() => runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    { client: first, config, stateDir: dir },
+  ), /second-batch/);
+  assert.equal(getCursor(dir, "s1"), 20);
+
+  const retry = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    { client: retry, config, stateDir: dir },
+  );
+  assert.deepEqual(
+    retry.calls.filter((c) => c.name === "addMemories").map((c) => c.body.messages.length),
+    [5],
+  );
+  assert.equal(getCursor(dir, "s1"), 25);
+});
+
 test("disabled writeback is a no-op", async () => {
   const dir = tmp();
   const client = makeFakeClient({});

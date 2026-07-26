@@ -33,14 +33,18 @@ function entryMessage(line) {
 export function readNewMessages(jsonl, cursor = 0) {
   const lines = parseLines(jsonl);
   if (lines.length < cursor) {
-    return { messages: [], newCursor: lines.length, reset: true };
+    return { messages: [], messageCursors: [], newCursor: lines.length, reset: true };
   }
   const messages = [];
+  const messageCursors = [];
   for (let i = cursor; i < lines.length; i++) {
     const m = entryMessage(lines[i]);
-    if (m) messages.push(m);
+    if (m) {
+      messages.push(m);
+      messageCursors.push(i + 1);
+    }
   }
-  return { messages, newCursor: lines.length, reset: false };
+  return { messages, messageCursors, newCursor: lines.length, reset: false };
 }
 
 export function latestUserPrompt(jsonl) {
