@@ -8761,6 +8761,7 @@ function resolveConfig(env = process.env, file2 = {}) {
     agentId: pick2("TABLESTORE_MEMORY_AGENT_ID", "agentId") ?? "claude-code",
     searchTopK: Math.max(1, Math.min(50, num(env.TABLESTORE_MEMORY_SEARCH_TOP_K ?? file2.searchTopK, 5))),
     enableRerank: bool(env.TABLESTORE_MEMORY_ENABLE_RERANK ?? file2.enableRerank, true),
+    retrievalEnabled: bool(env.TABLESTORE_MEMORY_RETRIEVAL_ENABLED ?? file2.retrievalEnabled, true),
     writebackEnabled: bool(env.TABLESTORE_MEMORY_WRITEBACK_ENABLED ?? file2.writebackEnabled, true),
     includeScores: bool(env.TABLESTORE_MEMORY_INCLUDE_SCORES ?? file2.includeScores, true),
     minQueryLength: Math.max(0, num(env.TABLESTORE_MEMORY_MIN_QUERY_LENGTH ?? file2.minQueryLength, 6)),
