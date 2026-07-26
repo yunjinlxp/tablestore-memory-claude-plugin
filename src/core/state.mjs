@@ -3,6 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+const LOCK_WAIT_MS = 5000;
+const LOCK_STALE_MS = 30000;
+const LOCK_RETRY_MS = 10;
+const WAITER = new Int32Array(new SharedArrayBuffer(4));
+
 export function stateDir(home = os.homedir()) {
   return path.join(home, ".tablestore-memory");
 }
@@ -17,6 +22,36 @@ function writeJson(file, obj) {
   fs.renameSync(tmp, file);
 }
 
+function withStateLock(dir, fn) {
+  fs.mkdirSync(dir, { recursive: true });
+  const lock = path.join(dir, ".state.lock");
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      fs.mkdirSync(lock);
+      break;
+    } catch (e) {
+      if (e?.code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          fs.rmSync(lock, { recursive: true, force: true });
+          continue;
+        }
+      } catch (statError) {
+        if (statError?.code === "ENOENT") continue;
+        throw statError;
+      }
+      if (Date.now() >= deadline) throw new Error(`timed out acquiring state lock: ${lock}`);
+      Atomics.wait(WAITER, 0, 0, LOCK_RETRY_MS);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
+}
+
 const cursorsFile = (dir) => path.join(dir, "writeback-state.json");
 const dreamFile = (dir) => path.join(dir, "dream-state.json");
 
@@ -25,15 +60,19 @@ export function getCursor(dir, sessionId) {
   return Number.isInteger(n) ? n : 0;
 }
 export function setCursor(dir, sessionId, n) {
-  const all = readJson(cursorsFile(dir));
-  all[sessionId] = n;
-  writeJson(cursorsFile(dir), all);
+  withStateLock(dir, () => {
+    const all = readJson(cursorsFile(dir));
+    all[sessionId] = n;
+    writeJson(cursorsFile(dir), all);
+  });
 }
 export function getDreamWatermark(dir, key) {
   return readJson(dreamFile(dir))[key] ?? null;
 }
 export function setDreamWatermark(dir, key, value) {
-  const all = readJson(dreamFile(dir));
-  all[key] = value;
-  writeJson(dreamFile(dir), all);
+  withStateLock(dir, () => {
+    const all = readJson(dreamFile(dir));
+    all[key] = value;
+    writeJson(dreamFile(dir), all);
+  });
 }
