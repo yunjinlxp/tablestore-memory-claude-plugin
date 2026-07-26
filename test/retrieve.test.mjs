@@ -26,6 +26,19 @@ test("returns null for short prompt", async () => {
   assert.equal(out, null);
 });
 
+test("disabled automatic retrieval performs no SDK calls or injection", async () => {
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [{ unit: { text: "must not be injected" }, score: 1 }] },
+  });
+  const out = await runRetrieve(
+    { prompt: "what do I like to drink" },
+    { client, config: { ...config, retrievalEnabled: false } },
+  );
+  assert.equal(out, null);
+  assert.equal(client.calls.length, 0);
+});
+
 test("returns null when no results", async () => {
   const client = makeFakeClient({ getMemoryStore: { memoryStoreName: "s" }, searchMemories: { results: [] } });
   const out = await runRetrieve({ prompt: "longer query here" }, { client, config });

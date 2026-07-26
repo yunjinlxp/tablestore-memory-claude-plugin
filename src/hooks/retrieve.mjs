@@ -18,6 +18,7 @@ function queryOf(input) {
 
 // 纯逻辑：注入 client/config，返回钩子输出对象或 null。
 export async function runRetrieve(input, { client, config, logger = makeLogger() }) {
+  if (config.retrievalEnabled === false) return null;
   const query = queryOf(input);
   if (!query || query.length < config.minQueryLength) return null;
   await ensureMemoryStore(client, config);
