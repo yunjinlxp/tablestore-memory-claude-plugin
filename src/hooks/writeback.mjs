@@ -6,8 +6,14 @@ import { createClient } from "../core/client.mjs";
 import { writeScope } from "../core/scope.mjs";
 import { ensureMemoryStore } from "../core/store.mjs";
 import { addMemories, chunkMessages } from "../core/add.mjs";
-import { readNewMessages } from "../core/transcript.mjs";
-import { stateDir as defaultStateDir, getCursor, setCursor } from "../core/state.mjs";
+import { runDream, shouldRunTurnDream } from "../core/dream.mjs";
+import { countCompletedTurns, readNewMessages } from "../core/transcript.mjs";
+import {
+  stateDir as defaultStateDir,
+  getCursor,
+  setCursor,
+  updateSessionState,
+} from "../core/state.mjs";
 
 export async function runWriteback(input, { client, config, logger = makeLogger(), stateDir }) {
   if (!config.writebackEnabled) return;
@@ -32,6 +38,18 @@ export async function runWriteback(input, { client, config, logger = makeLogger(
     setCursor(dir, sessionId, messageCursors[completedMessages - 1]);
   }
   setCursor(dir, sessionId, newCursor);
+
+  const completedTurns = countCompletedTurns(jsonl);
+  let sessionState = updateSessionState(dir, sessionId, { completedTurns });
+  if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
+
+  const result = await runDream(client, config, { scopes: [scope], wait: false });
+  sessionState = updateSessionState(dir, sessionId, {
+    completedTurns,
+    lastDreamTurn: completedTurns,
+    dreamId: result?.dreamId,
+  });
+  logger.debug(`session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${completedTurns}`);
 }
 
 function readStdin() {
