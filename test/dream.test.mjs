@@ -1,7 +1,7 @@
 // test/dream.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shouldRunDream, runDream } from "../src/core/dream.mjs";
+import { shouldRunDream, shouldRunTurnDream, runDream } from "../src/core/dream.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 
 const HOUR = 3600 * 1000;
@@ -14,6 +14,15 @@ test("shouldRunDream false within min interval", () => {
 });
 test("shouldRunDream true after min interval", () => {
   assert.equal(shouldRunDream({ lastRunAt: 0 }, 25 * HOUR, 24), true);
+});
+
+test("shouldRunTurnDream fires once per crossed 20-turn boundary", () => {
+  assert.equal(shouldRunTurnDream(0, 19), false);
+  assert.equal(shouldRunTurnDream(0, 20), true);
+  assert.equal(shouldRunTurnDream(20, 39), false);
+  assert.equal(shouldRunTurnDream(20, 40), true);
+  assert.equal(shouldRunTurnDream(21, 40), true);
+  assert.equal(shouldRunTurnDream(40, 40), false);
 });
 
 test("runDream builds memory task with safe_auto thresholds", async () => {

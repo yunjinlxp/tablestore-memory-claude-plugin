@@ -5,7 +5,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { getCursor, setCursor, getDreamWatermark, setDreamWatermark } from "../src/core/state.mjs";
+import {
+  getCursor,
+  setCursor,
+  getDreamWatermark,
+  setDreamWatermark,
+  getSessionState,
+  updateSessionState,
+} from "../src/core/state.mjs";
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), "tsm-")); }
 
@@ -21,6 +28,25 @@ test("dream watermark round-trips", () => {
   assert.equal(getDreamWatermark(dir, "a\tt"), null);
   setDreamWatermark(dir, "a\tt", { lastRunAt: 123, dreamId: "d1" });
   assert.deepEqual(getDreamWatermark(dir, "a\tt"), { lastRunAt: 123, dreamId: "d1" });
+});
+
+test("session Dream progress defaults and merges atomically", () => {
+  const dir = tmp();
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 0,
+    lastDreamTurn: 0,
+  });
+  updateSessionState(dir, "s1", { completedTurns: 20 });
+  updateSessionState(dir, "s1", { lastDreamTurn: 20, dreamId: "d1" });
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 20,
+    lastDreamTurn: 20,
+    dreamId: "d1",
+  });
+  assert.deepEqual(getSessionState(dir, "s2"), {
+    completedTurns: 0,
+    lastDreamTurn: 0,
+  });
 });
 
 test("separate keys do not collide", () => {

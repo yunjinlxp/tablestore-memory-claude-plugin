@@ -54,6 +54,16 @@ function withStateLock(dir, fn) {
 
 const cursorsFile = (dir) => path.join(dir, "writeback-state.json");
 const dreamFile = (dir) => path.join(dir, "dream-state.json");
+const sessionsFile = (dir) => path.join(dir, "session-state.json");
+
+function normalizeSessionState(value = {}) {
+  const state = {
+    completedTurns: Number.isInteger(value.completedTurns) ? value.completedTurns : 0,
+    lastDreamTurn: Number.isInteger(value.lastDreamTurn) ? value.lastDreamTurn : 0,
+  };
+  if (typeof value.dreamId === "string" && value.dreamId) state.dreamId = value.dreamId;
+  return state;
+}
 
 export function getCursor(dir, sessionId) {
   const n = readJson(cursorsFile(dir))[sessionId];
@@ -74,5 +84,20 @@ export function setDreamWatermark(dir, key, value) {
     const all = readJson(dreamFile(dir));
     all[key] = value;
     writeJson(dreamFile(dir), all);
+  });
+}
+export function getSessionState(dir, sessionId) {
+  return normalizeSessionState(readJson(sessionsFile(dir))[sessionId]);
+}
+export function updateSessionState(dir, sessionId, patch) {
+  return withStateLock(dir, () => {
+    const all = readJson(sessionsFile(dir));
+    const next = normalizeSessionState({
+      ...normalizeSessionState(all[sessionId]),
+      ...patch,
+    });
+    all[sessionId] = next;
+    writeJson(sessionsFile(dir), all);
+    return next;
   });
 }

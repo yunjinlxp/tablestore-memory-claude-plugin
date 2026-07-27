@@ -7,6 +7,11 @@ export function shouldRunDream(watermark, nowMs, minIntervalHours) {
   return nowMs - watermark.lastRunAt >= minIntervalHours * 3600 * 1000;
 }
 
+export function shouldRunTurnDream(lastDreamTurn, completedTurns, interval = 20) {
+  if (completedTurns <= lastDreamTurn) return false;
+  return Math.floor(completedTurns / interval) > Math.floor(lastDreamTurn / interval);
+}
+
 export async function runDream(client, config, {
   scopes, applyMode, wait = false, pollIntervalMs = 3000, pollTimeoutMs = 60000,
 }) {
