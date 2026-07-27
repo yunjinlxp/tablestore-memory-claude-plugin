@@ -1,7 +1,7 @@
 // test/transcript.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extractText, readNewMessages, latestUserPrompt } from "../src/core/transcript.mjs";
+import { extractText, readNewMessages, latestUserPrompt, countCompletedTurns } from "../src/core/transcript.mjs";
 
 const L = (role, content) => JSON.stringify({ type: role, message: { role, content } });
 
@@ -50,4 +50,18 @@ test("readNewMessages resets when transcript shrank", () => {
 test("latestUserPrompt returns last user text", () => {
   const jsonl = [L("user", "first"), L("assistant", "x"), L("user", "second")].join("\n");
   assert.equal(latestUserPrompt(jsonl), "second");
+});
+
+test("countCompletedTurns counts only completed user-assistant pairs", () => {
+  const jsonl = [
+    L("assistant", "orphan"),
+    L("user", "u1"),
+    L("assistant", "a1"),
+    L("assistant", "a1-followup"),
+    L("user", "u2"),
+    L("user", "u2-rephrased"),
+    L("assistant", "a2"),
+    L("user", "unfinished"),
+  ].join("\n");
+  assert.equal(countCompletedTurns(jsonl), 2);
 });

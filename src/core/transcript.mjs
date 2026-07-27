@@ -55,3 +55,18 @@ export function latestUserPrompt(jsonl) {
   }
   return "";
 }
+
+export function countCompletedTurns(jsonl) {
+  const { messages } = readNewMessages(jsonl, 0);
+  let waitingForAssistant = false;
+  let count = 0;
+  for (const message of messages) {
+    if (message.role === "user") {
+      waitingForAssistant = true;
+    } else if (message.role === "assistant" && waitingForAssistant) {
+      count++;
+      waitingForAssistant = false;
+    }
+  }
+  return count;
+}
