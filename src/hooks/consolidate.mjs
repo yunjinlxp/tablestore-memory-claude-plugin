@@ -3,25 +3,32 @@ import { resolveConfig, loadFileConfig } from "../core/config.mjs";
 import { makeLogger } from "../core/log.mjs";
 import { createClient } from "../core/client.mjs";
 import { ensureMemoryStore } from "../core/store.mjs";
-import { readScope, scopeKey } from "../core/scope.mjs";
-import { shouldRunDream, runDream } from "../core/dream.mjs";
-import { stateDir as defaultStateDir, getDreamWatermark, setDreamWatermark } from "../core/state.mjs";
+import { writeScope } from "../core/scope.mjs";
+import { runDream } from "../core/dream.mjs";
+import {
+  stateDir as defaultStateDir,
+  getSessionState,
+  updateSessionState,
+} from "../core/state.mjs";
 
-export async function runConsolidate(_input, { client, config, logger = makeLogger(), stateDir, nowMs = Date.now() }) {
+export async function runConsolidate(input, { client, config, logger = makeLogger(), stateDir }) {
   if (!config.dream.enabled) return;
   const dir = stateDir ?? defaultStateDir();
-  // 整租户整理：用通配 agentId/runId，让服务展开到该租户下所有具体 scope（写入是写窄的）。
-  const tenantScope = readScope(config, {});
-  const key = scopeKey(tenantScope);
-
-  if (!shouldRunDream(getDreamWatermark(dir, key), nowMs, config.dream.minIntervalHours)) {
-    logger.debug(`dream throttled for ${key}`);
+  const sessionId = String(input.session_id ?? "").trim() || "__default__";
+  const sessionState = getSessionState(dir, sessionId);
+  if (sessionState.completedTurns <= sessionState.lastDreamTurn) {
+    logger.debug(`session dream has no unprocessed tail session=${sessionId}`);
     return;
   }
   await ensureMemoryStore(client, config);
-  const res = await runDream(client, config, { scopes: [tenantScope], wait: false });
-  setDreamWatermark(dir, key, { lastRunAt: nowMs, dreamId: res?.dreamId });
-  logger.debug(`dream queued dreamId=${res?.dreamId} scope=${key}`);
+  const scope = writeScope(config, { sessionId });
+  const result = await runDream(client, config, { scopes: [scope], wait: false });
+  updateSessionState(dir, sessionId, {
+    completedTurns: sessionState.completedTurns,
+    lastDreamTurn: sessionState.completedTurns,
+    dreamId: result?.dreamId,
+  });
+  logger.debug(`session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${sessionState.completedTurns}`);
 }
 
 function readStdin() {
