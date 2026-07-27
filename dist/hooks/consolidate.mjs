@@ -1974,25 +1974,18 @@ function tenant(cfg, { uid, osUser } = {}) {
   const u = osUser != null ? osUser : safeUser();
   return clean(u);
 }
-function readScope(cfg, { uid, osUser } = {}) {
+function writeScope(cfg, { sessionId, uid, osUser } = {}) {
   return {
     appId: clean(cfg.appId, "claude-code"),
     tenantId: tenant(cfg, { uid, osUser }),
-    agentId: "*",
-    runId: "*"
+    agentId: clean(cfg.agentId, "claude-code"),
+    runId: clean(sessionId)
   };
-}
-function scopeKey({ appId, tenantId }) {
-  return `${appId}	${tenantId}`;
 }
 
 // src/core/dream.mjs
 var TERMINAL = /* @__PURE__ */ new Set(["completed", "completed_with_failures", "failed", "cancelled"]);
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function shouldRunDream(watermark, nowMs, minIntervalHours) {
-  if (!watermark || typeof watermark.lastRunAt !== "number") return true;
-  return nowMs - watermark.lastRunAt >= minIntervalHours * 3600 * 1e3;
-}
 async function runDream(client, config, {
   scopes,
   applyMode,
@@ -2078,32 +2071,50 @@ function withStateLock(dir, fn) {
     fs2.rmSync(lock, { recursive: true, force: true });
   }
 }
-var dreamFile = (dir) => path2.join(dir, "dream-state.json");
-function getDreamWatermark(dir, key) {
-  return readJson(dreamFile(dir))[key] ?? null;
+var sessionsFile = (dir) => path2.join(dir, "session-state.json");
+function normalizeSessionState(value = {}) {
+  const state = {
+    completedTurns: Number.isInteger(value.completedTurns) ? value.completedTurns : 0,
+    lastDreamTurn: Number.isInteger(value.lastDreamTurn) ? value.lastDreamTurn : 0
+  };
+  if (typeof value.dreamId === "string" && value.dreamId) state.dreamId = value.dreamId;
+  return state;
 }
-function setDreamWatermark(dir, key, value) {
-  withStateLock(dir, () => {
-    const all = readJson(dreamFile(dir));
-    all[key] = value;
-    writeJson(dreamFile(dir), all);
+function getSessionState(dir, sessionId) {
+  return normalizeSessionState(readJson(sessionsFile(dir))[sessionId]);
+}
+function updateSessionState(dir, sessionId, patch) {
+  return withStateLock(dir, () => {
+    const all = readJson(sessionsFile(dir));
+    const next = normalizeSessionState({
+      ...normalizeSessionState(all[sessionId]),
+      ...patch
+    });
+    all[sessionId] = next;
+    writeJson(sessionsFile(dir), all);
+    return next;
   });
 }
 
 // src/hooks/consolidate.mjs
-async function runConsolidate(_input, { client, config, logger = makeLogger(), stateDir: stateDir2, nowMs = Date.now() }) {
+async function runConsolidate(input, { client, config, logger = makeLogger(), stateDir: stateDir2 }) {
   if (!config.dream.enabled) return;
   const dir = stateDir2 ?? stateDir();
-  const tenantScope = readScope(config, {});
-  const key = scopeKey(tenantScope);
-  if (!shouldRunDream(getDreamWatermark(dir, key), nowMs, config.dream.minIntervalHours)) {
-    logger.debug(`dream throttled for ${key}`);
+  const sessionId = String(input.session_id ?? "").trim() || "__default__";
+  const sessionState = getSessionState(dir, sessionId);
+  if (sessionState.completedTurns <= sessionState.lastDreamTurn) {
+    logger.debug(`session dream has no unprocessed tail session=${sessionId}`);
     return;
   }
   await ensureMemoryStore(client, config);
-  const res = await runDream(client, config, { scopes: [tenantScope], wait: false });
-  setDreamWatermark(dir, key, { lastRunAt: nowMs, dreamId: res?.dreamId });
-  logger.debug(`dream queued dreamId=${res?.dreamId} scope=${key}`);
+  const scope = writeScope(config, { sessionId });
+  const result = await runDream(client, config, { scopes: [scope], wait: false });
+  updateSessionState(dir, sessionId, {
+    completedTurns: sessionState.completedTurns,
+    lastDreamTurn: sessionState.completedTurns,
+    dreamId: result?.dreamId
+  });
+  logger.debug(`session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${sessionState.completedTurns}`);
 }
 function readStdin() {
   return new Promise((resolve) => {

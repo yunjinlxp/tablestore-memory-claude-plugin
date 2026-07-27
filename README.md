@@ -6,7 +6,7 @@
 
 - **每轮自动检索**（`UserPromptSubmit` 钩子）：在你提交 prompt 前检索相关长期记忆，以隐藏上下文注入模型，不打印到可见对话。
 - **每轮自动回写**（`Stop` 钩子）：对话结束后，将本轮新增的 user/assistant 消息增量写入记忆库（按服务限制分块：≤20 条 / ≤32000 字节）。
-- **离线记忆整理 Dream**（`SessionEnd` 钩子 + CLI/cron）：去重、改写、合并、淘汰过时记忆。
+- **自动记忆整理 Dream**（`Stop` / `SessionEnd` 钩子 + CLI/cron）：去重、改写、合并、淘汰过时记忆。
 - **MCP 工具**（模型可显式调用）：`search_memory`、`add_memory`、`consolidate_memory`。
 - **斜杠命令**：`/search`、`/add`、`/doctor`、`/dream`。
 - **CLI**：`search` / `add` / `doctor` / `dream`。
@@ -86,22 +86,22 @@ AK/SK 方式：用 `TABLESTORE_ACCESS_KEY_ID` + `TABLESTORE_ACCESS_KEY_SECRET` �
 | `TABLESTORE_MEMORY_INCLUDE_SCORES` | `true` | 注入上下文是否带分数 |
 | `TABLESTORE_MEMORY_MIN_QUERY_LENGTH` | `6` | 过短 prompt 跳过检索 |
 | `TABLESTORE_MEMORY_AUTO_CREATE_STORE` | `true` | 记忆库不存在时自动创建 |
-| `TABLESTORE_MEMORY_DREAM_ENABLED` | `true` | 是否启用 Dream |
+| `TABLESTORE_MEMORY_DREAM_ENABLED` | `true` | 是否启用自动 Dream（每 20 轮 + SessionEnd） |
 | `TABLESTORE_MEMORY_DREAM_APPLY_MODE` | `safe_auto` | `safe_auto` / `proposal` |
 | `TABLESTORE_MEMORY_DREAM_CONFIDENCE` | `0.9` | safe_auto 自动应用阈值 |
 | `TABLESTORE_MEMORY_DREAM_MAX_SCOPES` | `20` | 单次最多整理 scope 数 |
-| `TABLESTORE_MEMORY_DREAM_MIN_INTERVAL_HOURS` | `24` | 同一 scope 两次整理最小间隔 |
 | `TABLESTORE_MEMORY_DEBUG` | 空 | 设置后输出 debug 日志到 stderr |
 
 ## Scope 设计（全局单用户池）
 
-- 写入锚定具体会话：`appId / tenantId / agentId / runId=<session_id>`。
+- 写入和自动 Dream 锚定具体会话：`appId / tenantId / agentId / runId=<Claude session_id>`。
 - 检索在固定租户下放宽：`agentId=*`、`runId=*`，实现跨会话、跨项目召回。
 - 通配符遵循服务层级规则：某层用 `*` 后更深层必须 `*`。
 
 ## Dream（记忆整理）
 
-- 会话结束（`SessionEnd`）时按租户 scope 触发一次整理，受 `DREAM_MIN_INTERVAL_HOURS` 节流（状态记于 `~/.tablestore-memory/dream-state.json`）。
+- 自动 Dream 仅整理当前会话的精确 Scope：每累计 20 个完整 `user + assistant` 轮次触发一次；SessionEnd 只整理上次 Dream 后剩余的完整轮次，不重复处理已整理边界。
+- `TABLESTORE_MEMORY_DREAM_ENABLED=false` 同时关闭每 20 轮和 SessionEnd 自动 Dream；CLI/MCP 的显式 Dream 不受影响。会话进度记录于 `~/.tablestore-memory/session-state.json`。
 - 由于插件不能常驻后台，周期整理用 cron 调用 CLI：
 
 ```bash

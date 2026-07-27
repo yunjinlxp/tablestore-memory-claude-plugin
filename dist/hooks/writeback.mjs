@@ -2029,6 +2029,45 @@ async function addMemories(client, config, { messages, text, scope, sync = false
   }
 }
 
+// src/core/dream.mjs
+var TERMINAL = /* @__PURE__ */ new Set(["completed", "completed_with_failures", "failed", "cancelled"]);
+var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function shouldRunTurnDream(lastDreamTurn, completedTurns, interval = 20) {
+  if (completedTurns <= lastDreamTurn) return false;
+  return Math.floor(completedTurns / interval) > Math.floor(lastDreamTurn / interval);
+}
+async function runDream(client, config, {
+  scopes,
+  applyMode,
+  wait = false,
+  pollIntervalMs = 3e3,
+  pollTimeoutMs = 6e4
+}) {
+  const mode = applyMode ?? config.dream.applyMode;
+  const conf = config.dream.confidence;
+  const created = await client.createMemoryDreamTask({
+    memoryStoreName: config.storeName,
+    scopes,
+    taskType: "memory",
+    applyMode: mode,
+    incremental: true,
+    ...mode === "safe_auto" ? { confidenceThresholds: { add: conf, update: conf, merge: conf } } : {}
+  });
+  const dreamId = created?.dreamId;
+  if (!wait || !dreamId) return created;
+  const deadline = Date.now() + pollTimeoutMs;
+  let last = created;
+  while (Date.now() < deadline) {
+    await sleep(pollIntervalMs);
+    try {
+      last = await client.getMemoryDreamTask({ memoryStoreName: config.storeName, dreamId });
+      if (TERMINAL.has(last?.status)) break;
+    } catch {
+    }
+  }
+  return last;
+}
+
 // src/core/transcript.mjs
 function extractText(content) {
   if (typeof content === "string") return content;
@@ -2066,6 +2105,20 @@ function readNewMessages(jsonl, cursor = 0) {
     }
   }
   return { messages, messageCursors, newCursor: lines.length, reset: false };
+}
+function countCompletedTurns(jsonl) {
+  const { messages } = readNewMessages(jsonl, 0);
+  let waitingForAssistant = false;
+  let count = 0;
+  for (const message of messages) {
+    if (message.role === "user") {
+      waitingForAssistant = true;
+    } else if (message.role === "assistant" && waitingForAssistant) {
+      count++;
+      waitingForAssistant = false;
+    }
+  }
+  return count;
 }
 
 // src/core/state.mjs
@@ -2122,6 +2175,15 @@ function withStateLock(dir, fn) {
   }
 }
 var cursorsFile = (dir) => path2.join(dir, "writeback-state.json");
+var sessionsFile = (dir) => path2.join(dir, "session-state.json");
+function normalizeSessionState(value = {}) {
+  const state = {
+    completedTurns: Number.isInteger(value.completedTurns) ? value.completedTurns : 0,
+    lastDreamTurn: Number.isInteger(value.lastDreamTurn) ? value.lastDreamTurn : 0
+  };
+  if (typeof value.dreamId === "string" && value.dreamId) state.dreamId = value.dreamId;
+  return state;
+}
 function getCursor(dir, sessionId) {
   const n = readJson(cursorsFile(dir))[sessionId];
   return Number.isInteger(n) ? n : 0;
@@ -2131,6 +2193,18 @@ function setCursor(dir, sessionId, n) {
     const all = readJson(cursorsFile(dir));
     all[sessionId] = n;
     writeJson(cursorsFile(dir), all);
+  });
+}
+function updateSessionState(dir, sessionId, patch) {
+  return withStateLock(dir, () => {
+    const all = readJson(sessionsFile(dir));
+    const next = normalizeSessionState({
+      ...normalizeSessionState(all[sessionId]),
+      ...patch
+    });
+    all[sessionId] = next;
+    writeJson(sessionsFile(dir), all);
+    return next;
   });
 }
 
@@ -2166,6 +2240,16 @@ async function runWriteback(input, { client, config, logger = makeLogger(), stat
     setCursor(dir, sessionId, messageCursors[completedMessages - 1]);
   }
   setCursor(dir, sessionId, newCursor);
+  const completedTurns = countCompletedTurns(jsonl);
+  const sessionState = updateSessionState(dir, sessionId, { completedTurns });
+  if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
+  const result = await runDream(client, config, { scopes: [scope], wait: false });
+  updateSessionState(dir, sessionId, {
+    completedTurns,
+    lastDreamTurn: completedTurns,
+    dreamId: result?.dreamId
+  });
+  logger.debug(`session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${completedTurns}`);
 }
 function readStdin() {
   return new Promise((resolve) => {
