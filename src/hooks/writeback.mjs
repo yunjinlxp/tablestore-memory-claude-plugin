@@ -40,11 +40,11 @@ export async function runWriteback(input, { client, config, logger = makeLogger(
   setCursor(dir, sessionId, newCursor);
 
   const completedTurns = countCompletedTurns(jsonl);
-  let sessionState = updateSessionState(dir, sessionId, { completedTurns });
+  const sessionState = updateSessionState(dir, sessionId, { completedTurns });
   if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
 
   const result = await runDream(client, config, { scopes: [scope], wait: false });
-  sessionState = updateSessionState(dir, sessionId, {
+  updateSessionState(dir, sessionId, {
     completedTurns,
     lastDreamTurn: completedTurns,
     dreamId: result?.dreamId,
