@@ -2123,12 +2123,13 @@ function entryMessage(line) {
     return null;
   }
 }
-function parseCompletedTurns(jsonl) {
+function parseCompletedTurns(jsonl, { lastAssistantMessage } = {}) {
   const lines = parseLines(jsonl);
   const turns = [];
   let pendingUser = null;
   let assistantParts = [];
   let lastAssistantCursor = 0;
+  let hasVirtualAssistant = false;
   const finishTurn = () => {
     if (!pendingUser || !assistantParts.length) return;
     turns.push({
@@ -2156,15 +2157,34 @@ function parseCompletedTurns(jsonl) {
       lastAssistantCursor = i + 1;
     }
   }
+  const finalAssistant = typeof lastAssistantMessage === "string" ? lastAssistantMessage.trim() : "";
+  if (pendingUser && finalAssistant) {
+    const combinedAssistant = assistantParts.join("\n");
+    const alreadyIncluded = combinedAssistant === finalAssistant || assistantParts.some((part) => part === finalAssistant);
+    if (!alreadyIncluded) {
+      if (combinedAssistant && finalAssistant.startsWith(combinedAssistant)) {
+        assistantParts = [finalAssistant];
+      } else {
+        assistantParts.push(finalAssistant);
+      }
+      lastAssistantCursor = lines.length + 1;
+      hasVirtualAssistant = true;
+    }
+  }
   finishTurn();
-  return { lines, turns, pendingUser };
+  return {
+    lines,
+    turns,
+    pendingUser,
+    maxCursor: lines.length + (hasVirtualAssistant ? 1 : 0)
+  };
 }
-function readNewCompletedTurns(jsonl, cursor = 0) {
-  const { lines, turns, pendingUser } = parseCompletedTurns(jsonl);
-  if (lines.length < cursor) {
+function readNewCompletedTurns(jsonl, cursor = 0, options = {}) {
+  const { lines, turns, pendingUser, maxCursor } = parseCompletedTurns(jsonl, options);
+  if (maxCursor < cursor) {
     return { messages: [], messageCursors: [], newCursor: lines.length, reset: true };
   }
-  const newCursor = pendingUser ? pendingUser.cursor - 1 : lines.length;
+  const newCursor = pendingUser ? pendingUser.cursor - 1 : maxCursor;
   const effectiveCursor = Math.min(cursor, newCursor);
   const messages = [];
   const messageCursors = [];
@@ -2175,8 +2195,8 @@ function readNewCompletedTurns(jsonl, cursor = 0) {
   }
   return { messages, messageCursors, newCursor, reset: false };
 }
-function countCompletedTurns(jsonl) {
-  return parseCompletedTurns(jsonl).turns.length;
+function countCompletedTurns(jsonl, options = {}) {
+  return parseCompletedTurns(jsonl, options).turns.length;
 }
 
 // src/core/state.mjs
@@ -2279,7 +2299,8 @@ async function runWriteback(input, { client, config, logger = makeLogger(), stat
     return;
   }
   const cursor = getCursor(dir, sessionId);
-  const { messages, messageCursors, newCursor, reset } = readNewCompletedTurns(jsonl, cursor);
+  const turnOptions = { lastAssistantMessage: input.last_assistant_message };
+  const { messages, messageCursors, newCursor, reset } = readNewCompletedTurns(jsonl, cursor, turnOptions);
   if (reset) {
     setCursor(dir, sessionId, newCursor);
     return;
@@ -2298,7 +2319,7 @@ async function runWriteback(input, { client, config, logger = makeLogger(), stat
     setCursor(dir, sessionId, messageCursors[completedMessages - 1]);
   }
   setCursor(dir, sessionId, newCursor);
-  const completedTurns = countCompletedTurns(jsonl);
+  const completedTurns = countCompletedTurns(jsonl, turnOptions);
   const sessionState = updateSessionState(dir, sessionId, { completedTurns });
   if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
   const result = await runDream(client, config, { scopes: [scope], wait: false });

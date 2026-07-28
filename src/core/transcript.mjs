@@ -29,12 +29,13 @@ function entryMessage(line) {
   }
 }
 
-function parseCompletedTurns(jsonl) {
+function parseCompletedTurns(jsonl, { lastAssistantMessage } = {}) {
   const lines = parseLines(jsonl);
   const turns = [];
   let pendingUser = null;
   let assistantParts = [];
   let lastAssistantCursor = 0;
+  let hasVirtualAssistant = false;
 
   const finishTurn = () => {
     if (!pendingUser || !assistantParts.length) return;
@@ -64,9 +65,30 @@ function parseCompletedTurns(jsonl) {
       lastAssistantCursor = i + 1;
     }
   }
+
+  const finalAssistant = typeof lastAssistantMessage === "string" ? lastAssistantMessage.trim() : "";
+  if (pendingUser && finalAssistant) {
+    const combinedAssistant = assistantParts.join("\n");
+    const alreadyIncluded = combinedAssistant === finalAssistant
+      || assistantParts.some((part) => part === finalAssistant);
+    if (!alreadyIncluded) {
+      if (combinedAssistant && finalAssistant.startsWith(combinedAssistant)) {
+        assistantParts = [finalAssistant];
+      } else {
+        assistantParts.push(finalAssistant);
+      }
+      lastAssistantCursor = lines.length + 1;
+      hasVirtualAssistant = true;
+    }
+  }
   finishTurn();
 
-  return { lines, turns, pendingUser };
+  return {
+    lines,
+    turns,
+    pendingUser,
+    maxCursor: lines.length + (hasVirtualAssistant ? 1 : 0),
+  };
 }
 
 // cursor 是已处理的原始行数。返回新增的 user/assistant 文本消息与新游标。
@@ -88,13 +110,13 @@ export function readNewMessages(jsonl, cursor = 0) {
 }
 
 // 只返回完整的 user -> assistant 轮次。尾部未配对 user 留给下一次 Stop 继续处理。
-export function readNewCompletedTurns(jsonl, cursor = 0) {
-  const { lines, turns, pendingUser } = parseCompletedTurns(jsonl);
-  if (lines.length < cursor) {
+export function readNewCompletedTurns(jsonl, cursor = 0, options = {}) {
+  const { lines, turns, pendingUser, maxCursor } = parseCompletedTurns(jsonl, options);
+  if (maxCursor < cursor) {
     return { messages: [], messageCursors: [], newCursor: lines.length, reset: true };
   }
 
-  const newCursor = pendingUser ? pendingUser.cursor - 1 : lines.length;
+  const newCursor = pendingUser ? pendingUser.cursor - 1 : maxCursor;
   const effectiveCursor = Math.min(cursor, newCursor);
   const messages = [];
   const messageCursors = [];
@@ -115,6 +137,6 @@ export function latestUserPrompt(jsonl) {
   return "";
 }
 
-export function countCompletedTurns(jsonl) {
-  return parseCompletedTurns(jsonl).turns.length;
+export function countCompletedTurns(jsonl, options = {}) {
+  return parseCompletedTurns(jsonl, options).turns.length;
 }

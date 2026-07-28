@@ -24,7 +24,8 @@ export async function runWriteback(input, { client, config, logger = makeLogger(
   catch (e) { logger.warn(`cannot read transcript: ${e?.message || e}`); return; }
 
   const cursor = getCursor(dir, sessionId);
-  const { messages, messageCursors, newCursor, reset } = readNewCompletedTurns(jsonl, cursor);
+  const turnOptions = { lastAssistantMessage: input.last_assistant_message };
+  const { messages, messageCursors, newCursor, reset } = readNewCompletedTurns(jsonl, cursor, turnOptions);
   if (reset) { setCursor(dir, sessionId, newCursor); return; }
   if (!messages.length) { setCursor(dir, sessionId, newCursor); return; }
 
@@ -39,7 +40,7 @@ export async function runWriteback(input, { client, config, logger = makeLogger(
   }
   setCursor(dir, sessionId, newCursor);
 
-  const completedTurns = countCompletedTurns(jsonl);
+  const completedTurns = countCompletedTurns(jsonl, turnOptions);
   const sessionState = updateSessionState(dir, sessionId, { completedTurns });
   if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
 

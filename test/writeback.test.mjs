@@ -69,6 +69,44 @@ test("waits for a complete user-assistant turn before advancing the cursor", asy
   assert.equal(getCursor(dir, "s1"), 4);
 });
 
+test("uses the Stop hook final assistant message without delaying or duplicating the turn", async () => {
+  const dir = tmp();
+  const tp = path.join(dir, "t.jsonl");
+  const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+
+  fs.writeFileSync(tp, L("user", "a"));
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp, last_assistant_message: "b" },
+    { client, config, stateDir: dir },
+  );
+  let adds = client.calls.filter((c) => c.name === "addMemories");
+  assert.deepEqual(adds[0].body.messages, [
+    { role: "user", content: "a" },
+    { role: "assistant", content: "b" },
+  ]);
+  assert.equal(getCursor(dir, "s1"), 2);
+
+  fs.writeFileSync(tp, [L("user", "a"), L("assistant", "b"), L("user", "c")].join("\n"));
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp, last_assistant_message: "d" },
+    { client, config, stateDir: dir },
+  );
+  adds = client.calls.filter((c) => c.name === "addMemories");
+  assert.deepEqual(adds[1].body.messages, [
+    { role: "user", content: "c" },
+    { role: "assistant", content: "d" },
+  ]);
+  assert.equal(getCursor(dir, "s1"), 4);
+
+  fs.writeFileSync(tp, [L("user", "a"), L("assistant", "b"), L("user", "c"), L("assistant", "d")].join("\n"));
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp, last_assistant_message: "d" },
+    { client, config, stateDir: dir },
+  );
+  assert.equal(client.calls.filter((c) => c.name === "addMemories").length, 2);
+  assert.equal(getCursor(dir, "s1"), 4);
+});
+
 test("merges visible assistant fragments from one completed turn", async () => {
   const dir = tmp();
   const tp = path.join(dir, "t.jsonl");
@@ -77,11 +115,13 @@ test("merges visible assistant fragments from one completed turn", async () => {
     L("assistant", "first visible fragment"),
     L("assistant", [{ type: "tool_use", name: "Read", input: {} }]),
     L("user", [{ type: "tool_result", content: "ignored" }]),
-    L("assistant", "final visible fragment"),
   ].join("\n"));
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
 
-  await runWriteback({ session_id: "s1", transcript_path: tp }, { client, config, stateDir: dir });
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp, last_assistant_message: "final visible fragment" },
+    { client, config, stateDir: dir },
+  );
 
   const add = client.calls.find((c) => c.name === "addMemories");
   assert.deepEqual(add.body.messages, [
@@ -89,6 +129,13 @@ test("merges visible assistant fragments from one completed turn", async () => {
     { role: "assistant", content: "first visible fragment\nfinal visible fragment" },
   ]);
   assert.equal(getCursor(dir, "s1"), 5);
+
+  fs.appendFileSync(tp, `\n${L("assistant", "final visible fragment")}`);
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp, last_assistant_message: "final visible fragment" },
+    { client, config, stateDir: dir },
+  );
+  assert.equal(client.calls.filter((c) => c.name === "addMemories").length, 1);
 });
 
 test("keeps an oversized completed turn in one bounded request", async () => {
