@@ -34,6 +34,43 @@ export function chunkMessages(messages, maxCount = 20, maxBytes = 32000) {
   return batches;
 }
 
+function fitCompletedTurn(messages, maxBytes) {
+  const normalized = messages.map((message) => normalizeMessage(message, maxBytes));
+  const sizes = normalized.map((message) => bytes(message.content));
+  if (sizes[0] + sizes[1] <= maxBytes) return normalized;
+
+  const half = Math.floor(maxBytes / 2);
+  let budgets;
+  if (sizes[0] <= half) {
+    budgets = [sizes[0], maxBytes - sizes[0]];
+  } else if (sizes[1] <= maxBytes - half) {
+    budgets = [maxBytes - sizes[1], sizes[1]];
+  } else {
+    budgets = [half, maxBytes - half];
+  }
+  return normalized.map((message, index) => normalizeMessage(message, budgets[index]));
+}
+
+// 写回路径专用：每个 user/assistant 对保持在同一个服务请求中。
+export function chunkCompletedTurns(messages, maxCount = 20, maxBytes = 32000) {
+  const batches = [];
+  let current = [];
+  let currentBytes = 0;
+  for (let i = 0; i + 1 < messages.length; i += 2) {
+    const turn = fitCompletedTurn(messages.slice(i, i + 2), maxBytes);
+    const turnBytes = turn.reduce((total, message) => total + bytes(message.content), 0);
+    if (current.length && (current.length + turn.length > maxCount || currentBytes + turnBytes > maxBytes)) {
+      batches.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(...turn);
+    currentBytes += turnBytes;
+  }
+  if (current.length) batches.push(current);
+  return batches;
+}
+
 export async function addMemories(client, config, { messages, text, scope, sync = false }) {
   if (text != null) {
     await client.addMemories({ memoryStoreName: config.storeName, scope, text, sync });

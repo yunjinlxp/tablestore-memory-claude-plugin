@@ -40,10 +40,80 @@ test("second run with no new messages does not write", async () => {
   assert.ok(!client.calls.some(c => c.name === "addMemories"));
 });
 
+test("waits for a complete user-assistant turn before advancing the cursor", async () => {
+  const dir = tmp();
+  const tp = path.join(dir, "t.jsonl");
+  const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+
+  fs.writeFileSync(tp, L("user", "a"));
+  await runWriteback({ session_id: "s1", transcript_path: tp }, { client, config, stateDir: dir });
+  assert.equal(client.calls.filter((c) => c.name === "addMemories").length, 0);
+  assert.equal(getCursor(dir, "s1"), 0);
+
+  fs.writeFileSync(tp, [L("user", "a"), L("assistant", "b"), L("user", "c")].join("\n"));
+  await runWriteback({ session_id: "s1", transcript_path: tp }, { client, config, stateDir: dir });
+  let adds = client.calls.filter((c) => c.name === "addMemories");
+  assert.deepEqual(adds[0].body.messages, [
+    { role: "user", content: "a" },
+    { role: "assistant", content: "b" },
+  ]);
+  assert.equal(getCursor(dir, "s1"), 2);
+
+  fs.writeFileSync(tp, [L("user", "a"), L("assistant", "b"), L("user", "c"), L("assistant", "d")].join("\n"));
+  await runWriteback({ session_id: "s1", transcript_path: tp }, { client, config, stateDir: dir });
+  adds = client.calls.filter((c) => c.name === "addMemories");
+  assert.deepEqual(adds[1].body.messages, [
+    { role: "user", content: "c" },
+    { role: "assistant", content: "d" },
+  ]);
+  assert.equal(getCursor(dir, "s1"), 4);
+});
+
+test("merges visible assistant fragments from one completed turn", async () => {
+  const dir = tmp();
+  const tp = path.join(dir, "t.jsonl");
+  fs.writeFileSync(tp, [
+    L("user", "question"),
+    L("assistant", "first visible fragment"),
+    L("assistant", [{ type: "tool_use", name: "Read", input: {} }]),
+    L("user", [{ type: "tool_result", content: "ignored" }]),
+    L("assistant", "final visible fragment"),
+  ].join("\n"));
+  const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+
+  await runWriteback({ session_id: "s1", transcript_path: tp }, { client, config, stateDir: dir });
+
+  const add = client.calls.find((c) => c.name === "addMemories");
+  assert.deepEqual(add.body.messages, [
+    { role: "user", content: "question" },
+    { role: "assistant", content: "first visible fragment\nfinal visible fragment" },
+  ]);
+  assert.equal(getCursor(dir, "s1"), 5);
+});
+
+test("keeps an oversized completed turn in one bounded request", async () => {
+  const dir = tmp();
+  const tp = path.join(dir, "t.jsonl");
+  fs.writeFileSync(tp, [L("user", "用".repeat(6000)), L("assistant", "答".repeat(6000))].join("\n"));
+  const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+
+  await runWriteback({ session_id: "s1", transcript_path: tp }, { client, config, stateDir: dir });
+
+  const adds = client.calls.filter((c) => c.name === "addMemories");
+  assert.equal(adds.length, 1);
+  assert.deepEqual(adds[0].body.messages.map((message) => message.role), ["user", "assistant"]);
+  assert.ok(adds[0].body.messages.every((message) => message.content.length > 0));
+  assert.ok(adds[0].body.messages.reduce(
+    (total, message) => total + Buffer.byteLength(message.content, "utf8"),
+    0,
+  ) <= 32000);
+  assert.equal(getCursor(dir, "s1"), 2);
+});
+
 test("checkpoints each successful batch and retries only the failed suffix", async () => {
   const dir = tmp();
   const tp = path.join(dir, "t.jsonl");
-  fs.writeFileSync(tp, Array.from({ length: 25 }, (_, i) => L("user", `m${i}`)).join("\n"));
+  fs.writeFileSync(tp, pairs(13));
   let attempt = 0;
   const first = makeFakeClient({
     getMemoryStore: {},
@@ -67,9 +137,9 @@ test("checkpoints each successful batch and retries only the failed suffix", asy
   );
   assert.deepEqual(
     retry.calls.filter((c) => c.name === "addMemories").map((c) => c.body.messages.length),
-    [5],
+    [6],
   );
-  assert.equal(getCursor(dir, "s1"), 25);
+  assert.equal(getCursor(dir, "s1"), 26);
 });
 
 test("disabled writeback is a no-op", async () => {

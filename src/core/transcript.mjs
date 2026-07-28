@@ -29,6 +29,46 @@ function entryMessage(line) {
   }
 }
 
+function parseCompletedTurns(jsonl) {
+  const lines = parseLines(jsonl);
+  const turns = [];
+  let pendingUser = null;
+  let assistantParts = [];
+  let lastAssistantCursor = 0;
+
+  const finishTurn = () => {
+    if (!pendingUser || !assistantParts.length) return;
+    turns.push({
+      messages: [
+        { role: "user", content: pendingUser.content },
+        { role: "assistant", content: assistantParts.join("\n") },
+      ],
+      startCursor: pendingUser.cursor,
+      endCursor: lastAssistantCursor,
+    });
+    pendingUser = null;
+    assistantParts = [];
+    lastAssistantCursor = 0;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const message = entryMessage(lines[i]);
+    if (!message) continue;
+    if (message.role === "user") {
+      finishTurn();
+      pendingUser = { content: message.content, cursor: i + 1 };
+      assistantParts = [];
+      lastAssistantCursor = 0;
+    } else if (pendingUser) {
+      assistantParts.push(message.content);
+      lastAssistantCursor = i + 1;
+    }
+  }
+  finishTurn();
+
+  return { lines, turns, pendingUser };
+}
+
 // cursor 是已处理的原始行数。返回新增的 user/assistant 文本消息与新游标。
 export function readNewMessages(jsonl, cursor = 0) {
   const lines = parseLines(jsonl);
@@ -47,6 +87,25 @@ export function readNewMessages(jsonl, cursor = 0) {
   return { messages, messageCursors, newCursor: lines.length, reset: false };
 }
 
+// 只返回完整的 user -> assistant 轮次。尾部未配对 user 留给下一次 Stop 继续处理。
+export function readNewCompletedTurns(jsonl, cursor = 0) {
+  const { lines, turns, pendingUser } = parseCompletedTurns(jsonl);
+  if (lines.length < cursor) {
+    return { messages: [], messageCursors: [], newCursor: lines.length, reset: true };
+  }
+
+  const newCursor = pendingUser ? pendingUser.cursor - 1 : lines.length;
+  const effectiveCursor = Math.min(cursor, newCursor);
+  const messages = [];
+  const messageCursors = [];
+  for (const turn of turns) {
+    if (turn.endCursor <= effectiveCursor) continue;
+    messages.push(...turn.messages);
+    messageCursors.push(turn.startCursor - 1, turn.endCursor);
+  }
+  return { messages, messageCursors, newCursor, reset: false };
+}
+
 export function latestUserPrompt(jsonl) {
   const lines = parseLines(jsonl);
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -57,16 +116,5 @@ export function latestUserPrompt(jsonl) {
 }
 
 export function countCompletedTurns(jsonl) {
-  const { messages } = readNewMessages(jsonl, 0);
-  let waitingForAssistant = false;
-  let count = 0;
-  for (const message of messages) {
-    if (message.role === "user") {
-      waitingForAssistant = true;
-    } else if (message.role === "assistant" && waitingForAssistant) {
-      count++;
-      waitingForAssistant = false;
-    }
-  }
-  return count;
+  return parseCompletedTurns(jsonl).turns.length;
 }

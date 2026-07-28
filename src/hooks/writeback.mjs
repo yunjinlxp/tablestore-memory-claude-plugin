@@ -5,9 +5,9 @@ import { makeLogger } from "../core/log.mjs";
 import { createClient } from "../core/client.mjs";
 import { writeScope } from "../core/scope.mjs";
 import { ensureMemoryStore } from "../core/store.mjs";
-import { addMemories, chunkMessages } from "../core/add.mjs";
+import { addMemories, chunkCompletedTurns } from "../core/add.mjs";
 import { runDream, shouldRunTurnDream } from "../core/dream.mjs";
-import { countCompletedTurns, readNewMessages } from "../core/transcript.mjs";
+import { countCompletedTurns, readNewCompletedTurns } from "../core/transcript.mjs";
 import {
   stateDir as defaultStateDir,
   getCursor,
@@ -24,13 +24,13 @@ export async function runWriteback(input, { client, config, logger = makeLogger(
   catch (e) { logger.warn(`cannot read transcript: ${e?.message || e}`); return; }
 
   const cursor = getCursor(dir, sessionId);
-  const { messages, messageCursors, newCursor, reset } = readNewMessages(jsonl, cursor);
+  const { messages, messageCursors, newCursor, reset } = readNewCompletedTurns(jsonl, cursor);
   if (reset) { setCursor(dir, sessionId, newCursor); return; }
   if (!messages.length) { setCursor(dir, sessionId, newCursor); return; }
 
   await ensureMemoryStore(client, config);
   const scope = writeScope(config, { sessionId });
-  const batches = chunkMessages(messages);
+  const batches = chunkCompletedTurns(messages);
   let completedMessages = 0;
   for (const batch of batches) {
     await addMemories(client, config, { messages: batch, scope, sync: false });

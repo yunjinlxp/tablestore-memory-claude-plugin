@@ -2018,6 +2018,39 @@ function chunkMessages(messages, maxCount = 20, maxBytes = 32e3) {
   if (cur.length) batches.push(cur);
   return batches;
 }
+function fitCompletedTurn(messages, maxBytes) {
+  const normalized = messages.map((message) => normalizeMessage(message, maxBytes));
+  const sizes = normalized.map((message) => bytes(message.content));
+  if (sizes[0] + sizes[1] <= maxBytes) return normalized;
+  const half = Math.floor(maxBytes / 2);
+  let budgets;
+  if (sizes[0] <= half) {
+    budgets = [sizes[0], maxBytes - sizes[0]];
+  } else if (sizes[1] <= maxBytes - half) {
+    budgets = [maxBytes - sizes[1], sizes[1]];
+  } else {
+    budgets = [half, maxBytes - half];
+  }
+  return normalized.map((message, index) => normalizeMessage(message, budgets[index]));
+}
+function chunkCompletedTurns(messages, maxCount = 20, maxBytes = 32e3) {
+  const batches = [];
+  let current = [];
+  let currentBytes = 0;
+  for (let i = 0; i + 1 < messages.length; i += 2) {
+    const turn = fitCompletedTurn(messages.slice(i, i + 2), maxBytes);
+    const turnBytes = turn.reduce((total, message) => total + bytes(message.content), 0);
+    if (current.length && (current.length + turn.length > maxCount || currentBytes + turnBytes > maxBytes)) {
+      batches.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(...turn);
+    currentBytes += turnBytes;
+  }
+  if (current.length) batches.push(current);
+  return batches;
+}
 async function addMemories(client, config, { messages, text, scope, sync = false }) {
   if (text != null) {
     await client.addMemories({ memoryStoreName: config.storeName, scope, text, sync });
@@ -2090,35 +2123,60 @@ function entryMessage(line) {
     return null;
   }
 }
-function readNewMessages(jsonl, cursor = 0) {
+function parseCompletedTurns(jsonl) {
   const lines = parseLines(jsonl);
+  const turns = [];
+  let pendingUser = null;
+  let assistantParts = [];
+  let lastAssistantCursor = 0;
+  const finishTurn = () => {
+    if (!pendingUser || !assistantParts.length) return;
+    turns.push({
+      messages: [
+        { role: "user", content: pendingUser.content },
+        { role: "assistant", content: assistantParts.join("\n") }
+      ],
+      startCursor: pendingUser.cursor,
+      endCursor: lastAssistantCursor
+    });
+    pendingUser = null;
+    assistantParts = [];
+    lastAssistantCursor = 0;
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const message = entryMessage(lines[i]);
+    if (!message) continue;
+    if (message.role === "user") {
+      finishTurn();
+      pendingUser = { content: message.content, cursor: i + 1 };
+      assistantParts = [];
+      lastAssistantCursor = 0;
+    } else if (pendingUser) {
+      assistantParts.push(message.content);
+      lastAssistantCursor = i + 1;
+    }
+  }
+  finishTurn();
+  return { lines, turns, pendingUser };
+}
+function readNewCompletedTurns(jsonl, cursor = 0) {
+  const { lines, turns, pendingUser } = parseCompletedTurns(jsonl);
   if (lines.length < cursor) {
     return { messages: [], messageCursors: [], newCursor: lines.length, reset: true };
   }
+  const newCursor = pendingUser ? pendingUser.cursor - 1 : lines.length;
+  const effectiveCursor = Math.min(cursor, newCursor);
   const messages = [];
   const messageCursors = [];
-  for (let i = cursor; i < lines.length; i++) {
-    const m = entryMessage(lines[i]);
-    if (m) {
-      messages.push(m);
-      messageCursors.push(i + 1);
-    }
+  for (const turn of turns) {
+    if (turn.endCursor <= effectiveCursor) continue;
+    messages.push(...turn.messages);
+    messageCursors.push(turn.startCursor - 1, turn.endCursor);
   }
-  return { messages, messageCursors, newCursor: lines.length, reset: false };
+  return { messages, messageCursors, newCursor, reset: false };
 }
 function countCompletedTurns(jsonl) {
-  const { messages } = readNewMessages(jsonl, 0);
-  let waitingForAssistant = false;
-  let count = 0;
-  for (const message of messages) {
-    if (message.role === "user") {
-      waitingForAssistant = true;
-    } else if (message.role === "assistant" && waitingForAssistant) {
-      count++;
-      waitingForAssistant = false;
-    }
-  }
-  return count;
+  return parseCompletedTurns(jsonl).turns.length;
 }
 
 // src/core/state.mjs
@@ -2221,7 +2279,7 @@ async function runWriteback(input, { client, config, logger = makeLogger(), stat
     return;
   }
   const cursor = getCursor(dir, sessionId);
-  const { messages, messageCursors, newCursor, reset } = readNewMessages(jsonl, cursor);
+  const { messages, messageCursors, newCursor, reset } = readNewCompletedTurns(jsonl, cursor);
   if (reset) {
     setCursor(dir, sessionId, newCursor);
     return;
@@ -2232,7 +2290,7 @@ async function runWriteback(input, { client, config, logger = makeLogger(), stat
   }
   await ensureMemoryStore(client, config);
   const scope = writeScope(config, { sessionId });
-  const batches = chunkMessages(messages);
+  const batches = chunkCompletedTurns(messages);
   let completedMessages = 0;
   for (const batch of batches) {
     await addMemories(client, config, { messages: batch, scope, sync: false });
