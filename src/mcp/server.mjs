@@ -18,6 +18,12 @@ const RUN_ID = () => `mcp-${process.pid}-${Math.floor(Date.now() / 1000)}`;
 export function createToolHandlers({ client, config }) {
   return {
     async search_memory(args) {
+      if (config.mcpRetrievalEnabled === false) {
+        return {
+          content: [{ type: "text", text: "error: MCP retrieval is disabled by configuration" }],
+          isError: true,
+        };
+      }
       await ensureMemoryStore(client, config);
       const scope = readScope(config, { uid: args.tenantId });
       if (args.agentId) scope.agentId = args.agentId;

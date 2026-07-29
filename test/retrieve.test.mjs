@@ -33,7 +33,7 @@ test("disabled automatic retrieval performs no SDK calls or injection", async ()
   });
   const out = await runRetrieve(
     { prompt: "what do I like to drink" },
-    { client, config: { ...config, retrievalEnabled: false } },
+    { client, config: { ...config, retrievalEnabled: false, mcpRetrievalEnabled: true } },
   );
   assert.equal(out, null);
   assert.equal(client.calls.length, 0);

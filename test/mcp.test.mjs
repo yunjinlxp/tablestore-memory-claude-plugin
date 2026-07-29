@@ -16,6 +16,18 @@ test("search_memory returns formatted text", async () => {
   assert.equal(client.calls.find(c => c.name === "searchMemories").body.scope.agentId, "*");
 });
 
+test("search_memory returns an error without SDK calls when MCP retrieval is disabled", async () => {
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [{ unit: { text: "must not be returned" }, score: 1 }] },
+  });
+  const h = createToolHandlers({ client, config: { ...config, mcpRetrievalEnabled: false } });
+  const res = await h.search_memory({ query: "drink" });
+  assert.equal(res.isError, true);
+  assert.match(res.content[0].text, /retrieval.*disabled/i);
+  assert.equal(client.calls.length, 0);
+});
+
 test("add_memory writes text", async () => {
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
   const h = createToolHandlers({ client, config });
