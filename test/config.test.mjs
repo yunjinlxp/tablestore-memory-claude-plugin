@@ -15,6 +15,7 @@ test("apiKey mode ok", () => {
   assert.equal(r.config.storeName, "claude_code_mem");
   assert.equal(r.config.searchTopK, 5);
   assert.equal(r.config.retrievalEnabled, true);
+  assert.equal(r.config.mcpRetrievalEnabled, true);
   assert.equal(r.config.dream.applyMode, "safe_auto");
 });
 
@@ -51,12 +52,34 @@ test("overrides parse numbers and booleans", () => {
   assert.equal(r.config.dream.confidence, 0.7);
 });
 
-test("automatic retrieval can be disabled and env overrides file", () => {
+test("MCP retrieval inherits disabled retrieval setting", () => {
   const r = resolveConfig({
     ...base,
     TABLESTORE_MEMORY_API_KEY: "k",
     TABLESTORE_MEMORY_RETRIEVAL_ENABLED: "false",
-  }, { retrievalEnabled: true });
+  });
   assert.equal(r.ok, true);
   assert.equal(r.config.retrievalEnabled, false);
+  assert.equal(r.config.mcpRetrievalEnabled, false);
+});
+
+test("MCP retrieval can be restored without restoring automatic retrieval", () => {
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_RETRIEVAL_ENABLED: "false",
+    TABLESTORE_MEMORY_MCP_RETRIEVAL_ENABLED: "true",
+  });
+  assert.equal(r.config.retrievalEnabled, false);
+  assert.equal(r.config.mcpRetrievalEnabled, true);
+});
+
+test("MCP retrieval can be disabled independently and env overrides file", () => {
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_MCP_RETRIEVAL_ENABLED: "false",
+  }, { mcpRetrievalEnabled: true });
+  assert.equal(r.config.retrievalEnabled, true);
+  assert.equal(r.config.mcpRetrievalEnabled, false);
 });
