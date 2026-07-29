@@ -81,7 +81,8 @@ AK/SK 方式：用 `TABLESTORE_ACCESS_KEY_ID` + `TABLESTORE_ACCESS_KEY_SECRET` �
 | `TABLESTORE_MEMORY_AGENT_ID` | `claude-code` | 写入时的 agentId |
 | `TABLESTORE_MEMORY_SEARCH_TOP_K` | `5` | 检索条数（1~50） |
 | `TABLESTORE_MEMORY_ENABLE_RERANK` | `true` | 是否 Rerank |
-| `TABLESTORE_MEMORY_RETRIEVAL_ENABLED` | `true` | 是否自动检索并注入记忆；关闭后显式搜索仍可用 |
+| `TABLESTORE_MEMORY_RETRIEVAL_ENABLED` | `true` | 是否启用 Hook 自动检索；设为 `false` 时 MCP 检索也默认关闭 |
+| `TABLESTORE_MEMORY_MCP_RETRIEVAL_ENABLED` | 继承 `TABLESTORE_MEMORY_RETRIEVAL_ENABLED` | 是否启用 MCP `search_memory`；可显式设为 `true` 单独恢复 MCP 检索 |
 | `TABLESTORE_MEMORY_WRITEBACK_ENABLED` | `true` | 是否自动回写 |
 | `TABLESTORE_MEMORY_INCLUDE_SCORES` | `true` | 注入上下文是否带分数 |
 | `TABLESTORE_MEMORY_MIN_QUERY_LENGTH` | `6` | 过短 prompt 跳过检索 |
@@ -123,7 +124,7 @@ node bin/cli.mjs dream --uid <tenant> --apply-mode safe_auto --wait
 ## 行为与边界
 
 - **Fail-open**：缺配置或任何 SDK 异常都不会阻断对话（钩子写 stderr 日志后退出 0）。
-- 设置 `TABLESTORE_MEMORY_RETRIEVAL_ENABLED=false` 可启用“自动链路只写不读”模式；MCP、斜杠命令和 CLI 的显式搜索不受影响。
+- 设置 `TABLESTORE_MEMORY_RETRIEVAL_ENABLED=false` 可启用“只写不读”模式，默认同时关闭 Hook 自动检索和 MCP `search_memory`；如需保留显式 MCP 检索，可另设 `TABLESTORE_MEMORY_MCP_RETRIEVAL_ENABLED=true`。斜杠命令和 CLI 的显式搜索不受影响。
 - 钩子 stdout 只输出协议 JSON，日志一律走 stderr。
 - 异步写入（`sync=false`）后约 15 秒内长期记忆可被检索；`--sync` 立即抽取。
 

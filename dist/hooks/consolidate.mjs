@@ -14,10 +14,10 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
-// node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js
 var OTSClientError;
 var init_client_error = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js"() {
     OTSClientError = class extends Error {
       constructor(message) {
         super(message);
@@ -27,10 +27,10 @@ var init_client_error = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js
 var OTSServiceError;
 var init_service_error = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js"() {
     OTSServiceError = class extends Error {
       statusCode;
       requestId;
@@ -46,10 +46,10 @@ var init_service_error = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js
 var RequestContext;
 var init_request_context = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js"() {
     RequestContext = class {
       #credentials;
       #signDate;
@@ -70,7 +70,7 @@ var init_request_context = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js
 import { createHmac } from "node:crypto";
 function hmacSha1Base64(signingKey, content) {
   return createHmac("sha1", signingKey).update(content, "utf8").digest("base64");
@@ -108,7 +108,7 @@ function splitQuery(query) {
 }
 var OTS_HEADER_PREFIX, SignBase;
 var init_sign_base = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js"() {
     init_client_error();
     OTS_HEADER_PREFIX = "x-ots-";
     SignBase = class {
@@ -142,10 +142,10 @@ ${uri}`);
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js
 var SignV2;
 var init_sign_v2 = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js"() {
     init_sign_base();
     SignV2 = class extends SignBase {
       getSigningKey(requestContext) {
@@ -158,14 +158,14 @@ var init_sign_v2 = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js
 import { createHmac as createHmac2 } from "node:crypto";
 function hmacSha256Bytes(signingKey, content) {
   return createHmac2("sha256", signingKey).update(content, "utf8").digest();
 }
 var V4_SIGNATURE_PRODUCT, V4_SIGNATURE_SEED, V4_SIGNATURE_PREFIX, V4_SIGNATURE_CONSTANT, V4_SIGNATURE_SALT, SignV4;
 var init_sign_v4 = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js"() {
     init_client_error();
     init_sign_base();
     V4_SIGNATURE_PRODUCT = "ots";
@@ -210,21 +210,21 @@ var init_sign_v4 = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js
 function isUnset(value) {
   return value === UNSET || value === void 0;
 }
 var UNSET;
 var init_unset = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js"() {
     UNSET = /* @__PURE__ */ Symbol("UNSET");
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js
 var MetadataFieldType, SearchType, RerankingType, RetrievalQueryType;
 var init_enums = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js"() {
     (function(MetadataFieldType2) {
       MetadataFieldType2["STRING"] = "string";
       MetadataFieldType2["LONG"] = "long";
@@ -252,10 +252,10 @@ var init_enums = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js
 var MetadataFilter, MetadataFilterBuilder;
 var init_metadata_filter = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js"() {
     MetadataFilter = class _MetadataFilter {
       payload;
       constructor(payload) {
@@ -377,7 +377,7 @@ var init_metadata_filter = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/models/base.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/base.js
 function assignIfPresent(target, key, value) {
   if (!isUnset(value)) {
     target[key] = value;
@@ -393,15 +393,15 @@ function toJsonValue(value) {
   return value;
 }
 var init_base = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/models/base.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/base.js"() {
     init_unset();
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js
 var MetadataField, EmbeddingConfiguration, CreateKnowledgeBaseRequest, DeleteKnowledgeBaseRequest, DescribeKnowledgeBaseRequest, ListKnowledgeBaseRequest, UpdateKnowledgeBaseRequest;
 var init_knowledge_base = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js"() {
     init_base();
     MetadataField = class {
       name;
@@ -513,10 +513,10 @@ var init_knowledge_base = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/models/document.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/document.js
 var AddDocumentItem, UploadDocumentItem, DeleteDocumentItem, AddDocumentsRequest, UploadDocumentsRequest, GetDocumentRequest, ListDocumentsRequest, DeleteDocumentsRequest, UpdateDocumentRequest;
 var init_document = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/models/document.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/document.js"() {
     init_base();
     AddDocumentItem = class {
       ossKey;
@@ -671,10 +671,10 @@ var init_document = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js
 var UpdateChunkItem, UpdateChunksRequest, ListChunksRequest;
 var init_chunk = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js"() {
     init_base();
     UpdateChunkItem = class {
       chunkId;
@@ -739,10 +739,10 @@ var init_chunk = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js
 var RetrievalQuery, DenseVectorSearchConfiguration, FullTextSearchConfiguration, RRFConfiguration, ModelConfiguration, WeightConfiguration, RerankingConfiguration, RetrievalConfiguration, RetrieveRequest;
 var init_retrieve = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js"() {
     init_base();
     init_enums();
     RetrievalQuery = class {
@@ -886,10 +886,10 @@ var init_retrieve = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js
 var Scope, MessagePayload, CreateMemoryStoreRequest, GetMemoryStoreRequest, ListMemoryStoresRequest, UpdateMemoryStoreRequest, DeleteMemoryStoreRequest, AddMemoriesRequest, SearchMemoriesRequest, ListMemoriesRequest, GetMemoryRequest, UpdateMemoryRequest, DeleteMemoryRequest, ListMemoryStoreMessagesRequest, ListMemoryStoreRequestsRequest, GetMemoryTaskRequest, ListMemoryTasksRequest, ListMemoryStoreScopesRequest, CreateMemoryDreamTaskRequest, GetMemoryDreamTaskRequest, ListMemoryDreamTasksRequest, CancelMemoryDreamTaskRequest, ListMemoryDreamActionsRequest, ApplyMemoryDreamActionsRequest;
 var init_memory = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js"() {
     init_base();
     Scope = class {
       appId;
@@ -1384,7 +1384,7 @@ var init_memory = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js
 function toJSONRequest(value) {
   if (value && typeof value === "object" && "toJSONRequest" in value && typeof value.toJSONRequest === "function") {
     return value.toJSONRequest();
@@ -1392,11 +1392,11 @@ function toJSONRequest(value) {
   return value;
 }
 var init_to_json_request = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js"() {
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js
 import { createHash } from "node:crypto";
 function md5Base64(content) {
   const hash = createHash("md5");
@@ -1404,20 +1404,20 @@ function md5Base64(content) {
   return hash.digest("base64");
 }
 var init_md5 = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js"() {
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/version.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/version.js
 var SDK_VERSION, DEFAULT_USER_AGENT;
 var init_version = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/version.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/version.js"() {
     SDK_VERSION = "0.0.8";
     DEFAULT_USER_AGENT = `@tablestore/agent-storage/${SDK_VERSION}`;
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js
 function buildDateHeader(date = /* @__PURE__ */ new Date()) {
   const iso = date.toISOString();
   return `${iso.slice(0, 19)}.000Z`;
@@ -1444,14 +1444,14 @@ function buildRequestHeaders(options) {
 }
 var API_VERSION;
 var init_headers = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js"() {
     init_md5();
     init_version();
     API_VERSION = "2015-12-31";
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js
 function normalizeHeaders(headers) {
   const normalized = {};
   headers.forEach((value, key) => {
@@ -1461,7 +1461,7 @@ function normalizeHeaders(headers) {
 }
 var OTSJSONClient;
 var init_ots_json_client = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js"() {
     init_client_error();
     init_service_error();
     init_sign_v2();
@@ -1598,10 +1598,10 @@ var init_ots_json_client = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js
 var AgentStorageClient;
 var init_agent_storage_client = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js"() {
     init_ots_json_client();
     init_version();
     init_to_json_request();
@@ -1738,7 +1738,7 @@ var init_agent_storage_client = __esm({
   }
 });
 
-// node_modules/@tablestore/agent-storage/dist/src/index.js
+// ../../node_modules/@tablestore/agent-storage/dist/src/index.js
 var src_exports = {};
 __export(src_exports, {
   AddDocumentItem: () => AddDocumentItem,
@@ -1809,7 +1809,7 @@ __export(src_exports, {
   toJSONRequest: () => toJSONRequest
 });
 var init_src = __esm({
-  "node_modules/@tablestore/agent-storage/dist/src/index.js"() {
+  "../../node_modules/@tablestore/agent-storage/dist/src/index.js"() {
     init_client_error();
     init_service_error();
     init_request_context();
@@ -1867,6 +1867,7 @@ function resolveConfig(env = process.env, file = {}) {
   } else {
     return { ok: false, error: "missing auth: set TABLESTORE_MEMORY_API_KEY or TABLESTORE_ACCESS_KEY_ID+SECRET" };
   }
+  const retrievalEnabled = bool(env.TABLESTORE_MEMORY_RETRIEVAL_ENABLED ?? file.retrievalEnabled, true);
   const config = {
     endpoint,
     instanceName,
@@ -1878,7 +1879,11 @@ function resolveConfig(env = process.env, file = {}) {
     agentId: pick("TABLESTORE_MEMORY_AGENT_ID", "agentId") ?? "claude-code",
     searchTopK: Math.max(1, Math.min(50, num(env.TABLESTORE_MEMORY_SEARCH_TOP_K ?? file.searchTopK, 5))),
     enableRerank: bool(env.TABLESTORE_MEMORY_ENABLE_RERANK ?? file.enableRerank, true),
-    retrievalEnabled: bool(env.TABLESTORE_MEMORY_RETRIEVAL_ENABLED ?? file.retrievalEnabled, true),
+    retrievalEnabled,
+    mcpRetrievalEnabled: bool(
+      env.TABLESTORE_MEMORY_MCP_RETRIEVAL_ENABLED ?? file.mcpRetrievalEnabled,
+      retrievalEnabled
+    ),
     writebackEnabled: bool(env.TABLESTORE_MEMORY_WRITEBACK_ENABLED ?? file.writebackEnabled, true),
     includeScores: bool(env.TABLESTORE_MEMORY_INCLUDE_SCORES ?? file.includeScores, true),
     minQueryLength: Math.max(0, num(env.TABLESTORE_MEMORY_MIN_QUERY_LENGTH ?? file.minQueryLength, 6)),
