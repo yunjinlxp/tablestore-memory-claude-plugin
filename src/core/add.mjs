@@ -1,4 +1,6 @@
 // src/core/add.mjs
+import { batchCapturedRecords, splitMessageForRecord } from "./capture.mjs";
+
 const bytes = (s) => Buffer.byteLength(String(s ?? ""), "utf8");
 
 function truncateUtf8(value, maxBytes) {
@@ -16,22 +18,11 @@ function normalizeMessage(message, maxBytes) {
 }
 
 export function chunkMessages(messages, maxCount = 20, maxBytes = 32000) {
-  const batches = [];
-  let cur = [];
-  let curBytes = 0;
-  for (const input of messages) {
-    const m = normalizeMessage(input, maxBytes);
-    const b = bytes(m.content);
-    if (cur.length > 0 && (cur.length >= maxCount || curBytes + b > maxBytes)) {
-      batches.push(cur);
-      cur = [];
-      curBytes = 0;
-    }
-    cur.push(m);
-    curBytes += b;
-  }
-  if (cur.length) batches.push(cur);
-  return batches;
+  const records = messages.map((message, index) => ({
+    id: `generic:${index}`,
+    messages: splitMessageForRecord(message, `generic:${index}`, 0, maxBytes),
+  }));
+  return batchCapturedRecords(records, maxCount, maxBytes).map((batch) => batch.messages);
 }
 
 function fitCompletedTurn(messages, maxBytes) {
@@ -71,13 +62,25 @@ export function chunkCompletedTurns(messages, maxCount = 20, maxBytes = 32000) {
   return batches;
 }
 
-export async function addMemories(client, config, { messages, text, scope, sync = false }) {
+export async function addMemories(client, config, {
+  messages,
+  text,
+  scope,
+  metadata,
+  sync = false,
+}) {
   if (text != null) {
-    await client.addMemories({ memoryStoreName: config.storeName, scope, text, sync });
+    await client.addMemories({ memoryStoreName: config.storeName, scope, text, metadata, sync });
     return;
   }
   const batches = chunkMessages(messages ?? []);
   for (const batch of batches) {
-    await client.addMemories({ memoryStoreName: config.storeName, scope, messages: batch, sync });
+    await client.addMemories({
+      memoryStoreName: config.storeName,
+      scope,
+      messages: batch,
+      metadata,
+      sync,
+    });
   }
 }

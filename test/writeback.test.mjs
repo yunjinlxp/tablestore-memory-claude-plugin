@@ -53,7 +53,7 @@ test("waits for a complete user-assistant turn before advancing the cursor", asy
   fs.writeFileSync(tp, [L("user", "a"), L("assistant", "b"), L("user", "c")].join("\n"));
   await runWriteback({ session_id: "s1", transcript_path: tp }, { client, config, stateDir: dir });
   let adds = client.calls.filter((c) => c.name === "addMemories");
-  assert.deepEqual(adds[0].body.messages, [
+  assert.deepEqual(adds[0].body.messages.map(({ role, content }) => ({ role, content })), [
     { role: "user", content: "a" },
     { role: "assistant", content: "b" },
   ]);
@@ -62,7 +62,7 @@ test("waits for a complete user-assistant turn before advancing the cursor", asy
   fs.writeFileSync(tp, [L("user", "a"), L("assistant", "b"), L("user", "c"), L("assistant", "d")].join("\n"));
   await runWriteback({ session_id: "s1", transcript_path: tp }, { client, config, stateDir: dir });
   adds = client.calls.filter((c) => c.name === "addMemories");
-  assert.deepEqual(adds[1].body.messages, [
+  assert.deepEqual(adds[1].body.messages.map(({ role, content }) => ({ role, content })), [
     { role: "user", content: "c" },
     { role: "assistant", content: "d" },
   ]);
@@ -80,7 +80,7 @@ test("uses the Stop hook final assistant message without delaying or duplicating
     { client, config, stateDir: dir },
   );
   let adds = client.calls.filter((c) => c.name === "addMemories");
-  assert.deepEqual(adds[0].body.messages, [
+  assert.deepEqual(adds[0].body.messages.map(({ role, content }) => ({ role, content })), [
     { role: "user", content: "a" },
     { role: "assistant", content: "b" },
   ]);
@@ -92,7 +92,7 @@ test("uses the Stop hook final assistant message without delaying or duplicating
     { client, config, stateDir: dir },
   );
   adds = client.calls.filter((c) => c.name === "addMemories");
-  assert.deepEqual(adds[1].body.messages, [
+  assert.deepEqual(adds[1].body.messages.map(({ role, content }) => ({ role, content })), [
     { role: "user", content: "c" },
     { role: "assistant", content: "d" },
   ]);
@@ -124,7 +124,7 @@ test("merges visible assistant fragments from one completed turn", async () => {
   );
 
   const add = client.calls.find((c) => c.name === "addMemories");
-  assert.deepEqual(add.body.messages, [
+  assert.deepEqual(add.body.messages.map(({ role, content }) => ({ role, content })), [
     { role: "user", content: "question" },
     { role: "assistant", content: "first visible fragment\nfinal visible fragment" },
   ]);

@@ -17,16 +17,32 @@ test("chunk by bytes", () => {
   assert.equal(batches.length, 3);
 });
 
-test("single oversized message is truncated at a valid UTF-8 boundary", () => {
-  const message = { role: "assistant", content: "中".repeat(11000), marker: "keep" };
-  const batches = chunkMessages([message]);
-  const saved = batches[0][0];
+test("single oversized message is split without UTF-8 loss", () => {
+  const content = "中".repeat(22000);
+  const saved = chunkMessages([{ role: "assistant", content }]).flat();
 
-  assert.equal(batches.length, 1);
-  assert.ok(Buffer.byteLength(saved.content, "utf8") <= 32000);
-  assert.ok(!saved.content.includes("�"));
-  assert.equal(saved.marker, "keep");
-  assert.equal(saved.content, "中".repeat(Math.floor(32000 / 3)));
+  assert.ok(saved.length > 1);
+  assert.equal(saved.map((message) => message.content).join(""), content);
+  assert.ok(saved.every((message) => Buffer.byteLength(message.content, "utf8") <= 32000));
+  assert.ok(saved.every((message) => !message.content.includes("�")));
+});
+
+test("generic splitting preserves existing message metadata", () => {
+  const content = "中".repeat(22000);
+  const saved = chunkMessages([{
+    role: "assistant",
+    content,
+    messageId: "original",
+    metadata: { source: "cli" },
+  }]).flat();
+
+  assert.equal(saved.map((message) => message.content).join(""), content);
+  assert.ok(saved.every((message) => message.metadata.source === "cli"));
+  assert.deepEqual(saved.map((message) => message.messageId), [
+    "original:0",
+    "original:1",
+    "original:2",
+  ]);
 });
 
 test("addMemories text writes with concrete scope and sync flag", async () => {
@@ -47,4 +63,26 @@ test("addMemories messages chunked into multiple calls", async () => {
   await addMemories(c, { storeName: "s" }, { messages, scope });
   assert.equal(c.calls.length, 2);
   assert.equal(c.calls[0].body.sync, false);
+});
+
+test("addMemories attaches write metadata to every message batch", async () => {
+  const c = makeFakeClient({ addMemories: {} });
+  const messages = Array.from({ length: 25 }, (_, i) => ({ role: "user", content: `m${i}` }));
+  const scope = { appId: "a", tenantId: "t", agentId: "g", runId: "r" };
+  const metadata = { cluster: "c1" };
+
+  await addMemories(c, { storeName: "s" }, { messages, scope, metadata });
+
+  assert.equal(c.calls.length, 2);
+  assert.ok(c.calls.every((call) => call.body.metadata === metadata));
+});
+
+test("addMemories forwards metadata for text writes", async () => {
+  const c = makeFakeClient({ addMemories: {} });
+  const scope = { appId: "a", tenantId: "t", agentId: "g", runId: "r" };
+  const metadata = { cluster: "c1" };
+
+  await addMemories(c, { storeName: "s" }, { text: "hi", scope, metadata });
+
+  assert.equal(c.calls[0].body.metadata, metadata);
 });
