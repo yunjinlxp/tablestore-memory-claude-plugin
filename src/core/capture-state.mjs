@@ -12,16 +12,18 @@ import {
 } from "./capture-limits.mjs";
 import {
   isStateSizeError,
-  readPrivateBytes,
+  readPrivateBytesAt,
   readPrivateJson,
+  readPrivateJsonAt,
   sessionDiagnosticsFromSnapshot,
-  snapshotSessionDiagnostics,
-  writeJson,
+  snapshotSessionDiagnosticsAt,
+  writeJsonAt,
   withStateLock,
 } from "./state.mjs";
 import { safeErrorCategory } from "./error-category.mjs";
 
-const fileOf = (dir) => path.join(dir, "capture-state.json");
+const CAPTURE_FILENAME = "capture-state.json";
+const fileOf = (dir) => path.join(dir, CAPTURE_FILENAME);
 const bytes = (value) => Buffer.byteLength(value, "utf8");
 const CAPTURE_STATE_VERSION = 2;
 const SAFE_MODES = new Set(["conversation", "assistant_output"]);
@@ -375,6 +377,17 @@ function readCaptureRoot(dir) {
   return normalizePersistedRoot(parsed, { strict: true });
 }
 
+function readCaptureRootAt(directory) {
+  let parsed;
+  try {
+    parsed = readPrivateJsonAt(directory, CAPTURE_FILENAME, MAX_CAPTURE_STATE_BYTES);
+  } catch {
+    throw new Error("cannot read capture state JSON");
+  }
+  if (parsed === undefined) return blankRoot();
+  return normalizePersistedRoot(parsed, { strict: true });
+}
+
 function captureRootFromStrictSnapshot(snapshot) {
   if (snapshot === undefined) return blankRoot();
   let parsed;
@@ -424,13 +437,13 @@ function pendingRequiredMetadataReserve(root) {
   return missingFields * CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES;
 }
 
-function writeCaptureRoot(
-  dir,
+function writeCaptureRootAt(
+  directory,
   root,
   maxBytes = MAX_CAPTURE_STATE_BYTES,
   reservedBytes = 0,
 ) {
-  writeJson(fileOf(dir), persistedCaptureRoot(root), {
+  writeJsonAt(directory, CAPTURE_FILENAME, persistedCaptureRoot(root), {
     maxBytes: Math.max(0, maxBytes - reservedBytes),
   });
 }
@@ -444,20 +457,20 @@ function mutate(
     onCapacity,
   } = {},
 ) {
-  return withStateLock(dir, () => {
-    const root = readCaptureRoot(dir);
+  return withStateLock(dir, (anchoredDir) => {
+    const root = readCaptureRootAt(anchoredDir);
     const result = operation(root);
     try {
       const reservedBytes = reservePendingMetadata
         ? pendingRequiredMetadataReserve(root)
         : 0;
-      writeCaptureRoot(dir, root, maxBytes, reservedBytes);
+      writeCaptureRootAt(anchoredDir, root, maxBytes, reservedBytes);
       return result;
     } catch (error) {
       if (!isStateSizeError(error) || typeof onCapacity !== "function") throw error;
-      const original = readCaptureRoot(dir);
+      const original = readCaptureRootAt(anchoredDir);
       const capacityResult = onCapacity(original);
-      writeCaptureRoot(dir, original);
+      writeCaptureRootAt(anchoredDir, original);
       return capacityResult;
     }
   });
@@ -1206,10 +1219,10 @@ export function summarizeLocalDiagnostics(
   { taskType = "memory", now = Date.now(), retentionHours = 168 } = {},
 ) {
   const window = diagnosticWindow(now, retentionHours);
-  const snapshots = withStateLock(dir, () => {
+  const snapshots = withStateLock(dir, (anchoredDir) => {
     return {
-      dreams: snapshotSessionDiagnostics(dir),
-      capture: readPrivateBytes(fileOf(dir), MAX_CAPTURE_STATE_BYTES),
+      dreams: snapshotSessionDiagnosticsAt(anchoredDir),
+      capture: readPrivateBytesAt(anchoredDir, CAPTURE_FILENAME, MAX_CAPTURE_STATE_BYTES),
     };
   });
   const dreams = sessionDiagnosticsFromSnapshot(snapshots.dreams, taskType);

@@ -31,6 +31,11 @@ function writePrivateStateFixture(file, content) {
   if (process.platform !== "win32") fs.chmodSync(file, 0o600);
 }
 
+function isStateTempPath(candidate, file) {
+  return typeof candidate === "string"
+    && path.basename(candidate).startsWith(`${path.basename(file)}.tmp.`);
+}
+
 function waitForFile(file, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   const waiter = new Int32Array(new SharedArrayBuffer(4));
@@ -134,10 +139,10 @@ test("state writes retry an exclusive temp collision without unlinking an attack
   let collisionPath = "";
   let successfulFlags = 0;
   fs.openSync = function collideOnce(candidate, flags, ...args) {
-    if (typeof candidate === "string" && candidate.startsWith(`${file}.tmp.`)) {
+    if (isStateTempPath(candidate, file)) {
       if (!collisionPath) {
-        collisionPath = candidate;
-        fs.symlinkSync(target, collisionPath);
+        collisionPath = path.join(dir, path.basename(candidate));
+        fs.symlinkSync(target, candidate);
       } else {
         successfulFlags = flags;
       }
@@ -199,7 +204,7 @@ test("state close failure removes its owned temp before replacing the destinatio
   assertFailedStateWriteCleansOwnedTemp(t, "close", (file) => {
     fs.openSync = function rememberTemp(candidate, ...args) {
       const descriptor = Reflect.apply(originalOpenSync, this, [candidate, ...args]);
-      if (typeof candidate === "string" && candidate.startsWith(`${file}.tmp.`)) {
+      if (isStateTempPath(candidate, file)) {
         tempDescriptor = descriptor;
       }
       return descriptor;
@@ -225,7 +230,7 @@ test("state harden failure removes its owned temp before replacing the destinati
   assertFailedStateWriteCleansOwnedTemp(t, "harden", (file) => {
     fs.openSync = function rememberTemp(candidate, ...args) {
       const descriptor = Reflect.apply(originalOpenSync, this, [candidate, ...args]);
-      if (typeof candidate === "string" && candidate.startsWith(`${file}.tmp.`)) {
+      if (isStateTempPath(candidate, file)) {
         tempDescriptor = descriptor;
       }
       return descriptor;
@@ -245,9 +250,9 @@ test("state rename failure cleans its owned temp and preserves the destination",
   const originalRenameSync = fs.renameSync;
   assertFailedStateWriteCleansOwnedTemp(t, "rename", (file) => {
     fs.renameSync = function failTempRename(source, destination) {
-      if (typeof source === "string"
-        && source.startsWith(`${file}.tmp.`)
-        && destination === file) {
+      if (isStateTempPath(source, file)
+        && typeof destination === "string"
+        && path.basename(destination) === path.basename(file)) {
         throw new Error("forced rename failure");
       }
       return Reflect.apply(originalRenameSync, this, [source, destination]);
@@ -281,6 +286,56 @@ test("state temp creation remains exclusive without O_NOFOLLOW on the Windows fa
   `, dir], { encoding: "utf8" });
 
   assert.equal(result.status, 0, result.stderr);
+});
+
+test("Windows best-effort state and lock fallback remains functional", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const moduleUrl = new URL("../src/core/state.mjs", import.meta.url).href;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import fs from "node:fs";
+    Object.defineProperty(process, "platform", { value: "win32" });
+    const { getCursor, setCursor, withStateLock } = await import(${JSON.stringify(moduleUrl)});
+    const dir = process.argv[1];
+    setCursor(dir, "fallback", 9);
+    if (getCursor(dir, "fallback") !== 9) process.exit(2);
+    let entered = false;
+    withStateLock(dir, () => { entered = true; });
+    if (!entered) process.exit(3);
+    if (fs.existsSync(dir + "/.state.lock")) process.exit(4);
+    if (fs.readdirSync(dir).some((name) => name.startsWith(".state.lock."))) process.exit(5);
+  `, dir], { encoding: "utf8" });
+
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("POSIX state access fails closed when no descriptor anchor supports child traversal", {
+  skip: process.platform !== "linux",
+}, (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  if (process.platform !== "win32") fs.chmodSync(dir, 0o700);
+  const file = path.join(dir, "writeback-state.json");
+  writePrivateStateFixture(file, JSON.stringify({ retained: 3 }));
+  const originalStatSync = fs.statSync;
+  fs.statSync = function hideDescriptorFilesystems(target, ...args) {
+    if (typeof target === "string"
+      && (target.startsWith("/proc/self/fd/") || target.startsWith("/dev/fd/"))
+      && target.endsWith("/.")) {
+      const error = new Error("anchor-secret-canary");
+      error.code = "ENOENT";
+      throw error;
+    }
+    return Reflect.apply(originalStatSync, this, [target, ...args]);
+  };
+  t.after(() => { fs.statSync = originalStatSync; });
+
+  assert.throws(
+    () => getCursor(dir, "retained"),
+    (error) => error.message === "invalid local state directory"
+      && !error.stack.includes("anchor-secret-canary"),
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), JSON.stringify({ retained: 3 }));
 });
 
 test("session-state writers accept the ceiling and atomically reject bytes beyond it", (t) => {
@@ -550,7 +605,8 @@ test("ordinary state reads reject a parent identity swap after the file snapshot
   let swapped = false;
   fs.openSync = function rememberStateFile(candidate, ...args) {
     const descriptor = Reflect.apply(originalOpenSync, this, [candidate, ...args]);
-    if (candidate === file) stateDescriptor = descriptor;
+    if (typeof candidate === "string"
+      && path.basename(candidate) === path.basename(file)) stateDescriptor = descriptor;
     return descriptor;
   };
   fs.closeSync = function swapAfterSnapshot(descriptor) {
@@ -572,6 +628,58 @@ test("ordinary state reads reject a parent identity swap after the file snapshot
   assert.equal(fs.existsSync(path.join(dir, "session-state.json")), false);
   assert.equal(fs.readFileSync(path.join(moved, "session-state.json"), "utf8"),
     JSON.stringify({ s1: { completedTurns: 7 } }));
+});
+
+test("state parent path swap before child lstat cannot open or chmod the replacement file", {
+  skip: process.platform !== "linux",
+}, (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "state");
+  const moved = path.join(root, "state-original");
+  const outside = path.join(root, "outside-secret-canary");
+  fs.mkdirSync(dir, { mode: 0o700 });
+  fs.mkdirSync(outside, { mode: 0o700 });
+  const originalFile = path.join(dir, "session-state.json");
+  const outsideFile = path.join(outside, "session-state.json");
+  writePrivateStateFixture(originalFile, JSON.stringify({ s1: { completedTurns: 7 } }));
+  const outsideContent = JSON.stringify({ s1: { completedTurns: 99, secret: "outside" } });
+  fs.writeFileSync(outsideFile, outsideContent, { mode: 0o644 });
+  fs.chmodSync(outsideFile, 0o644);
+  const outsideIdentity = fs.statSync(outsideFile);
+  const originalLstatSync = fs.lstatSync;
+  const originalOpenSync = fs.openSync;
+  let swapped = false;
+  let outsideOpened = false;
+  fs.lstatSync = function swapParentBeforeChild(target, ...args) {
+    if (!swapped && typeof target === "string"
+      && path.basename(target) === "session-state.json") {
+      swapped = true;
+      fs.renameSync(dir, moved);
+      fs.symlinkSync(outside, dir);
+    }
+    return Reflect.apply(originalLstatSync, this, [target, ...args]);
+  };
+  fs.openSync = function observeOpenedState(target, ...args) {
+    const descriptor = Reflect.apply(originalOpenSync, this, [target, ...args]);
+    if (typeof target === "string" && path.basename(target) === "session-state.json") {
+      const opened = fs.fstatSync(descriptor);
+      if (opened.dev === outsideIdentity.dev && opened.ino === outsideIdentity.ino) {
+        outsideOpened = true;
+      }
+    }
+    return descriptor;
+  };
+  t.after(() => {
+    fs.lstatSync = originalLstatSync;
+    fs.openSync = originalOpenSync;
+  });
+
+  assertFixedLocalStateReadError(() => getSessionState(dir, "s1"));
+  assert.equal(swapped, true);
+  assert.equal(outsideOpened, false);
+  assert.equal(fs.readFileSync(outsideFile, "utf8"), outsideContent);
+  assert.equal(fs.statSync(outsideFile).mode & 0o777, 0o644);
 });
 
 test("cursor and Dream state writers reject the same 8 MiB bound their readers enforce", (t) => {
@@ -1146,7 +1254,7 @@ test("legacy reset recovery replays a cursor written before marker cleanup", (t)
   let cleanupFailed = false;
   try {
     fs.renameSync = function failMarkerCleanup(source, target) {
-      if (!cleanupFailed && path.resolve(String(target)) === path.resolve(sessionFile)) {
+      if (!cleanupFailed && path.basename(String(target)) === path.basename(sessionFile)) {
         cleanupFailed = true;
         throw new Error("simulated marker cleanup crash");
       }
@@ -1203,7 +1311,7 @@ test("legacy reset recovery retains its marker when the cursor write fails", (t)
   let cursorFailed = false;
   try {
     fs.renameSync = function failCursorWrite(source, target) {
-      if (!cursorFailed && path.resolve(String(target)) === path.resolve(cursorFile)) {
+      if (!cursorFailed && path.basename(String(target)) === path.basename(cursorFile)) {
         cursorFailed = true;
         throw new Error("simulated cursor write crash");
       }
@@ -1612,6 +1720,247 @@ test("recovers a stale state lock left by a terminated process", () => {
   assert.equal(fs.existsSync(lock), false);
 });
 
+test("recovers a same-owner empty stale 0755 legacy state lock", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lock = path.join(dir, ".state.lock");
+  fs.mkdirSync(lock, { mode: 0o755 });
+  fs.chmodSync(lock, 0o755);
+  const stale = new Date(Date.now() - 60000);
+  fs.utimesSync(lock, stale, stale);
+  let entered = false;
+
+  withStateLock(dir, () => { entered = true; }, { waitMs: 100, staleMs: 30000 });
+
+  assert.equal(entered, true);
+  assert.equal(fs.existsSync(lock), false);
+});
+
+test("a live empty 0755 legacy lock waits while a nonempty one is invalid", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const liveDir = tmp();
+  const nonemptyDir = tmp();
+  t.after(() => {
+    fs.rmSync(liveDir, { recursive: true, force: true });
+    fs.rmSync(nonemptyDir, { recursive: true, force: true });
+  });
+  const liveLock = path.join(liveDir, ".state.lock");
+  fs.mkdirSync(liveLock, { mode: 0o755 });
+  fs.chmodSync(liveLock, 0o755);
+  assert.throws(
+    () => withStateLock(liveDir, () => assert.fail("must not enter"), {
+      waitMs: 0,
+      staleMs: 60000,
+    }),
+    /timed out acquiring state lock/i,
+  );
+  assert.equal(fs.statSync(liveLock).mode & 0o777, 0o755);
+
+  const nonemptyLock = path.join(nonemptyDir, ".state.lock");
+  fs.mkdirSync(nonemptyLock, { mode: 0o755 });
+  fs.chmodSync(nonemptyLock, 0o755);
+  fs.writeFileSync(path.join(nonemptyLock, "unexpected"), "canary", { mode: 0o600 });
+  const stale = new Date(Date.now() - 60000);
+  fs.utimesSync(nonemptyLock, stale, stale);
+  assert.throws(
+    () => withStateLock(nonemptyDir, () => assert.fail("must not enter"), {
+      waitMs: 0,
+      staleMs: 0,
+    }),
+    /invalid state lock/i,
+  );
+  assert.equal(fs.statSync(nonemptyLock).mode & 0o777, 0o755);
+});
+
+test("lock owner creation cannot follow a swapped lock-directory path", {
+  skip: process.platform !== "linux",
+}, (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "state");
+  const outside = path.join(root, "outside-secret-canary");
+  const lock = path.join(dir, ".state.lock");
+  const displaced = path.join(dir, ".state.lock-original");
+  const owner = path.join(lock, "owner.json");
+  fs.mkdirSync(dir, { mode: 0o700 });
+  fs.mkdirSync(outside, { mode: 0o700 });
+  const originalOpenSync = fs.openSync;
+  let swapped = false;
+  fs.openSync = function swapBeforeOwnerOpen(target, flags, ...args) {
+    if (!swapped && typeof target === "string" && path.basename(target) === "owner.json"
+      && (flags & fs.constants.O_CREAT) !== 0
+      && (flags & fs.constants.O_EXCL) !== 0) {
+      swapped = true;
+      fs.renameSync(lock, displaced);
+      fs.symlinkSync(outside, lock);
+    }
+    return Reflect.apply(originalOpenSync, this, [target, flags, ...args]);
+  };
+  t.after(() => { fs.openSync = originalOpenSync; });
+  let entered = false;
+
+  assert.throws(
+    () => withStateLock(dir, () => { entered = true; }, { waitMs: 0, staleMs: 0 }),
+    /invalid state lock/i,
+  );
+  assert.equal(swapped, true);
+  assert.equal(entered, false);
+  assert.equal(fs.existsSync(path.join(outside, "owner.json")), false);
+});
+
+test("quarantine cleanup cannot follow a swapped quarantine path", {
+  skip: process.platform !== "linux",
+}, (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "state");
+  const outside = path.join(root, "outside-secret-canary");
+  fs.mkdirSync(dir, { mode: 0o700 });
+  fs.mkdirSync(outside, { mode: 0o700 });
+  const outsideOwner = path.join(outside, "owner.json");
+  const canary = "outside-owner-secret-canary";
+  fs.writeFileSync(outsideOwner, canary, { mode: 0o600 });
+  const originalReaddirSync = fs.readdirSync;
+  let entered = false;
+  let swapped = false;
+  fs.readdirSync = function swapBeforeQuarantineRead(target, ...args) {
+    if (entered && !swapped) {
+      const name = Reflect.apply(originalReaddirSync, fs, [dir])
+        .find((entry) => entry.startsWith(".state.lock.released."));
+      if (name) {
+        swapped = true;
+        const quarantine = path.join(dir, name);
+        fs.renameSync(quarantine, `${quarantine}.original`);
+        fs.symlinkSync(outside, quarantine);
+      }
+    }
+    return Reflect.apply(originalReaddirSync, this, [target, ...args]);
+  };
+  t.after(() => { fs.readdirSync = originalReaddirSync; });
+
+  let cleanupError;
+  try {
+    withStateLock(dir, () => { entered = true; });
+  } catch (error) {
+    cleanupError = error;
+  }
+  assert.equal(swapped, true);
+  assert.equal(fs.readFileSync(outsideOwner, "utf8"), canary);
+  assert.equal(cleanupError?.message, "invalid state lock");
+});
+
+test("withStateLock rejects thenable callbacks before releasing its held directory", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  assert.throws(
+    () => withStateLock(dir, () => Promise.resolve("escaped")),
+    (error) => error.message === "state lock callback must be synchronous",
+  );
+  assert.equal(fs.existsSync(path.join(dir, ".state.lock")), false);
+
+  let thenGetterTouched = false;
+  const inheritedThenable = Object.create(Object.defineProperty({}, "then", {
+    get() {
+      thenGetterTouched = true;
+      return () => {};
+    },
+  }));
+  assert.throws(
+    () => withStateLock(dir, (anchoredDir) => {
+      assert.equal(Object.isFrozen(anchoredDir), true);
+      assert.deepEqual(Reflect.ownKeys(anchoredDir), []);
+      return inheritedThenable;
+    }),
+    (error) => error.message === "state lock callback must be synchronous",
+  );
+  assert.equal(thenGetterTouched, false);
+  assert.equal(fs.existsSync(path.join(dir, ".state.lock")), false);
+});
+
+test("held directory handles expire when their lock callback returns", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let escapedHandle;
+
+  withStateLock(dir, (anchoredDir) => { escapedHandle = anchoredDir; });
+
+  assert.throws(
+    () => stateModule.readPrivateBytesAt(escapedHandle, "session-state.json", 1024),
+    (error) => error.message === "invalid local state directory",
+  );
+});
+
+test("withStateLock rejects deeply inherited thenables without invoking their getter", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let thenGetterTouched = false;
+  let deeplyInherited = Object.defineProperty({}, "then", {
+    get() {
+      thenGetterTouched = true;
+      return () => {};
+    },
+  });
+  for (let depth = 0; depth < 12; depth += 1) {
+    deeplyInherited = Object.create(deeplyInherited);
+  }
+
+  assert.throws(
+    () => withStateLock(dir, () => deeplyInherited),
+    (error) => error.message === "state lock callback must be synchronous",
+  );
+  assert.equal(thenGetterTouched, false);
+  assert.equal(fs.existsSync(path.join(dir, ".state.lock")), false);
+});
+
+test("withStateLock rejects dynamic Proxy thenables without invoking their get trap", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let thenGetTouched = false;
+  const dynamicThenable = new Proxy({}, {
+    get(target, property, receiver) {
+      if (property === "then") {
+        thenGetTouched = true;
+        return () => {};
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
+
+  assert.throws(
+    () => withStateLock(dir, () => dynamicThenable),
+    (error) => error.message === "state lock callback must be synchronous",
+  );
+  assert.equal(thenGetTouched, false);
+  assert.equal(fs.existsSync(path.join(dir, ".state.lock")), false);
+});
+
+test("state directory identity is verified after a throwing lock callback", {
+  skip: process.platform !== "linux",
+}, (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "state");
+  const moved = path.join(root, "state-original");
+  const outside = path.join(root, "outside-secret-canary");
+  fs.mkdirSync(dir, { mode: 0o700 });
+  fs.mkdirSync(outside, { mode: 0o700 });
+
+  assert.throws(
+    () => withStateLock(dir, () => {
+      fs.renameSync(dir, moved);
+      fs.symlinkSync(outside, dir);
+      throw new Error("callback-secret-canary");
+    }),
+    (error) => error.message === "invalid local state directory"
+      && !error.stack.includes("callback-secret-canary"),
+  );
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
+
 test("a stale lock symlink is rejected without writing outside or entering", {
   skip: process.platform === "win32",
 }, (t) => {
@@ -1693,7 +2042,7 @@ test("a FIFO lock owner is rejected without blocking or entering", {
   assert.equal(fs.existsSync(path.join(lock, "reclaim.json")), false);
 });
 
-test("an existing non-private lock directory is rejected without mutation", {
+test("an existing non-private nonempty lock directory is rejected without mutation", {
   skip: process.platform === "win32",
 }, (t) => {
   const dir = tmp();
@@ -1701,6 +2050,7 @@ test("an existing non-private lock directory is rejected without mutation", {
   const lock = path.join(dir, ".state.lock");
   fs.mkdirSync(lock, { mode: 0o755 });
   fs.chmodSync(lock, 0o755);
+  fs.writeFileSync(path.join(lock, "unexpected"), "canary", { mode: 0o600 });
   assert.throws(
     () => withStateLock(dir, () => assert.fail("must not enter"), { waitMs: 0, staleMs: 0 }),
     /invalid state lock/i,
@@ -2016,7 +2366,7 @@ test("owner creation failure cannot delete or enter over a successor lock", (t) 
   const originalOpenSync = fs.openSync;
   let injected = false;
   fs.openSync = function injectSuccessor(target, flags, ...args) {
-    if (!injected && target === ownerFile
+    if (!injected && typeof target === "string" && path.basename(target) === "owner.json"
       && (flags & fs.constants.O_CREAT) !== 0
       && (flags & fs.constants.O_EXCL) !== 0) {
       injected = true;

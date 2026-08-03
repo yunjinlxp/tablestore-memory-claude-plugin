@@ -1856,7 +1856,7 @@ var str = (v) => {
 var boundedInt = (v, d, min, max) => Math.max(min, Math.min(max, Math.trunc(num(v, d))));
 var utf8Bytes = (v) => Buffer.byteLength(String(v ?? ""), "utf8");
 var MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES = 512;
-var MAX_DREAM_INSTRUCTIONS_BYTES = 4e3;
+var MAX_DREAM_INSTRUCTIONS_FILE_BYTES = 4096;
 var UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 function sameIdentity(left, right) {
   return left.dev === right.dev && left.ino === right.ino;
@@ -1872,7 +1872,7 @@ function readDreamInstructionsFile(filename) {
     descriptor = fs.openSync(filename, flags);
     const before = fs.fstatSync(descriptor);
     if (!before.isFile() || !sameIdentity(pathStat, before) || posix && before.uid !== process.getuid()) throw new Error();
-    const buffer = Buffer.allocUnsafe(MAX_DREAM_INSTRUCTIONS_BYTES + 1);
+    const buffer = Buffer.allocUnsafe(MAX_DREAM_INSTRUCTIONS_FILE_BYTES + 1);
     let offset = 0;
     while (offset < buffer.length) {
       const count = fs.readSync(descriptor, buffer, offset, buffer.length - offset, null);
@@ -1882,7 +1882,7 @@ function readDreamInstructionsFile(filename) {
     const after = fs.fstatSync(descriptor);
     const current = fs.lstatSync(filename);
     if (after.size !== before.size || after.dev !== before.dev || after.ino !== before.ino || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs || current.isSymbolicLink() || !sameIdentity(current, before)) throw new Error();
-    if (offset > MAX_DREAM_INSTRUCTIONS_BYTES || before.size > MAX_DREAM_INSTRUCTIONS_BYTES) {
+    if (offset > MAX_DREAM_INSTRUCTIONS_FILE_BYTES || before.size > MAX_DREAM_INSTRUCTIONS_FILE_BYTES) {
       return { oversized: true };
     }
     return { content: UTF8_DECODER.decode(buffer.subarray(0, offset)) };
@@ -2511,6 +2511,7 @@ import os3 from "node:os";
 import path2 from "node:path";
 import { createHash as createHash2, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { types as utilTypes } from "node:util";
 var LOCK_WAIT_MS = 5e3;
 var LOCK_STALE_MS = 3e4;
 var LOCK_RETRY_MS = 10;
@@ -2531,7 +2532,10 @@ var MAX_SESSION_STATE_BYTES = 8 * 1024 * 1024;
 var LOCAL_STATE_READ_ERROR = "cannot read local state JSON";
 var LOCAL_STATE_DIRECTORY_ERROR = "invalid local state directory";
 var LOCAL_STATE_LOCK_ERROR = "invalid state lock";
+var STATE_DIRECTORY_CALLBACK_ERROR = "state directory callback must be synchronous";
+var STATE_LOCK_CALLBACK_ERROR = "state lock callback must be synchronous";
 var STATE_SIZE_ERROR = /* @__PURE__ */ Symbol("stateSizeError");
+var HELD_DIRECTORIES = /* @__PURE__ */ new WeakMap();
 var DREAM_TASK_TYPES2 = /* @__PURE__ */ new Set(["memory", "profile", "skill"]);
 var DREAM_STATUSES = /* @__PURE__ */ new Set([
   "queued",
@@ -2567,67 +2571,194 @@ function stateSizeError() {
 function sameIdentity2(left, right) {
   return left.dev === right.dev && left.ino === right.ino;
 }
-function validatePrivateDirectory(dir, { created = false, migrateLegacy = false } = {}) {
+function isThenable(value) {
+  if (value == null || typeof value !== "object" && typeof value !== "function") return false;
+  if (utilTypes.isProxy(value)) return true;
   try {
-    let pathStat = fs2.lstatSync(dir);
-    const posix = process.platform !== "win32";
-    if (pathStat.isSymbolicLink() || !pathStat.isDirectory() || posix && pathStat.uid !== process.getuid()) {
-      throw invalidStateDirectory();
-    }
-    if (created && posix && (pathStat.mode & 511) !== PRIVATE_DIRECTORY_MODE) {
-      fs2.chmodSync(dir, PRIVATE_DIRECTORY_MODE);
-      const hardened = fs2.lstatSync(dir);
-      if (!sameIdentity2(pathStat, hardened) || hardened.isSymbolicLink()) {
-        throw invalidStateDirectory();
-      }
-      pathStat = hardened;
-    }
-    if (posix && !created && !migrateLegacy && (pathStat.mode & 511) !== PRIVATE_DIRECTORY_MODE) {
-      throw invalidStateDirectory();
-    }
-    if (!posix) return { dev: pathStat.dev, ino: pathStat.ino };
-    const flags = fs2.constants.O_RDONLY | (fs2.constants.O_DIRECTORY ?? 0) | (fs2.constants.O_NOFOLLOW ?? 0) | (fs2.constants.O_NONBLOCK ?? 0);
-    const descriptor = fs2.openSync(dir, flags);
-    try {
-      let descriptorStat = fs2.fstatSync(descriptor);
-      if (!descriptorStat.isDirectory() || descriptorStat.uid !== process.getuid() || !sameIdentity2(pathStat, descriptorStat)) {
-        throw invalidStateDirectory();
-      }
-      if ((descriptorStat.mode & 511) !== PRIVATE_DIRECTORY_MODE) {
-        if (!created && !migrateLegacy) throw invalidStateDirectory();
-        fs2.fchmodSync(descriptor, PRIVATE_DIRECTORY_MODE);
-        descriptorStat = fs2.fstatSync(descriptor);
-      }
-      const current = fs2.lstatSync(dir);
-      if (current.isSymbolicLink() || !sameIdentity2(current, descriptorStat) || !sameIdentity2(pathStat, descriptorStat) || (descriptorStat.mode & 511) !== PRIVATE_DIRECTORY_MODE) {
-        throw invalidStateDirectory();
-      }
-      pathStat = descriptorStat;
-    } finally {
-      fs2.closeSync(descriptor);
-    }
-    return { dev: pathStat.dev, ino: pathStat.ino };
+    return Reflect.has(value, "then");
   } catch {
-    throw invalidStateDirectory();
+    return true;
   }
 }
-function ensurePrivateDirectory(dir) {
-  let created = false;
+function directoryOpenFlags() {
+  return fs2.constants.O_RDONLY | (fs2.constants.O_DIRECTORY ?? 0) | (fs2.constants.O_NOFOLLOW ?? 0) | (fs2.constants.O_NONBLOCK ?? 0);
+}
+function anchorCandidates(descriptor) {
+  if (process.platform === "linux") {
+    return [`/proc/self/fd/${descriptor}`, `/dev/fd/${descriptor}`];
+  }
+  if (["darwin", "freebsd", "openbsd", "netbsd", "dragonfly"].includes(process.platform)) {
+    return [`/dev/fd/${descriptor}`, `/proc/self/fd/${descriptor}`];
+  }
+  return [`/proc/self/fd/${descriptor}`, `/dev/fd/${descriptor}`];
+}
+function resolveDirectoryAnchor(descriptor, identity) {
+  for (const candidate of anchorCandidates(descriptor)) {
+    try {
+      const root = fs2.statSync(candidate);
+      const childTraversal = fs2.statSync(`${candidate}/.`);
+      if (root.isDirectory() && childTraversal.isDirectory() && sameIdentity2(root, identity) && sameIdentity2(childTraversal, identity)) {
+        return candidate;
+      }
+    } catch {
+    }
+  }
+  throw invalidStateDirectory();
+}
+function heldDirectoryData(directory, errorFactory = invalidStateDirectory) {
+  const data = directory != null && (typeof directory === "object" || typeof directory === "function") ? HELD_DIRECTORIES.get(directory) : void 0;
+  if (!data || data.closed) throw errorFactory();
+  return data;
+}
+function createHeldDirectory(data) {
+  const directory = Object.freeze(/* @__PURE__ */ Object.create(null));
+  HELD_DIRECTORIES.set(directory, { ...data, closed: false });
+  return directory;
+}
+function heldDirectoryPath(directory, basename) {
+  const data = heldDirectoryData(directory);
+  if (typeof basename !== "string" || basename.length === 0 || basename === "." || basename === ".." || path2.basename(basename) !== basename) {
+    throw invalidStateDirectory();
+  }
+  return path2.join(data.anchor, basename);
+}
+function verifyHeldDirectory(directory, errorFactory = invalidStateDirectory) {
+  try {
+    const data = heldDirectoryData(directory, errorFactory);
+    if (data.descriptor !== void 0) {
+      const descriptorStat = fs2.fstatSync(data.descriptor);
+      const anchorStat = fs2.statSync(data.anchor);
+      if (!descriptorStat.isDirectory() || !anchorStat.isDirectory() || !sameIdentity2(descriptorStat, data.identity) || !sameIdentity2(anchorStat, data.identity)) throw errorFactory();
+    }
+  } catch {
+    throw errorFactory();
+  }
+}
+function verifyHeldDirectoryPath(directory, errorFactory = invalidStateDirectory) {
+  try {
+    verifyHeldDirectory(directory, errorFactory);
+    const data = heldDirectoryData(directory, errorFactory);
+    const current = fs2.lstatSync(data.userPath);
+    if (current.isSymbolicLink() || !current.isDirectory() || !sameIdentity2(current, data.identity)) throw errorFactory();
+  } catch {
+    throw errorFactory();
+  }
+}
+function closeHeldDirectory(directory, errorFactory = invalidStateDirectory) {
+  const data = heldDirectoryData(directory, errorFactory);
+  const descriptor = data.descriptor;
+  data.closed = true;
+  data.descriptor = void 0;
+  if (descriptor === void 0) return;
+  try {
+    fs2.closeSync(descriptor);
+  } catch {
+    throw errorFactory();
+  }
+}
+function openHeldDirectory(target, {
+  allowedModes = [PRIVATE_DIRECTORY_MODE],
+  errorFactory = invalidStateDirectory,
+  missing = false,
+  migrateLegacy = false
+} = {}) {
+  let pathStat;
+  try {
+    pathStat = fs2.lstatSync(target);
+  } catch (error) {
+    if (missing && error?.code === "ENOENT") return void 0;
+    throw errorFactory();
+  }
+  const posix = process.platform !== "win32";
+  if (pathStat.isSymbolicLink() || !pathStat.isDirectory() || posix && pathStat.uid !== process.getuid()) throw errorFactory();
+  if (!posix) {
+    return createHeldDirectory({
+      anchor: target,
+      descriptor: void 0,
+      identity: { dev: pathStat.dev, ino: pathStat.ino },
+      originalStat: pathStat,
+      secureAnchor: false,
+      userPath: target
+    });
+  }
+  let descriptor;
+  try {
+    descriptor = fs2.openSync(target, directoryOpenFlags());
+    let descriptorStat = fs2.fstatSync(descriptor);
+    if (!descriptorStat.isDirectory() || descriptorStat.uid !== process.getuid() || !sameIdentity2(pathStat, descriptorStat)) throw errorFactory();
+    const mode = descriptorStat.mode & 511;
+    if (!allowedModes.includes(mode)) {
+      if (!migrateLegacy) throw errorFactory();
+      fs2.fchmodSync(descriptor, PRIVATE_DIRECTORY_MODE);
+      descriptorStat = fs2.fstatSync(descriptor);
+    }
+    if (!descriptorStat.isDirectory() || descriptorStat.uid !== process.getuid() || !allowedModes.includes(descriptorStat.mode & 511) || !sameIdentity2(pathStat, descriptorStat)) throw errorFactory();
+    const anchor = resolveDirectoryAnchor(descriptor, descriptorStat);
+    const held = createHeldDirectory({
+      anchor,
+      descriptor,
+      identity: { dev: descriptorStat.dev, ino: descriptorStat.ino },
+      originalStat: pathStat,
+      secureAnchor: true,
+      userPath: target
+    });
+    verifyHeldDirectoryPath(held, errorFactory);
+    return held;
+  } catch {
+    if (descriptor !== void 0) {
+      try {
+        fs2.closeSync(descriptor);
+      } catch {
+      }
+    }
+    throw errorFactory();
+  }
+}
+function withOpenedStateDirectory(dir, {
+  create = false,
+  missing = false,
+  migrateLegacy = true,
+  pathMismatchErrorFactory = invalidStateDirectory
+} = {}, fn) {
+  let exists = true;
   try {
     fs2.lstatSync(dir);
   } catch (error) {
     if (error?.code !== "ENOENT") throw invalidStateDirectory();
+    exists = false;
+  }
+  if (!exists) {
+    if (!create) {
+      if (missing) return void 0;
+      throw invalidStateDirectory();
+    }
     try {
-      created = mkdirPrivate(dir, { recursive: true }) !== void 0;
+      mkdirPrivate(dir, { recursive: true });
     } catch {
       throw invalidStateDirectory();
     }
   }
-  return validatePrivateDirectory(dir, { created, migrateLegacy: true });
-}
-function verifyPrivateDirectory(dir, identity) {
-  const current = validatePrivateDirectory(dir);
-  if (!sameIdentity2(current, identity)) throw invalidStateDirectory();
+  const directory = openHeldDirectory(dir, { migrateLegacy });
+  let result;
+  let failure;
+  try {
+    result = fn(directory);
+    if (isThenable(result)) throw new TypeError(STATE_DIRECTORY_CALLBACK_ERROR);
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    verifyHeldDirectoryPath(directory);
+  } catch {
+    failure = pathMismatchErrorFactory();
+  }
+  try {
+    closeHeldDirectory(directory);
+  } catch (error) {
+    failure ??= error;
+  }
+  if (failure) throw failure;
+  return result;
 }
 function stateDir(home = os3.homedir()) {
   return path2.join(home, ".tablestore-memory");
@@ -2639,12 +2770,13 @@ function readJson(file, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
 function stateTempFlags() {
   return fs2.constants.O_WRONLY | fs2.constants.O_CREAT | fs2.constants.O_EXCL | (process.platform !== "win32" ? fs2.constants.O_NOFOLLOW ?? 0 : 0);
 }
-function openStateTemp(file) {
+function openStateTempAt(directory, basename) {
   for (let attempt = 0; attempt < MAX_STATE_TEMP_ATTEMPTS; attempt += 1) {
-    const temporary = `${file}.tmp.${process.pid}.${randomUUID()}`;
+    const temporary = `${basename}.tmp.${process.pid}.${randomUUID()}`;
+    const temporaryPath = heldDirectoryPath(directory, temporary);
     let descriptor;
     try {
-      descriptor = fs2.openSync(temporary, stateTempFlags(), PRIVATE_FILE_MODE);
+      descriptor = fs2.openSync(temporaryPath, stateTempFlags(), PRIVATE_FILE_MODE);
       return {
         descriptor,
         identity: fs2.fstatSync(descriptor),
@@ -2663,16 +2795,17 @@ function openStateTemp(file) {
   }
   throw new Error("cannot create local state temporary file");
 }
-function removeOwnedStateTemp(temporary, identity) {
+function removeOwnedStateTempAt(directory, temporary, identity) {
   try {
-    const current = fs2.lstatSync(temporary);
+    const temporaryPath = heldDirectoryPath(directory, temporary);
+    const current = fs2.lstatSync(temporaryPath);
     if (!sameIdentity2(current, identity)) return;
-    fs2.unlinkSync(temporary);
+    fs2.unlinkSync(temporaryPath);
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
 }
-function writeJson(file, obj, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
+function writeJsonAt(directory, basename, obj, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
   if (maxBytes !== Number.POSITIVE_INFINITY && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
     throw new TypeError("local state JSON size limit must be a non-negative safe integer");
   }
@@ -2688,10 +2821,11 @@ function writeJson(file, obj, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
   if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
     throw stateSizeError();
   }
-  const dir = path2.dirname(file);
-  const directoryIdentity = ensurePrivateDirectory(dir);
-  verifyPrivateDirectory(dir, directoryIdentity);
-  const { descriptor, identity: temporaryIdentity, temporary } = openStateTemp(file);
+  verifyHeldDirectory(directory);
+  const { descriptor, identity: temporaryIdentity, temporary } = openStateTempAt(
+    directory,
+    basename
+  );
   let descriptorOpen = true;
   let failure;
   try {
@@ -2711,21 +2845,23 @@ function writeJson(file, obj, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
   }
   if (failure) {
     try {
-      removeOwnedStateTemp(temporary, temporaryIdentity);
+      removeOwnedStateTempAt(directory, temporary, temporaryIdentity);
     } catch {
     }
     throw failure;
   }
   try {
-    verifyPrivateDirectory(dir, directoryIdentity);
-    const current = fs2.lstatSync(temporary);
+    verifyHeldDirectory(directory);
+    const temporaryPath = heldDirectoryPath(directory, temporary);
+    const current = fs2.lstatSync(temporaryPath);
     if (!validPrivateFileStat(current, process.platform !== "win32") || !sameIdentity2(current, temporaryIdentity)) {
       throw new Error("local state temporary file identity changed");
     }
-    fs2.renameSync(temporary, file);
+    fs2.renameSync(temporaryPath, heldDirectoryPath(directory, basename));
+    verifyHeldDirectory(directory);
   } catch (error) {
     try {
-      removeOwnedStateTemp(temporary, temporaryIdentity);
+      removeOwnedStateTempAt(directory, temporary, temporaryIdentity);
     } catch {
     }
     throw error;
@@ -2743,25 +2879,22 @@ function lockIdentity() {
 function invalidStateLock() {
   return new Error(LOCAL_STATE_LOCK_ERROR);
 }
-function validateLockDirectory(lock, expectedIdentity) {
+function verifyVisibleLock(stateDirectory, lockDirectory) {
   try {
-    const identity = validatePrivateDirectory(lock);
-    if (expectedIdentity && !sameIdentity2(identity, expectedIdentity)) throw invalidStateLock();
-    return identity;
+    verifyHeldDirectory(stateDirectory, invalidStateLock);
+    verifyHeldDirectory(lockDirectory, invalidStateLock);
+    const lockData = heldDirectoryData(lockDirectory, invalidStateLock);
+    const current = fs2.lstatSync(heldDirectoryPath(stateDirectory, ".state.lock"));
+    if (current.isSymbolicLink() || !current.isDirectory() || !sameIdentity2(current, lockData.identity)) throw invalidStateLock();
   } catch {
     throw invalidStateLock();
   }
 }
-function verifyLockContext(parent, parentIdentity, lock, lockDirectoryIdentity) {
-  verifyPrivateDirectory(parent, parentIdentity);
-  validateLockDirectory(lock, lockDirectoryIdentity);
-}
-function removeQuarantinedLock(quarantine, lockDirectoryIdentity) {
-  const current = validatePrivateDirectory(quarantine);
-  if (!sameIdentity2(current, lockDirectoryIdentity)) throw invalidStateLock();
+function removeQuarantinedLock(stateDirectory, lockDirectory, quarantineName) {
   let names;
   try {
-    names = fs2.readdirSync(quarantine);
+    verifyHeldDirectory(lockDirectory, invalidStateLock);
+    names = fs2.readdirSync(heldDirectoryData(lockDirectory, invalidStateLock).anchor);
   } catch {
     throw invalidStateLock();
   }
@@ -2769,7 +2902,7 @@ function removeQuarantinedLock(quarantine, lockDirectoryIdentity) {
     throw invalidStateLock();
   }
   for (const name of names) {
-    const file = path2.join(quarantine, name);
+    const file = heldDirectoryPath(lockDirectory, name);
     let stat;
     try {
       stat = fs2.lstatSync(file);
@@ -2783,9 +2916,11 @@ function removeQuarantinedLock(quarantine, lockDirectoryIdentity) {
       throw invalidStateLock();
     }
   }
-  const emptied = validatePrivateDirectory(quarantine);
-  if (!sameIdentity2(emptied, lockDirectoryIdentity)) throw invalidStateLock();
   try {
+    const quarantine = heldDirectoryPath(stateDirectory, quarantineName);
+    const current = fs2.lstatSync(quarantine);
+    const lockData = heldDirectoryData(lockDirectory, invalidStateLock);
+    if (current.isSymbolicLink() || !current.isDirectory() || !sameIdentity2(current, lockData.identity)) throw invalidStateLock();
     fs2.rmdirSync(quarantine);
   } catch {
     throw invalidStateLock();
@@ -2798,8 +2933,9 @@ function lockIdentityFlags(write = false) {
   }
   return flags;
 }
-function writeLockIdentity(file, identity, lock, lockDirectoryIdentity) {
-  validateLockDirectory(lock, lockDirectoryIdentity);
+function writeLockIdentity(lockDirectory, basename, identity) {
+  verifyHeldDirectory(lockDirectory, invalidStateLock);
+  const file = heldDirectoryPath(lockDirectory, basename);
   const descriptor = fs2.openSync(file, lockIdentityFlags(true), PRIVATE_FILE_MODE);
   try {
     if (process.platform !== "win32") fs2.fchmodSync(descriptor, PRIVATE_FILE_MODE);
@@ -2809,12 +2945,13 @@ function writeLockIdentity(file, identity, lock, lockDirectoryIdentity) {
   } finally {
     fs2.closeSync(descriptor);
   }
-  validateLockDirectory(lock, lockDirectoryIdentity);
+  verifyHeldDirectory(lockDirectory, invalidStateLock);
 }
-function readLockIdentity(file, lock, lockDirectoryIdentity) {
+function readLockIdentity(lockDirectory, basename) {
   let descriptor;
   try {
-    validateLockDirectory(lock, lockDirectoryIdentity);
+    verifyHeldDirectory(lockDirectory, invalidStateLock);
+    const file = heldDirectoryPath(lockDirectory, basename);
     const pathStat = fs2.lstatSync(file);
     if (pathStat.isSymbolicLink() || !validPrivateFileStat(pathStat, process.platform !== "win32") || pathStat.size > MAX_LOCK_IDENTITY_BYTES) return { status: "unsafe" };
     descriptor = fs2.openSync(file, lockIdentityFlags());
@@ -2831,7 +2968,7 @@ function readLockIdentity(file, lock, lockDirectoryIdentity) {
     }
     const after = fs2.fstatSync(descriptor);
     const current = fs2.lstatSync(file);
-    validateLockDirectory(lock, lockDirectoryIdentity);
+    verifyHeldDirectory(lockDirectory, invalidStateLock);
     if (offset !== before.size || after.size !== before.size || after.dev !== before.dev || after.ino !== before.ino || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs || current.isSymbolicLink() || !sameIdentity2(current, before)) {
       return { status: "changed" };
     }
@@ -2967,145 +3104,157 @@ function evaluateLockOwnerLiveness(identity, {
 function lockOwnerIsLive(identity) {
   return evaluateLockOwnerLiveness(identity);
 }
-function removeIdentityFile(file, identity, lock, lockDirectoryIdentity) {
-  const current = readLockIdentity(file, lock, lockDirectoryIdentity);
+function removeIdentityFile(lockDirectory, basename, identity) {
+  const current = readLockIdentity(lockDirectory, basename);
   if (current.status !== "valid" || !sameLockIdentity(current.identity, identity)) return;
-  validateLockDirectory(lock, lockDirectoryIdentity);
+  verifyHeldDirectory(lockDirectory, invalidStateLock);
   try {
-    fs2.unlinkSync(file);
+    fs2.unlinkSync(heldDirectoryPath(lockDirectory, basename));
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
-  validateLockDirectory(lock, lockDirectoryIdentity);
+  verifyHeldDirectory(lockDirectory, invalidStateLock);
 }
-function acquireReclaimMarker(lock, lockDirectoryIdentity, identity) {
-  const marker = path2.join(lock, LOCK_RECLAIM_FILE);
+function acquireReclaimMarker(lockDirectory, identity) {
   try {
-    writeLockIdentity(marker, identity, lock, lockDirectoryIdentity);
+    writeLockIdentity(lockDirectory, LOCK_RECLAIM_FILE, identity);
     return true;
   } catch (error) {
     if (error?.code !== "EEXIST") {
       if (error?.code === "ENOENT") return false;
       throw error;
     }
-    const existing = readLockIdentity(marker, lock, lockDirectoryIdentity);
+    const existing = readLockIdentity(lockDirectory, LOCK_RECLAIM_FILE);
     if (existing.status === "unsafe") throw invalidStateLock();
     if (existing.status === "valid" && !lockOwnerIsLive(existing.identity)) {
-      removeIdentityFile(marker, existing.identity, lock, lockDirectoryIdentity);
+      removeIdentityFile(lockDirectory, LOCK_RECLAIM_FILE, existing.identity);
     }
     return false;
   }
 }
-function recoverableLock(lock, staleMs) {
-  let identity;
-  let stat;
+function openLockDirectory(stateDirectory, { missing = false } = {}) {
+  const lockPath = heldDirectoryPath(stateDirectory, ".state.lock");
   try {
-    const pathStat = fs2.lstatSync(lock);
-    if (pathStat.isSymbolicLink() || !pathStat.isDirectory()) throw invalidStateLock();
-    identity = validateLockDirectory(lock);
-    stat = fs2.lstatSync(lock);
-  } catch (error) {
-    if (error?.code === "ENOENT") return { recoverable: true };
+    return openHeldDirectory(lockPath, {
+      allowedModes: process.platform === "win32" ? [PRIVATE_DIRECTORY_MODE] : [448, 493],
+      errorFactory: invalidStateLock,
+      missing
+    });
+  } catch {
+    if (missing) {
+      try {
+        fs2.lstatSync(lockPath);
+      } catch (error) {
+        if (error?.code === "ENOENT") return void 0;
+      }
+    }
+    throw invalidStateLock();
+  }
+}
+function recoverableLock(stateDirectory, staleMs) {
+  const lockDirectory = openLockDirectory(stateDirectory, { missing: true });
+  if (!lockDirectory) return { recoverable: true };
+  const lockData = heldDirectoryData(lockDirectory, invalidStateLock);
+  let stat = lockData.originalStat;
+  const mode = process.platform === "win32" ? PRIVATE_DIRECTORY_MODE : stat.mode & 511;
+  if (process.platform !== "win32" && mode === 493) {
+    let names;
     try {
-      fs2.lstatSync(lock);
-    } catch (currentError) {
-      if (currentError?.code === "ENOENT") return { recoverable: true };
+      names = fs2.readdirSync(lockData.anchor);
+    } catch {
+      closeHeldDirectory(lockDirectory, invalidStateLock);
+      throw invalidStateLock();
     }
+    if (names.length !== 0) {
+      closeHeldDirectory(lockDirectory, invalidStateLock);
+      throw invalidStateLock();
+    }
+    if (Date.now() - stat.mtimeMs <= staleMs) {
+      return { recoverable: false, lockDirectory, stat, legacy: true };
+    }
+    try {
+      fs2.fchmodSync(lockData.descriptor, PRIVATE_DIRECTORY_MODE);
+      const hardened = fs2.fstatSync(lockData.descriptor);
+      if ((hardened.mode & 511) !== PRIVATE_DIRECTORY_MODE || !sameIdentity2(hardened, lockData.identity)) throw invalidStateLock();
+      verifyVisibleLock(stateDirectory, lockDirectory);
+    } catch {
+      closeHeldDirectory(lockDirectory, invalidStateLock);
+      throw invalidStateLock();
+    }
+    return { recoverable: true, lockDirectory, stat, legacy: true };
+  }
+  try {
+    const owner = readLockIdentity(lockDirectory, LOCK_OWNER_FILE);
+    if (owner.status === "unsafe") throw invalidStateLock();
+    if (owner.status === "changed") return { recoverable: false, stat, lockDirectory };
+    if (owner.status === "valid") {
+      return { recoverable: !lockOwnerIsLive(owner.identity), stat, lockDirectory };
+    }
+    return {
+      recoverable: Date.now() - stat.mtimeMs > staleMs,
+      stat,
+      lockDirectory
+    };
+  } catch (error) {
+    closeHeldDirectory(lockDirectory, invalidStateLock);
     throw error;
   }
-  const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE), lock, identity);
-  if (owner.status === "unsafe") throw invalidStateLock();
-  if (owner.status === "changed") return { recoverable: false, stat, identity };
-  if (owner.status === "valid") {
-    return { recoverable: !lockOwnerIsLive(owner.identity), stat, identity };
-  }
-  return { recoverable: Date.now() - stat.mtimeMs > staleMs, stat, identity };
 }
-function reclaimLock(parent, parentIdentity, lock, staleMs, identity) {
-  const candidate = recoverableLock(lock, staleMs);
-  if (!candidate.recoverable) return false;
-  if (!candidate.stat) return true;
-  verifyLockContext(parent, parentIdentity, lock, candidate.identity);
-  if (!acquireReclaimMarker(lock, candidate.identity, identity)) return false;
-  let currentStat;
+function quarantineLock(stateDirectory, lockDirectory, identity, reason) {
+  const quarantineName = `.state.lock.${reason}.${identity.pid}.${identity.nonce}`;
   try {
-    validateLockDirectory(lock, candidate.identity);
-    currentStat = fs2.lstatSync(lock);
-  } catch (error) {
-    if (error?.code === "ENOENT") return true;
-    throw error;
-  }
-  const currentOwner = readLockIdentity(
-    path2.join(lock, LOCK_OWNER_FILE),
-    lock,
-    candidate.identity
-  );
-  if (currentOwner.status === "unsafe") throw invalidStateLock();
-  if (currentOwner.status === "changed") {
-    removeIdentityFile(
-      path2.join(lock, LOCK_RECLAIM_FILE),
-      identity,
-      lock,
-      candidate.identity
+    verifyVisibleLock(stateDirectory, lockDirectory);
+    fs2.renameSync(
+      heldDirectoryPath(stateDirectory, ".state.lock"),
+      heldDirectoryPath(stateDirectory, quarantineName)
     );
-    return false;
-  }
-  const currentRecoverable = currentOwner.status !== "valid" || !lockOwnerIsLive(currentOwner.identity);
-  if (!currentRecoverable || currentStat.dev !== candidate.stat.dev || currentStat.ino !== candidate.stat.ino) {
-    removeIdentityFile(
-      path2.join(lock, LOCK_RECLAIM_FILE),
-      identity,
-      lock,
-      candidate.identity
-    );
-    return false;
-  }
-  const quarantine = `${lock}.reclaimed.${identity.pid}.${identity.nonce}`;
-  try {
-    verifyLockContext(parent, parentIdentity, lock, candidate.identity);
-    fs2.renameSync(lock, quarantine);
   } catch (error) {
-    if (error?.code === "ENOENT") return true;
-    throw error;
+    if (error?.code === "ENOENT") return false;
+    throw invalidStateLock();
   }
-  verifyPrivateDirectory(parent, parentIdentity);
-  let quarantined;
   try {
-    quarantined = validatePrivateDirectory(quarantine);
+    const quarantinePath = heldDirectoryPath(stateDirectory, quarantineName);
+    const quarantined = fs2.lstatSync(quarantinePath);
+    const lockData = heldDirectoryData(lockDirectory, invalidStateLock);
+    if (quarantined.isSymbolicLink() || !quarantined.isDirectory() || !sameIdentity2(quarantined, lockData.identity)) throw invalidStateLock();
+    if (!lockData.secureAnchor) {
+      lockData.anchor = quarantinePath;
+      lockData.userPath = quarantinePath;
+    }
+    removeQuarantinedLock(stateDirectory, lockDirectory, quarantineName);
+    return true;
   } catch {
     throw invalidStateLock();
   }
-  if (!sameIdentity2(quarantined, candidate.identity)) throw invalidStateLock();
-  removeQuarantinedLock(quarantine, candidate.identity);
-  verifyPrivateDirectory(parent, parentIdentity);
-  return true;
 }
-function releaseLock(parent, parentIdentity, lock, lockDirectoryIdentity, identity) {
-  verifyLockContext(parent, parentIdentity, lock, lockDirectoryIdentity);
-  const owner = readLockIdentity(
-    path2.join(lock, LOCK_OWNER_FILE),
-    lock,
-    lockDirectoryIdentity
-  );
+function reclaimLock(stateDirectory, staleMs, identity) {
+  const candidate = recoverableLock(stateDirectory, staleMs);
+  if (!candidate.lockDirectory) return true;
+  const { lockDirectory } = candidate;
+  try {
+    if (!candidate.recoverable) return false;
+    verifyVisibleLock(stateDirectory, lockDirectory);
+    if (!acquireReclaimMarker(lockDirectory, identity)) return false;
+    const currentOwner = readLockIdentity(lockDirectory, LOCK_OWNER_FILE);
+    if (currentOwner.status === "unsafe") throw invalidStateLock();
+    if (currentOwner.status === "changed") {
+      removeIdentityFile(lockDirectory, LOCK_RECLAIM_FILE, identity);
+      return false;
+    }
+    const currentRecoverable = currentOwner.status !== "valid" || !lockOwnerIsLive(currentOwner.identity);
+    if (!currentRecoverable) {
+      removeIdentityFile(lockDirectory, LOCK_RECLAIM_FILE, identity);
+      return false;
+    }
+    return quarantineLock(stateDirectory, lockDirectory, identity, "reclaimed");
+  } finally {
+    closeHeldDirectory(lockDirectory, invalidStateLock);
+  }
+}
+function releaseLock(stateDirectory, lockDirectory, identity) {
+  const owner = readLockIdentity(lockDirectory, LOCK_OWNER_FILE);
   if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) return;
-  const quarantine = `${lock}.released.${identity.pid}.${identity.nonce}`;
-  try {
-    verifyLockContext(parent, parentIdentity, lock, lockDirectoryIdentity);
-    fs2.renameSync(lock, quarantine);
-  } catch (error) {
-    if (error?.code === "ENOENT") return;
-    throw error;
-  }
-  verifyPrivateDirectory(parent, parentIdentity);
-  let quarantined;
-  try {
-    quarantined = validatePrivateDirectory(quarantine);
-  } catch {
-    throw invalidStateLock();
-  }
-  if (!sameIdentity2(quarantined, lockDirectoryIdentity)) throw invalidStateLock();
-  removeQuarantinedLock(quarantine, lockDirectoryIdentity);
-  verifyPrivateDirectory(parent, parentIdentity);
+  quarantineLock(stateDirectory, lockDirectory, identity, "released");
 }
 function canonicalLockOptions(options) {
   if (options == null || typeof options !== "object" || Array.isArray(options)) {
@@ -3120,55 +3269,63 @@ function canonicalLockOptions(options) {
 }
 function withStateLock(dir, fn, options = {}) {
   const { waitMs, staleMs } = canonicalLockOptions(options);
-  const directoryIdentity = ensurePrivateDirectory(dir);
-  const lock = path2.join(dir, ".state.lock");
   const identity = lockIdentity();
-  const deadline = Date.now() + waitMs;
-  let acquiredLockIdentity;
-  for (; ; ) {
-    try {
-      verifyPrivateDirectory(dir, directoryIdentity);
-      mkdirPrivate(lock);
-      acquiredLockIdentity = validateLockDirectory(lock);
+  return withOpenedStateDirectory(dir, { create: true, migrateLegacy: true }, (stateDirectory) => {
+    const deadline = Date.now() + waitMs;
+    let acquiredLock;
+    for (; ; ) {
       try {
-        writeLockIdentity(
-          path2.join(lock, LOCK_OWNER_FILE),
-          identity,
-          lock,
-          acquiredLockIdentity
-        );
-        verifyLockContext(dir, directoryIdentity, lock, acquiredLockIdentity);
-        const owner = readLockIdentity(
-          path2.join(lock, LOCK_OWNER_FILE),
-          lock,
-          acquiredLockIdentity
-        );
-        if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) {
-          const lost = new Error("state lock ownership changed during acquisition");
-          lost.code = "EEXIST";
-          throw lost;
+        verifyHeldDirectoryPath(stateDirectory);
+        mkdirPrivate(heldDirectoryPath(stateDirectory, ".state.lock"));
+        acquiredLock = openLockDirectory(stateDirectory);
+        try {
+          writeLockIdentity(acquiredLock, LOCK_OWNER_FILE, identity);
+          verifyVisibleLock(stateDirectory, acquiredLock);
+          const owner = readLockIdentity(acquiredLock, LOCK_OWNER_FILE);
+          if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) {
+            const lost = new Error("state lock ownership changed during acquisition");
+            lost.code = "EEXIST";
+            throw lost;
+          }
+        } catch (error) {
+          try {
+            releaseLock(stateDirectory, acquiredLock, identity);
+          } catch {
+            try {
+              removeIdentityFile(acquiredLock, LOCK_OWNER_FILE, identity);
+            } catch {
+            }
+          }
+          closeHeldDirectory(acquiredLock, invalidStateLock);
+          acquiredLock = void 0;
+          throw error;
         }
+        break;
       } catch (error) {
-        releaseLock(dir, directoryIdentity, lock, acquiredLockIdentity, identity);
-        throw error;
+        if (error?.code !== "EEXIST") throw error;
+        if (reclaimLock(stateDirectory, staleMs, identity)) continue;
+        if (Date.now() >= deadline) throw new Error("timed out acquiring state lock");
+        Atomics.wait(WAITER, 0, 0, LOCK_RETRY_MS);
       }
-      break;
-    } catch (e) {
-      if (e?.code !== "EEXIST") throw e;
-      if (reclaimLock(dir, directoryIdentity, lock, staleMs, identity)) continue;
-      if (Date.now() >= deadline) throw new Error("timed out acquiring state lock");
-      Atomics.wait(WAITER, 0, 0, LOCK_RETRY_MS);
     }
-  }
-  try {
-    return fn();
-  } finally {
-    releaseLock(dir, directoryIdentity, lock, acquiredLockIdentity, identity);
-  }
+    try {
+      verifyHeldDirectoryPath(stateDirectory);
+      const result = fn(stateDirectory);
+      if (isThenable(result)) throw new TypeError(STATE_LOCK_CALLBACK_ERROR);
+      return result;
+    } finally {
+      try {
+        releaseLock(stateDirectory, acquiredLock, identity);
+      } finally {
+        closeHeldDirectory(acquiredLock, invalidStateLock);
+      }
+    }
+  });
 }
-var sessionsFile = (dir) => path2.join(dir, "session-state.json");
-function writeSessionState(dir, sessions) {
-  writeJson(sessionsFile(dir), sessions, { maxBytes: MAX_SESSION_STATE_BYTES });
+var SESSIONS_FILENAME = "session-state.json";
+var sessionsFile = (dir) => path2.join(dir, SESSIONS_FILENAME);
+function writeSessionState(directory, sessions) {
+  writeJsonAt(directory, SESSIONS_FILENAME, sessions, { maxBytes: MAX_SESSION_STATE_BYTES });
 }
 function readStateMap(file) {
   const source = readJson(file, { maxBytes: MAX_SESSION_STATE_BYTES });
@@ -3177,41 +3334,30 @@ function readStateMap(file) {
   }
   return stateMapFrom(source);
 }
+function readStateMapAt(directory, basename) {
+  const source = readPrivateJsonAt(directory, basename, MAX_SESSION_STATE_BYTES);
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    if (source === void 0) return /* @__PURE__ */ Object.create(null);
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  return stateMapFrom(source);
+}
 function validPrivateFileStat(stat, posix) {
   return stat.isFile() && Number.isSafeInteger(stat.size) && stat.size >= 0 && (!posix || stat.uid === process.getuid() && (stat.mode & 63) === 0);
 }
-function readPrivateBytes(file, maxBytes) {
+function readPrivateBytesAt(directory, basename, maxBytes) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
     throw new TypeError("local state JSON read limit must be a non-negative safe integer");
   }
   const posix = process.platform !== "win32";
-  const dir = path2.dirname(file);
-  let directoryIdentity;
-  try {
-    try {
-      fs2.lstatSync(dir);
-    } catch (error) {
-      if (error?.code === "ENOENT") return void 0;
-      throw error;
-    }
-    directoryIdentity = validatePrivateDirectory(dir, { migrateLegacy: true });
-  } catch (error) {
-    if (error?.message === LOCAL_STATE_DIRECTORY_ERROR) throw error;
-    throw new Error(LOCAL_STATE_READ_ERROR);
-  }
+  verifyHeldDirectory(directory);
+  const file = heldDirectoryPath(directory, basename);
   let pathStat;
   try {
     pathStat = fs2.lstatSync(file);
     if (pathStat.isSymbolicLink() || !pathStat.isFile() || posix && pathStat.uid !== process.getuid()) throw new Error();
   } catch (error) {
-    if (error?.code === "ENOENT") {
-      try {
-        verifyPrivateDirectory(dir, directoryIdentity);
-      } catch {
-        throw new Error(LOCAL_STATE_READ_ERROR);
-      }
-      return void 0;
-    }
+    if (error?.code === "ENOENT") return void 0;
     throw new Error(LOCAL_STATE_READ_ERROR);
   }
   let descriptor;
@@ -3219,14 +3365,7 @@ function readPrivateBytes(file, maxBytes) {
     const flags = fs2.constants.O_RDONLY | (posix ? (fs2.constants.O_NOFOLLOW ?? 0) | (fs2.constants.O_NONBLOCK ?? 0) : 0);
     descriptor = fs2.openSync(file, flags);
   } catch (error) {
-    if (error?.code === "ENOENT") {
-      try {
-        verifyPrivateDirectory(dir, directoryIdentity);
-      } catch {
-        throw new Error(LOCAL_STATE_READ_ERROR);
-      }
-      return void 0;
-    }
+    if (error?.code === "ENOENT") return void 0;
     throw new Error(LOCAL_STATE_READ_ERROR);
   }
   let result;
@@ -3264,12 +3403,32 @@ function readPrivateBytes(file, maxBytes) {
     failed = true;
   }
   try {
-    verifyPrivateDirectory(dir, directoryIdentity);
+    verifyHeldDirectory(directory);
   } catch {
     failed = true;
   }
   if (failed) throw new Error(LOCAL_STATE_READ_ERROR);
   return result;
+}
+function readPrivateBytes(file, maxBytes) {
+  const dir = path2.dirname(file);
+  const basename = path2.basename(file);
+  try {
+    return withOpenedStateDirectory(
+      dir,
+      {
+        create: false,
+        missing: true,
+        migrateLegacy: true,
+        pathMismatchErrorFactory: () => new Error(LOCAL_STATE_READ_ERROR)
+      },
+      (directory) => readPrivateBytesAt(directory, basename, maxBytes)
+    );
+  } catch (error) {
+    if (error?.message === LOCAL_STATE_DIRECTORY_ERROR) throw error;
+    if (error?.message === LOCAL_STATE_READ_ERROR) throw error;
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
 }
 function parsePrivateJson(content) {
   if (content === void 0) return void 0;
@@ -3281,6 +3440,9 @@ function parsePrivateJson(content) {
 }
 function readPrivateJson(file, maxBytes) {
   return parsePrivateJson(readPrivateBytes(file, maxBytes));
+}
+function readPrivateJsonAt(directory, basename, maxBytes) {
+  return parsePrivateJson(readPrivateBytesAt(directory, basename, maxBytes));
 }
 function stateMapFrom(source) {
   const output = /* @__PURE__ */ Object.create(null);
@@ -3686,8 +3848,8 @@ function setPendingDreamTarget(dream, targetTurn) {
   else delete dream.pendingTarget;
 }
 function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch) {
-  return withStateLock(dir, () => {
-    const all = readStateMap(sessionsFile(dir));
+  return withStateLock(dir, (anchoredDir) => {
+    const all = readStateMapAt(anchoredDir, SESSIONS_FILENAME);
     const current = normalizeSessionState(stateMapValue(all, sessionId));
     if (legacyTranscriptEpoch !== void 0 && (current.pendingLegacyReset || currentLegacyTranscriptEpoch(current) !== legacyTranscriptEpoch)) {
       return { status: "stale" };
@@ -3702,7 +3864,7 @@ function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch
       if (pendingTarget > dream.dreamLease.targetTurn) {
         setPendingDreamTarget(dream, pendingTarget);
         setStateMapValue(all, sessionId, current);
-        writeSessionState(dir, all);
+        writeSessionState(anchoredDir, all);
       }
       return {
         status: "blocked",
@@ -3719,7 +3881,7 @@ function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch
       delete dream.dreamLease;
       delete dream.pendingTarget;
       setStateMapValue(all, sessionId, current);
-      writeSessionState(dir, all);
+      writeSessionState(anchoredDir, all);
       return { status: "complete", targetTurn };
     }
     dream.dreamLease = {
@@ -3730,7 +3892,7 @@ function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch
     };
     delete dream.pendingTarget;
     setStateMapValue(all, sessionId, current);
-    writeSessionState(dir, all);
+    writeSessionState(anchoredDir, all);
     return { status: "claimed", targetTurn };
   });
 }
@@ -3753,21 +3915,21 @@ function claimLegacySessionDream(dir, sessionId, options) {
 }
 function renewSessionDream(dir, sessionId, options) {
   const owner = canonicalDreamOwnerOptions(options, { renewal: true });
-  return withStateLock(dir, () => {
-    const all = readStateMap(sessionsFile(dir));
+  return withStateLock(dir, (anchoredDir) => {
+    const all = readStateMapAt(anchoredDir, SESSIONS_FILENAME);
     const current = normalizeSessionState(stateMapValue(all, sessionId));
     const dream = sessionDreamState(current, owner.taskType);
     if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
     dream.dreamLease.claimedAt = owner.now;
     setStateMapValue(all, sessionId, current);
-    writeSessionState(dir, all);
+    writeSessionState(anchoredDir, all);
     return { status: "renewed" };
   });
 }
 function releaseSessionDream(dir, sessionId, options) {
   const owner = canonicalDreamOwnerOptions(options);
-  return withStateLock(dir, () => {
-    const all = readStateMap(sessionsFile(dir));
+  return withStateLock(dir, (anchoredDir) => {
+    const all = readStateMapAt(anchoredDir, SESSIONS_FILENAME);
     const current = normalizeSessionState(stateMapValue(all, sessionId));
     const dream = sessionDreamState(current, owner.taskType);
     if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
@@ -3775,14 +3937,14 @@ function releaseSessionDream(dir, sessionId, options) {
     setPendingDreamTarget(dream, pendingTarget);
     delete dream.dreamLease;
     setStateMapValue(all, sessionId, current);
-    writeSessionState(dir, all);
+    writeSessionState(anchoredDir, all);
     return { status: "released", pendingTarget };
   });
 }
 function completeSessionDream(dir, sessionId, options) {
   const owner = canonicalDreamOwnerOptions(options, { completion: true });
-  return withStateLock(dir, () => {
-    const all = readStateMap(sessionsFile(dir));
+  return withStateLock(dir, (anchoredDir) => {
+    const all = readStateMapAt(anchoredDir, SESSIONS_FILENAME);
     const current = normalizeSessionState(stateMapValue(all, sessionId));
     const dream = sessionDreamState(current, owner.taskType);
     if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
@@ -3802,7 +3964,7 @@ function completeSessionDream(dir, sessionId, options) {
       };
       delete dream.pendingTarget;
       setStateMapValue(all, sessionId, current);
-      writeSessionState(dir, all);
+      writeSessionState(anchoredDir, all);
       return {
         status: "continued",
         lastDreamTurn: dream.lastDreamTurn,
@@ -3812,14 +3974,14 @@ function completeSessionDream(dir, sessionId, options) {
     delete dream.dreamLease;
     delete dream.pendingTarget;
     setStateMapValue(all, sessionId, current);
-    writeSessionState(dir, all);
+    writeSessionState(anchoredDir, all);
     return { status: "committed", lastDreamTurn: dream.lastDreamTurn };
   });
 }
 function failSessionDream(dir, sessionId, options) {
   const failure = canonicalDreamFailureOptions(options);
-  return withStateLock(dir, () => {
-    const all = readStateMap(sessionsFile(dir));
+  return withStateLock(dir, (anchoredDir) => {
+    const all = readStateMapAt(anchoredDir, SESSIONS_FILENAME);
     const current = normalizeSessionState(stateMapValue(all, sessionId));
     const dream = sessionDreamState(current, failure.taskType);
     if (!sameDreamLease(dream.dreamLease, failure)) return { status: "lost" };
@@ -3829,7 +3991,7 @@ function failSessionDream(dir, sessionId, options) {
     dream.dreamStatus = "failed";
     dream.dreamLastError = failure.dreamLastError;
     setStateMapValue(all, sessionId, current);
-    writeSessionState(dir, all);
+    writeSessionState(anchoredDir, all);
     return { status: "failed", pendingTarget };
   });
 }

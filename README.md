@@ -98,7 +98,7 @@ AK/SK 方式：用 `TABLESTORE_ACCESS_KEY_ID` + `TABLESTORE_ACCESS_KEY_SECRET` �
 | `TABLESTORE_MEMORY_DREAM_CONFIDENCE` | `0.9` | safe_auto 自动应用阈值 |
 | `TABLESTORE_MEMORY_DREAM_MAX_SCOPES` | `20` | 单次最多整理 scope 数 |
 | `TABLESTORE_MEMORY_DREAM_TASK_TYPE` | `memory` | `memory` / `profile` / `skill` |
-| `TABLESTORE_MEMORY_DREAM_INSTRUCTIONS` | 空 | Dream 自定义 instructions，最多 4000 UTF-8 字节 |
+| `TABLESTORE_MEMORY_DREAM_INSTRUCTIONS` | 空 | Dream 自定义 instructions，去除首尾空白后最多 4000 UTF-8 字节 |
 | `TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE` | 空 | Dream instructions 文件，与内联配置互斥 |
 | `TABLESTORE_MEMORY_DEBUG` | 空 | 设置后输出 debug 日志到 stderr |
 

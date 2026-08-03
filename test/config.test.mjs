@@ -411,6 +411,41 @@ test("Dream instructions files reject symlinks, invalid UTF-8, and oversized inp
   assert.equal(exact.config.dream.enabled, true);
 });
 
+test("Dream instructions apply the 4000-byte limit after bounded file trimming", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-dream-trimmed-limit-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "instructions.txt");
+  const resolveFile = (content) => {
+    fs.writeFileSync(file, content);
+    return resolveConfig({
+      ...base,
+      TABLESTORE_MEMORY_API_KEY: "k",
+      TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE: file,
+    });
+  };
+  const exact = "x".repeat(4000);
+
+  for (const [name, content] of [
+    ["LF", `${exact}\n`],
+    ["CRLF", `${exact}\r\n`],
+    ["raw 4096", `${exact}${" ".repeat(96)}`],
+  ]) {
+    const result = resolveFile(content);
+    assert.equal(result.config.dream.enabled, true, name);
+    assert.equal(result.config.dream.configError, "", name);
+    assert.equal(Buffer.byteLength(result.config.dream.instructions, "utf8"), 4000, name);
+  }
+
+  for (const [name, content] of [
+    ["raw 4097", `${exact}${" ".repeat(97)}`],
+    ["trimmed 4001", "x".repeat(4001)],
+  ]) {
+    const result = resolveFile(content);
+    assert.equal(result.config.dream.enabled, false, name);
+    assert.equal(result.config.dream.configError, "Dream instructions exceed 4000 bytes", name);
+  }
+});
+
 test("Dream instructions FIFO is rejected without blocking", {
   skip: process.platform === "win32",
 }, (t) => {

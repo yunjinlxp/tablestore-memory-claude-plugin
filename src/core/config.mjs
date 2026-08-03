@@ -12,6 +12,7 @@ const boundedInt = (v, d, min, max) => Math.max(min, Math.min(max, Math.trunc(nu
 const utf8Bytes = (v) => Buffer.byteLength(String(v ?? ""), "utf8");
 const MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES = 512;
 const MAX_DREAM_INSTRUCTIONS_BYTES = 4000;
+const MAX_DREAM_INSTRUCTIONS_FILE_BYTES = 4096;
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 function sameIdentity(left, right) {
@@ -32,7 +33,7 @@ function readDreamInstructionsFile(filename) {
     const before = fs.fstatSync(descriptor);
     if (!before.isFile() || !sameIdentity(pathStat, before)
       || (posix && before.uid !== process.getuid())) throw new Error();
-    const buffer = Buffer.allocUnsafe(MAX_DREAM_INSTRUCTIONS_BYTES + 1);
+    const buffer = Buffer.allocUnsafe(MAX_DREAM_INSTRUCTIONS_FILE_BYTES + 1);
     let offset = 0;
     while (offset < buffer.length) {
       const count = fs.readSync(descriptor, buffer, offset, buffer.length - offset, null);
@@ -44,7 +45,8 @@ function readDreamInstructionsFile(filename) {
     if (after.size !== before.size || after.dev !== before.dev || after.ino !== before.ino
       || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs
       || current.isSymbolicLink() || !sameIdentity(current, before)) throw new Error();
-    if (offset > MAX_DREAM_INSTRUCTIONS_BYTES || before.size > MAX_DREAM_INSTRUCTIONS_BYTES) {
+    if (offset > MAX_DREAM_INSTRUCTIONS_FILE_BYTES
+      || before.size > MAX_DREAM_INSTRUCTIONS_FILE_BYTES) {
       return { oversized: true };
     }
     return { content: UTF8_DECODER.decode(buffer.subarray(0, offset)) };
