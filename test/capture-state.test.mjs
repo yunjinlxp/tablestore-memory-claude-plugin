@@ -1010,6 +1010,214 @@ test("global state capacity pauses an existing session without dropping its queu
   );
 });
 
+test("operational headroom drains 100 records after exact data-cap admission", (t) => {
+  const dir = tmp(t);
+  const dataCap = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
+  const absoluteCap = dataCap + (512 * 1024);
+  const roomyLimits = { pendingMaxRecords: 200, pendingMaxBytes: 100000 };
+  const recoverySchema = {
+    cluster: { description: "required recovery metadata", required: true },
+  };
+  registerPrompt(dir, "s1", "prompt", {
+    tokenFactory: () => "headroom-token",
+    pendingMaxBytes: roomyLimits.pendingMaxBytes,
+  });
+  for (let sequence = 1; sequence < 100; sequence += 1) {
+    assert.equal(enqueueRecord(
+      dir,
+      "s1",
+      record(`s1:${sequence}`, "x"),
+      roomyLimits,
+    ).accepted, true);
+  }
+  enqueueRecord(dir, "s2", record("s2:1", "retained"), roomyLimits);
+  registerPrompt(dir, "s2", "second prompt", {
+    tokenFactory: () => "headroom-token-2",
+    pendingMaxBytes: roomyLimits.pendingMaxBytes,
+  });
+
+  const file = path.join(dir, "capture-state.json");
+  const originalByteLength = Buffer.byteLength;
+  const preclaimCap = dataCap + (128 * 1024);
+  let phase = "data-exact";
+  Buffer.byteLength = function forceBoundaries(value, ...args) {
+    if (typeof value === "string") {
+      if (phase === "data-exact" && value.includes('"id": "s1:100"')) return dataCap;
+      if (phase === "data-overflow" && value.includes('"id": "s1:101"')) {
+        return dataCap + 1;
+      }
+      if (phase === "metadata" && value.includes('"cluster": "ready"')) {
+        return dataCap + 1000;
+      }
+      if (phase === "metadata-overflow"
+        && value.includes('"cluster": "second-metadata-secret-canary"')) {
+        return preclaimCap + 1;
+      }
+      if (phase === "absolute-overflow"
+        && value.includes('"claimId": "claim-overflow-secret-canary"')) {
+        return absoluteCap + 1;
+      }
+      if (phase === "absolute-exact" && value.includes('"claimId": "claim-headroom"')) {
+        return absoluteCap;
+      }
+    }
+    return Reflect.apply(originalByteLength, this, [value, ...args]);
+  };
+
+  let exact;
+  let overflow;
+  let claimed;
+  try {
+    exact = enqueueRecord(dir, "s1", record("s1:100", "x"), roomyLimits);
+    phase = "data-overflow";
+    overflow = enqueueRecord(
+      dir,
+      "s1",
+      record("s1:101", "rejected-headroom-secret-canary"),
+      roomyLimits,
+    );
+    phase = "metadata";
+    setMetadataByToken(
+      dir,
+      "headroom-token",
+      { cluster: "ready" },
+      recoverySchema,
+    );
+
+    phase = "metadata-overflow";
+    const beforeFailedMetadata = fs.readFileSync(file, "utf8");
+    assert.throws(
+      () => setMetadataByToken(
+        dir,
+        "headroom-token-2",
+        { cluster: "second-metadata-secret-canary" },
+        recoverySchema,
+      ),
+      (error) => error instanceof RangeError
+        && error.message === "local state JSON exceeds its durable size limit"
+        && !error.stack.includes("second-metadata-secret-canary"),
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), beforeFailedMetadata);
+    assert.deepEqual(getCaptureSession(dir, "s2").metadata, {});
+
+    phase = "absolute-overflow";
+    const beforeFailedClaim = fs.readFileSync(file, "utf8");
+    assert.throws(
+      () => claimRecords(dir, "s1", {
+        claimId: "claim-overflow-secret-canary",
+        now: 1000,
+        claimTtlMs: 100,
+        maxRecords: 100,
+      }),
+      (error) => error instanceof RangeError
+        && error.message === "local state JSON exceeds its durable size limit"
+        && !error.stack.includes("claim-overflow-secret-canary"),
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), beforeFailedClaim);
+
+    phase = "absolute-exact";
+    claimed = claimRecords(dir, "s1", {
+      claimId: "claim-headroom",
+      now: 1000,
+      claimTtlMs: 100,
+      maxRecords: 100,
+    });
+  } finally {
+    Buffer.byteLength = originalByteLength;
+  }
+
+  assert.deepEqual(exact, { accepted: true, duplicate: false });
+  assert.deepEqual(overflow, {
+    accepted: false,
+    reason: "pending state limit reached",
+  });
+  assert.equal(claimed.records.length, 100);
+  assert.equal(getCaptureSession(dir, "s1").capturePaused, true);
+  assert.deepEqual(getCaptureSession(dir, "s2").queue.map(({ id }) => id), ["s2:1"]);
+  assert.equal(
+    getCaptureSession(dir, "s1").queue.some((item) =>
+      item.messages.some(({ content }) => content.includes("rejected-headroom-secret-canary"))),
+    false,
+  );
+
+  const acknowledgedIds = claimed.records.flatMap((item) =>
+    item.messages.map(({ messageId }) => messageId));
+  assert.deepEqual(
+    acknowledgeMessages(dir, "s1", "claim-headroom", acknowledgedIds),
+    { completedRecords: 100, uploadedRecords: 100 },
+  );
+  assert.equal(getCaptureSession(dir, "s1").capturePaused, false);
+  assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
+  assert.deepEqual(
+    setMetadataByToken(
+      dir,
+      "headroom-token-2",
+      { cluster: "second-metadata-secret-canary" },
+      recoverySchema,
+    ),
+    {
+      sessionId: "s2",
+      metadata: { cluster: "second-metadata-secret-canary" },
+    },
+  );
+  assert.equal(enqueueRecord(
+    dir,
+    "s1",
+    record("s1:101", "resumed"),
+    roomyLimits,
+  ).accepted, true);
+  assert.deepEqual(getCaptureSession(dir, "s2").queue.map(({ id }) => id), ["s2:1"]);
+});
+
+test("legacy v1 recovery mutation may migrate within operational headroom", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const dataCap = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
+  const legacy = {
+    sessions: {
+      legacy: {
+        token: "legacy-headroom-token",
+        nextSequence: 1,
+        prompt: null,
+        metadata: {},
+        queue: [record("legacy:1", "legacy-headroom-content")],
+        lastCapturedSequence: 1,
+        uploadedRecords: 0,
+        uploadedBatches: 0,
+        capturePaused: true,
+        lastError: "",
+      },
+    },
+    tokens: { "legacy-headroom-token": "legacy" },
+  };
+  fs.writeFileSync(file, JSON.stringify(legacy, null, 2), { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+  const originalByteLength = Buffer.byteLength;
+  Buffer.byteLength = function forceMigrationIntoHeadroom(value, ...args) {
+    if (typeof value === "string"
+      && value.includes('"version": 2')
+      && value.includes('"cluster": "ready"')) {
+      return dataCap + 1;
+    }
+    return Reflect.apply(originalByteLength, this, [value, ...args]);
+  };
+
+  try {
+    setMetadataByToken(
+      dir,
+      "legacy-headroom-token",
+      { cluster: "ready" },
+      { cluster: { description: "cluster", required: true } },
+    );
+  } finally {
+    Buffer.byteLength = originalByteLength;
+  }
+
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).version, 2);
+  assert.equal(getCaptureSession(dir, "legacy").queue[0].messages[0].content,
+    "legacy-headroom-content");
+});
+
 test("enqueue canonicalizes plain data limits once and rejects getter-backed limits", (t) => {
   const dir = tmp(t);
   enqueueRecord(dir, "s1", record("s1:1"), limits);
@@ -1617,6 +1825,14 @@ test("capture mutations bound every configurable non-content structure", (t) => 
       pendingMaxBytes: 1000,
     }),
     /pending limits/i,
+  );
+  unchanged(
+    () => claimRecords(dir, "seed", {
+      claimId: "c".repeat(513),
+      now: 1,
+      claimTtlMs: 1,
+    }),
+    /claimId.*bounded/i,
   );
   unchanged(
     () => enqueueRecord(dir, "seed", record("seed:1"), {

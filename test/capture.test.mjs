@@ -40,6 +40,42 @@ test("assistant_output excludes the user prompt", () => {
   ]);
 });
 
+test("max-size session IDs derive bounded stable record and message IDs", () => {
+  const asciiCanary = "composite-id-secret-canary-";
+  const sessionIds = [
+    asciiCanary + "x".repeat(512 - Buffer.byteLength(asciiCanary, "utf8")),
+    `秘密${"界".repeat(168)}ab`,
+  ];
+  assert.deepEqual(
+    sessionIds.map((sessionId) => Buffer.byteLength(sessionId, "utf8")),
+    [512, 512],
+  );
+
+  for (const [index, mode] of ["conversation", "assistant_output"].entries()) {
+    const options = {
+      sessionId: sessionIds[index],
+      sequence: Number.MAX_SAFE_INTEGER,
+      mode,
+      prompt: "trusted prompt",
+      finalOutput: "trusted answer",
+      capturedAt: 100,
+    };
+    const first = buildCapturedRecord(options);
+    const replay = buildCapturedRecord(options);
+
+    assert.equal(first.id, replay.id);
+    assert.ok(Buffer.byteLength(first.id, "utf8") <= 512);
+    assert.equal(first.id.includes(asciiCanary), false);
+    assert.deepEqual(
+      first.messages.map(({ messageId }) => messageId),
+      replay.messages.map(({ messageId }) => messageId),
+    );
+    assert.ok(first.messages.every(
+      ({ messageId }) => Buffer.byteLength(messageId, "utf8") <= 512,
+    ));
+  }
+});
+
 test("capture rejects an unsupported mode", () => {
   assert.equal(buildCapturedRecord({
     sessionId: "s1",

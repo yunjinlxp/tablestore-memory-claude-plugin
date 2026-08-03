@@ -5,8 +5,19 @@ export const MAX_ADD_BYTES = 32000;
 export const MAX_METADATA_INSTRUCTION_BYTES = 12 * 1024;
 
 const RESERVED_CHUNK_METADATA = ["chunk_group_id", "chunk_index", "chunk_count"];
+const MAX_CAPTURE_IDENTIFIER_BYTES = 512;
 
 const bytes = (value) => Buffer.byteLength(String(value ?? ""), "utf8");
+
+function recordIdFor(sessionId, sequence) {
+  const composite = `${sessionId}:${sequence}`;
+  if (bytes(composite) <= MAX_CAPTURE_IDENTIFIER_BYTES) return composite;
+  const digest = createHash("sha256")
+    .update("capture-record-id\0")
+    .update(JSON.stringify([sessionId, sequence]))
+    .digest("hex");
+  return `r:${digest}:${sequence}`;
+}
 
 function positiveInteger(value, name) {
   if (!Number.isInteger(value) || value < 1) {
@@ -142,7 +153,7 @@ export function buildCapturedRecord({
     ];
   if (raw.some((message) => !message.content.trim())) return null;
 
-  const id = `${sessionId}:${sequence}`;
+  const id = recordIdFor(sessionId, sequence);
   return {
     id,
     sequence,

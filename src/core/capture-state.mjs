@@ -3,6 +3,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { buildCapturedRecord } from "./capture.mjs";
 import {
+  MAX_CAPTURE_DATA_BYTES,
+  MAX_CAPTURE_PRECLAIM_BYTES,
   MAX_CAPTURE_STATE_BYTES,
   MAX_CONFIGURED_PENDING_BYTES,
   MAX_CONFIGURED_PENDING_RECORDS,
@@ -27,6 +29,7 @@ const MAX_RECORD_ID_BYTES = 512;
 const MAX_MESSAGE_ID_BYTES = 512;
 const MAX_CHUNK_GROUP_BYTES = 128;
 const MAX_CLAIM_RECORDS = 100;
+const MAX_CLAIM_ID_BYTES = 512;
 const MAX_RECORD_MESSAGES = 30000;
 const MAX_METADATA_KEYS = 16;
 const MAX_METADATA_KEY_BYTES = 64;
@@ -380,16 +383,20 @@ function persistedCaptureRoot(root) {
   };
 }
 
-function writeCaptureRoot(dir, root) {
-  writeJson(fileOf(dir), persistedCaptureRoot(root), { maxBytes: MAX_CAPTURE_STATE_BYTES });
+function writeCaptureRoot(dir, root, maxBytes = MAX_CAPTURE_STATE_BYTES) {
+  writeJson(fileOf(dir), persistedCaptureRoot(root), { maxBytes });
 }
 
-function mutate(dir, operation, { onCapacity } = {}) {
+function mutate(
+  dir,
+  operation,
+  { maxBytes = MAX_CAPTURE_STATE_BYTES, onCapacity } = {},
+) {
   return withStateLock(dir, () => {
     const root = readCaptureRoot(dir);
     const result = operation(root);
     try {
-      writeCaptureRoot(dir, root);
+      writeCaptureRoot(dir, root, maxBytes);
       return result;
     } catch (error) {
       if (!isStateSizeError(error) || typeof onCapacity !== "function") throw error;
@@ -472,7 +479,7 @@ export function registerPrompt(
       sequence: session.nextSequence,
       metadata: cloneJson(session.metadata),
     };
-  });
+  }, { maxBytes: MAX_CAPTURE_DATA_BYTES });
 }
 
 export function enqueueStandaloneOutput(
@@ -525,7 +532,10 @@ export function enqueueStandaloneOutput(
     }
     root.sessions[sessionId] = session;
     return { ...queued, sequence };
-  }, { onCapacity: (root) => pauseForGlobalCapacity(root, sessionId) });
+  }, {
+    maxBytes: MAX_CAPTURE_DATA_BYTES,
+    onCapacity: (root) => pauseForGlobalCapacity(root, sessionId),
+  });
 }
 
 export function setMetadataByToken(dir, token, patch, schema) {
@@ -574,7 +584,7 @@ export function setMetadataByToken(dir, token, patch, schema) {
     for (const [key, value] of updates) session.metadata[key] = value;
     root.sessions[sessionId] = session;
     return { sessionId, metadata: cloneJson(session.metadata) };
-  });
+  }, { maxBytes: MAX_CAPTURE_PRECLAIM_BYTES });
 }
 
 function queueBytes(queue) {
@@ -801,8 +811,9 @@ function validateSessionToken(token) {
 }
 
 function validateClaimId(claimId) {
-  if (typeof claimId !== "string" || claimId.length === 0) {
-    throw new TypeError("claimId must be a non-empty string");
+  if (typeof claimId !== "string" || claimId.length === 0
+    || bytes(claimId) > MAX_CLAIM_ID_BYTES) {
+    throw new TypeError("claimId must be a bounded non-empty string");
   }
 }
 
@@ -900,7 +911,10 @@ export function enqueueRecord(dir, sessionId, record, limits) {
     }
     root.sessions[sessionId] = session;
     return queued;
-  }, { onCapacity: (root) => pauseForGlobalCapacity(root, sessionId) });
+  }, {
+    maxBytes: MAX_CAPTURE_DATA_BYTES,
+    onCapacity: (root) => pauseForGlobalCapacity(root, sessionId),
+  });
 }
 
 export function claimRecords(

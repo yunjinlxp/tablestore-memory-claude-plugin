@@ -9,6 +9,7 @@ import {
   MAX_CAPTURE_STATE_BYTES,
   MAX_CONFIGURED_PENDING_BYTES,
 } from "../src/core/capture-limits.mjs";
+import * as captureLimits from "../src/core/capture-limits.mjs";
 import * as stateModule from "../src/core/state.mjs";
 import {
   withStateLock,
@@ -143,14 +144,28 @@ test("session-state writers accept the ceiling and atomically reject bytes beyon
   assert.equal(getSessionState(overflowDir, "retained").completedTurns, 7);
 });
 
-test("capture state limit covers worst-case JSON expansion plus structural reserve", () => {
+test("capture data and absolute limits reserve proven operational headroom", () => {
   assert.equal(MAX_CONFIGURED_PENDING_BYTES, 100 * 1024 * 1024);
+  const expectedDataBytes = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
+  const expectedHeadroomBytes = 512 * 1024;
+  const expectedPreclaimHeadroomBytes = 128 * 1024;
   const worstCaseBase64Bytes = 4 * Math.ceil(MAX_CONFIGURED_PENDING_BYTES / 3);
+  const maxClaimGrowth = 100 * ((6 * 512) + 128);
+  const maxMetadataGrowth = 16 * ((6 * (64 + 1024)) + 128);
+  const recoveryMarkersAndFormatting = 64 * 1024;
+
+  assert.equal(captureLimits.MAX_CAPTURE_DATA_BYTES, expectedDataBytes);
   assert.equal(
-    MAX_CAPTURE_STATE_BYTES,
-    (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024),
+    captureLimits.MAX_CAPTURE_PRECLAIM_BYTES,
+    expectedDataBytes + expectedPreclaimHeadroomBytes,
   );
-  assert.ok(worstCaseBase64Bytes + (64 * 1024 * 1024) <= MAX_CAPTURE_STATE_BYTES);
+  assert.equal(captureLimits.CAPTURE_OPERATIONAL_HEADROOM_BYTES, expectedHeadroomBytes);
+  assert.equal(MAX_CAPTURE_STATE_BYTES, expectedDataBytes + expectedHeadroomBytes);
+  assert.ok(maxMetadataGrowth <= expectedPreclaimHeadroomBytes);
+  assert.ok(maxClaimGrowth + recoveryMarkersAndFormatting
+    <= expectedHeadroomBytes - expectedPreclaimHeadroomBytes);
+  assert.ok(worstCaseBase64Bytes + (64 * 1024 * 1024)
+    <= captureLimits.MAX_CAPTURE_DATA_BYTES);
   assert.equal(Number.isSafeInteger(MAX_CAPTURE_STATE_BYTES), true);
 });
 

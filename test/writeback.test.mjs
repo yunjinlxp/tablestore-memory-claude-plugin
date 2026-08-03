@@ -1071,6 +1071,43 @@ test("conversation writes only the captured trusted prompt and exact final respo
   assertBoundedAdds([add]);
 });
 
+test("max-size session IDs write both safe modes and deduplicate replay", async (t) => {
+  const asciiPrefix = "safe-mode-composite-secret-canary-";
+  const cases = [
+    {
+      mode: "conversation",
+      sessionId: asciiPrefix + "x".repeat(512 - Buffer.byteLength(asciiPrefix, "utf8")),
+    },
+    {
+      mode: "assistant_output",
+      sessionId: `秘密${"界".repeat(168)}ab`,
+    },
+  ];
+
+  for (const { mode, sessionId } of cases) {
+    const dir = tmp(t);
+    const cfg = safeConfig(mode);
+    registerPrompt(dir, sessionId, "trusted prompt", {
+      tokenFactory: () => `${mode}-token`,
+      pendingMaxBytes: cfg.writeback.pendingMaxBytes,
+    });
+    const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+    const stop = { session_id: sessionId, last_assistant_message: "trusted answer" };
+
+    await runWriteback(stop, { client, config: cfg, stateDir: dir });
+    await runWriteback(stop, { client, config: cfg, stateDir: dir });
+
+    assert.equal(
+      client.calls.filter(({ name }) => name === "addMemories").length,
+      1,
+    );
+    const session = getCaptureSession(dir, sessionId);
+    assert.equal(session.queue.length, 0);
+    assert.equal(session.uploadedRecords, 1);
+    assert.equal(session.prompt.content, "");
+  }
+});
+
 test("a 56 MiB escaped conversation pairs without duplicating prompt state", async (t) => {
   const dir = tmp(t);
   const prompt = "\0".repeat(56 * 1024 * 1024);
