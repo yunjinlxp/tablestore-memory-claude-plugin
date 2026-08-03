@@ -1123,6 +1123,7 @@ test("a 56 MiB escaped conversation pairs without duplicating prompt state", asy
   registerPrompt(dir, "large-conversation", prompt, {
     tokenFactory: () => "large-token",
     pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
+    metadataSchema: schema,
   });
 
   await runWriteback(
@@ -1160,6 +1161,7 @@ test("a full 100 MiB NUL conversation remains persistable and diagnosable", asyn
   registerPrompt(dir, "full-conversation", prompt, {
     tokenFactory: () => "full-token",
     pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
+    metadataSchema: schema,
   });
 
   await runWriteback(
@@ -1177,7 +1179,7 @@ test("a full 100 MiB NUL conversation remains persistable and diagnosable", asyn
     ),
     MAX_CONFIGURED_PENDING_BYTES,
   );
-  const diagnostics = summarizeLocalDiagnostics(dir, {});
+  const diagnostics = summarizeLocalDiagnostics(dir, schema);
   assert.equal(diagnostics.sessions[0].pendingBytes, MAX_CONFIGURED_PENDING_BYTES);
   assert.ok(fs.statSync(path.join(dir, "capture-state.json")).size <= MAX_CAPTURE_STATE_BYTES);
 });
@@ -1189,6 +1191,7 @@ test("paired conversation markers still drain retries and deduplicate replayed S
   const registered = registerPrompt(dir, "s1", "trusted prompt", {
     tokenFactory: () => "paired-token",
     pendingMaxBytes: cfg.writeback.pendingMaxBytes,
+    metadataSchema: schema,
   });
   const stop = { session_id: "s1", last_assistant_message: "trusted answer" };
 
@@ -1253,14 +1256,17 @@ test("required metadata delays consecutive outputs then flushes all records in o
   const dir = tmp(t);
   const schema = { cluster: { description: "cluster", required: true } };
   const cfg = safeConfig("assistant_output", schema);
-  const first = registerPrompt(dir, "s1", "u1", { tokenFactory: () => "t1" });
+  const first = registerPrompt(dir, "s1", "u1", {
+    tokenFactory: () => "t1",
+    metadataSchema: schema,
+  });
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
 
   await runWriteback(
     { session_id: "s1", last_assistant_message: "a1" },
     { client, config: cfg, stateDir: dir },
   );
-  registerPrompt(dir, "s1", "u2");
+  registerPrompt(dir, "s1", "u2", { metadataSchema: schema });
   await runWriteback(
     { session_id: "s1", last_assistant_message: "a2" },
     { client, config: cfg, stateDir: dir },
@@ -1272,7 +1278,7 @@ test("required metadata delays consecutive outputs then flushes all records in o
   assert.deepEqual(getCaptureSession(dir, "s1").requiredMetadataKeys, ["cluster"]);
 
   setMetadataByToken(dir, first.token, { cluster: "cluster-a" }, schema);
-  registerPrompt(dir, "s1", "u3");
+  registerPrompt(dir, "s1", "u3", { metadataSchema: schema });
   await runWriteback(
     { session_id: "s1", last_assistant_message: "a3" },
     { client, config: cfg, stateDir: dir },
@@ -1316,20 +1322,23 @@ test("a resolved full queue flushes before retrying the current record", async (
     ...base,
     writeback: { ...base.writeback, pendingMaxRecords: 2 },
   };
-  const first = registerPrompt(dir, "s1", "u1", { tokenFactory: () => "t1" });
+  const first = registerPrompt(dir, "s1", "u1", {
+    tokenFactory: () => "t1",
+    metadataSchema: schema,
+  });
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
 
   await runWriteback(
     { session_id: "s1", last_assistant_message: "a1" },
     { client, config: cfg, stateDir: dir },
   );
-  registerPrompt(dir, "s1", "u2");
+  registerPrompt(dir, "s1", "u2", { metadataSchema: schema });
   await runWriteback(
     { session_id: "s1", last_assistant_message: "a2" },
     { client, config: cfg, stateDir: dir },
   );
   setMetadataByToken(dir, first.token, { cluster: "c1" }, schema);
-  registerPrompt(dir, "s1", "u3");
+  registerPrompt(dir, "s1", "u3", { metadataSchema: schema });
   await runWriteback(
     { session_id: "s1", last_assistant_message: "a3" },
     { client, config: cfg, stateDir: dir },
@@ -1741,6 +1750,7 @@ test("drain batch budget leaves durable unclaimed work and a fixed warning", asy
   for (let index = 1; index <= 170; index += 1) {
     const prompt = registerPrompt(dir, "s1", `u${index}`, {
       tokenFactory: () => "budget-token",
+      metadataSchema,
     });
     token = prompt.token;
     await runWriteback(
@@ -1749,7 +1759,7 @@ test("drain batch budget leaves durable unclaimed work and a fixed warning", asy
     );
   }
   setMetadataByToken(dir, token, { cluster: "c1" }, metadataSchema);
-  registerPrompt(dir, "s1", "u171");
+  registerPrompt(dir, "s1", "u171", { metadataSchema });
   const logger = recordingLogger();
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
 
@@ -1765,7 +1775,7 @@ test("drain batch budget leaves durable unclaimed work and a fixed warning", asy
   assert.deepEqual(logger.warnings, ["safe writeback drain deferred: budget reached"]);
   assert.doesNotMatch(JSON.stringify(logger.warnings), /a1|a171|c1|budget-token/);
 
-  registerPrompt(dir, "s1", "u172");
+  registerPrompt(dir, "s1", "u172", { metadataSchema });
   await runWriteback(
     { session_id: "s1", last_assistant_message: "a172" },
     { client, config: cfg, logger, stateDir: dir },
@@ -1805,7 +1815,10 @@ test("safe SDK failures expose only a fixed category and never log sensitive val
   const metadata = "secret-metadata-canary";
   const token = "secret-token-canary";
   const schema = { cluster: { description: "cluster", required: true } };
-  registerPrompt(dir, "s1", "secret-prompt-canary", { tokenFactory: () => token });
+  registerPrompt(dir, "s1", "secret-prompt-canary", {
+    tokenFactory: () => token,
+    metadataSchema: schema,
+  });
   setMetadataByToken(dir, token, { cluster: metadata }, schema);
   const sdkError = new Error(`network failure ${output} ${metadata} ${token}`);
   sdkError.code = "ECONNRESET";
@@ -1905,7 +1918,10 @@ test("partial AddMemories success retries only unacknowledged records with a new
   const blocked = makeFakeClient({});
 
   for (let index = 1; index <= 25; index += 1) {
-    registerPrompt(dir, "s1", `u${index}`, { tokenFactory: () => "t1" });
+    registerPrompt(dir, "s1", `u${index}`, {
+      tokenFactory: () => "t1",
+      metadataSchema: schema,
+    });
     await runWriteback(
       { session_id: "s1", last_assistant_message: `a${index}` },
       { client: blocked, config: blockedConfig, stateDir: dir },
@@ -1915,7 +1931,7 @@ test("partial AddMemories success retries only unacknowledged records with a new
   assert.equal(getCaptureSession(dir, "s1").queue.length, 25);
 
   setMetadataByToken(dir, "t1", { cluster: "c1" }, schema);
-  registerPrompt(dir, "s1", "trigger");
+  registerPrompt(dir, "s1", "trigger", { metadataSchema: schema });
   let addAttempt = 0;
   const failed = makeFakeClient({
     getMemoryStore: {},

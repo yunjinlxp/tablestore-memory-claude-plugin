@@ -164,41 +164,37 @@ test("registerPrompt rejects nextSequence overflow without changing persisted st
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 
-test("capture persistence migrates legacy strings to versioned base64 losslessly", (t) => {
+test("capture readers reject unversioned state without rewriting it", (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "capture-state.json");
-  const legacyPrompt = "legacy\0中 prompt";
-  const legacy = {
-    sessions: {
-      s1: {
-        token: "legacy-token",
-        nextSequence: 1,
-        prompt: { sequence: 1, content: legacyPrompt, capturedAt: 1 },
-        metadata: {},
-        queue: [],
-        lastCapturedSequence: 0,
-        uploadedRecords: 0,
-        uploadedBatches: 0,
-        capturePaused: false,
-        lastError: "",
-      },
-    },
-    tokens: { "legacy-token": "s1" },
-  };
-  fs.writeFileSync(file, JSON.stringify(legacy, null, 2), { mode: 0o600 });
-  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+  const unversioned = JSON.stringify({ sessions: {}, tokens: {} }, null, 2);
+  const operations = [
+    () => getCaptureSession(dir, "s1"),
+    () => summarizeCaptureState(dir, {}),
+    () => captureState.summarizeLocalDiagnostics(dir, {}),
+    () => registerPrompt(dir, "s1", "prompt", { tokenFactory: () => "token" }),
+  ];
 
-  assert.equal(getCaptureSession(dir, "s1").prompt.content, legacyPrompt);
-  const nextPrompt = "next\0中 prompt";
-  registerPrompt(dir, "s1", nextPrompt, {
-    pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
-  });
+  for (const operation of operations) {
+    fs.writeFileSync(file, unversioned, { mode: 0o600 });
+    if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+    assert.throws(operation, /invalid capture state.*version/i);
+    assert.equal(fs.readFileSync(file, "utf8"), unversioned);
+  }
+});
+
+test("a missing capture file initializes current version with explicit empty identity", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  assert.equal(fs.existsSync(file), false);
+
+  registerPrompt(dir, "s1", "prompt\0中", { tokenFactory: () => "token" });
 
   const persisted = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(persisted.version, 2);
-  assert.notEqual(persisted.sessions.s1.prompt.content, nextPrompt);
-  assert.match(persisted.sessions.s1.prompt.content, /^[A-Za-z0-9+/]*={0,2}$/);
-  assert.equal(getCaptureSession(dir, "s1").prompt.content, nextPrompt);
+  assert.deepEqual(persisted.sessions.s1.requiredMetadataKeys, []);
+  assert.notEqual(persisted.sessions.s1.prompt.content, "prompt\0中");
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, "prompt\0中");
 });
 
 test("capture readers reject unknown versions and non-canonical base64 without leaking content", (t) => {
@@ -213,6 +209,7 @@ test("capture readers reject unknown versions and non-canonical base64 without l
     nextSequence: 1,
     prompt: { sequence: 1, content: "", capturedAt: 1 },
     metadata: {},
+    requiredMetadataKeys: [],
     queue: [],
     lastCapturedSequence: 0,
     uploadedRecords: 0,
@@ -254,51 +251,157 @@ test("capture readers reject unknown versions and non-canonical base64 without l
   }
 });
 
-test("failed legacy migration leaves the original v1 bytes untouched", (t) => {
+test("versioned sessions without required-key identity fail closed", (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "capture-state.json");
-  const legacyRoot = {
-    sessions: {
-      s1: {
-        token: "legacy-token",
-        nextSequence: 1,
-        prompt: { sequence: 1, content: "legacy prompt", capturedAt: 1 },
-        metadata: {},
-        queue: [],
-        lastCapturedSequence: 0,
-        uploadedRecords: 0,
-        uploadedBatches: 0,
-        capturePaused: false,
-        lastError: "",
-      },
-    },
-    tokens: { "legacy-token": "s1" },
-  };
-  fs.writeFileSync(file, JSON.stringify(legacyRoot, null, 2), { mode: 0o600 });
-  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
-  const legacy = fs.readFileSync(file, "utf8");
-  const originalByteLength = Buffer.byteLength;
-  Buffer.byteLength = function forceMigrationOverflow(value, ...args) {
-    if (typeof value === "string" && value.includes('"version": 2')) {
-      return MAX_CAPTURE_STATE_BYTES + 1;
-    }
-    return Reflect.apply(originalByteLength, this, [value, ...args]);
-  };
+  registerPrompt(dir, "s1", "prompt", { tokenFactory: () => "token" });
+  const malformed = JSON.parse(fs.readFileSync(file, "utf8"));
+  delete malformed.sessions.s1.requiredMetadataKeys;
+  const serialized = JSON.stringify(malformed, null, 2);
+  const operations = [
+    () => getCaptureSession(dir, "s1"),
+    () => summarizeCaptureState(dir, {}),
+    () => captureState.summarizeLocalDiagnostics(dir, {}),
+    () => registerPrompt(dir, "s1", "next prompt"),
+  ];
 
-  try {
+  for (const operation of operations) {
+    fs.writeFileSync(file, serialized);
     assert.throws(
-      () => registerPrompt(dir, "s1", "new prompt", {
-        pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
-      }),
-      (error) => error instanceof RangeError
-        && error.message === "local state JSON exceeds its durable size limit",
+      operation,
+      (error) => error.message === "invalid capture state: required metadata identity is invalid"
+        && !error.stack.includes("sessions.s1"),
     );
-  } finally {
-    Buffer.byteLength = originalByteLength;
+    assert.equal(fs.readFileSync(file, "utf8"), serialized);
   }
+});
 
-  assert.equal(fs.readFileSync(file, "utf8"), legacy);
-  assert.equal(getCaptureSession(dir, "s1").prompt.content, "legacy prompt");
+test("required-key identity is canonical, fixed, and redacted across schema-aware operations", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const firstSchema = {
+    zeta: { description: "first required description", required: true },
+    optional: { description: "first optional description", required: false },
+    alpha: { description: "second required description", required: true },
+  };
+  registerPrompt(dir, "s1", "first", {
+    tokenFactory: () => "token",
+    metadataSchema: firstSchema,
+  });
+  assert.deepEqual(getCaptureSession(dir, "s1").requiredMetadataKeys, ["alpha", "zeta"]);
+
+  const reorderedEquivalent = {
+    alpha: { description: "changed required description", required: true },
+    anotherOptional: { description: "new optional field", required: false },
+    zeta: { description: "other changed description", required: true },
+  };
+  registerPrompt(dir, "s1", "second", { metadataSchema: reorderedEquivalent });
+  setMetadataByToken(dir, "token", {}, reorderedEquivalent);
+  enqueueRecord(dir, "s1", record("s1:2"), limits, {
+    metadataSchema: reorderedEquivalent,
+  });
+  captureState.enqueueStandaloneOutput(dir, "s1", "third", limits, {
+    metadataSchema: reorderedEquivalent,
+  });
+  assert.deepEqual(getCaptureSession(dir, "s1").requiredMetadataKeys, ["alpha", "zeta"]);
+  assert.equal(requiredMetadataReady(getCaptureSession(dir, "s1"), reorderedEquivalent), false);
+  assert.equal(summarizeCaptureState(dir, reorderedEquivalent).sessions.length, 1);
+
+  const before = fs.readFileSync(file, "utf8");
+  for (const operation of [
+    () => enqueueRecord(dir, "s1", record("s1:4"), limits, { metadataSchema: {} }),
+    () => captureState.enqueueStandaloneOutput(dir, "s1", "fourth", limits, {
+      metadataSchema: {},
+    }),
+    () => setMetadataByToken(dir, "token", {}, {}),
+    () => summarizeCaptureState(dir, {}),
+    () => captureState.summarizeLocalDiagnostics(dir, {}),
+  ]) {
+    assert.throws(operation, /metadata schema conflicts with fixed required keys/);
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  const conflictingSchemas = [
+    {},
+    { alpha: { description: "missing zeta", required: true } },
+    {
+      alpha: { description: "alpha", required: true },
+      zeta: { description: "zeta", required: true },
+      secretCanary: { description: "must not leak", required: true },
+    },
+  ];
+  for (const conflicting of conflictingSchemas) {
+    assert.throws(
+      () => registerPrompt(dir, "s1", "must not persist", { metadataSchema: conflicting }),
+      (error) => error.message === "metadata schema conflicts with fixed required keys"
+        && !error.stack.includes("secretCanary"),
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  assert.throws(
+    () => requiredMetadataReady(getCaptureSession(dir, "s1"), {}),
+    /metadata schema conflicts with fixed required keys/,
+  );
+});
+
+test("operational session materialization persists explicit empty identity", (t) => {
+  const dir = tmp(t);
+  const operations = [
+    ["claim", () => claimRecords(dir, "claim", {
+      claimId: "claim-id",
+      now: 1,
+      claimTtlMs: 100,
+    })],
+    ["renew", () => captureState.renewClaim(dir, "renew", {
+      claimId: "claim-id",
+      recordIds: ["missing-record"],
+      now: 1,
+    })],
+    ["acknowledge", () => acknowledgeMessages(dir, "acknowledge", "claim-id", [])],
+    ["release", () => releaseClaim(dir, "release", "claim-id")],
+  ];
+
+  for (const [, operation] of operations) operation();
+
+  const persisted = JSON.parse(fs.readFileSync(path.join(dir, "capture-state.json"), "utf8"));
+  assert.equal(persisted.version, 2);
+  for (const [sessionId] of operations) {
+    assert.deepEqual(persisted.sessions[sessionId].requiredMetadataKeys, []);
+  }
+});
+
+test("every capture mode materializes canonical required-key identity", (t) => {
+  const dir = tmp(t);
+  const requiredSchema = {
+    zeta: { description: "zeta", required: true },
+    optional: { description: "optional", required: false },
+    alpha: { description: "alpha", required: true },
+  };
+  const metadataOptions = { metadataSchema: requiredSchema };
+
+  registerPrompt(dir, "prompt", "question", {
+    tokenFactory: () => "prompt-token",
+    ...metadataOptions,
+  });
+
+  const conversation = record("conversation:1");
+  conversation.mode = "conversation";
+  conversation.messages = [
+    { role: "user", content: "question", messageId: "conversation:1:u" },
+    { role: "assistant", content: "answer", messageId: "conversation:1:a" },
+  ];
+  enqueueRecord(dir, "conversation", conversation, limits, metadataOptions);
+
+  captureState.enqueueStandaloneOutput(
+    dir,
+    "standalone",
+    "answer",
+    limits,
+    metadataOptions,
+  );
+
+  for (const sessionId of ["prompt", "conversation", "standalone"]) {
+    assert.deepEqual(getCaptureSession(dir, sessionId).requiredMetadataKeys, ["alpha", "zeta"]);
+  }
 });
 
 test("standalone outputs atomically allocate every invocation and respect limits", (t) => {
@@ -432,7 +535,10 @@ test("concurrent standalone enqueues preserve every invocation in sequence order
 
 test("metadata validation is configured-only, fixed, byte-bounded, and atomic", (t) => {
   const dir = tmp(t);
-  registerPrompt(dir, "s1", "prompt", { tokenFactory: () => "t1" });
+  registerPrompt(dir, "s1", "prompt", {
+    tokenFactory: () => "t1",
+    metadataSchema: schema,
+  });
 
   assert.deepEqual(
     setMetadataByToken(dir, "t1", { cluster: "  cluster-a \n" }, schema).metadata,
@@ -468,6 +574,7 @@ test("metadata validation is configured-only, fixed, byte-bounded, and atomic", 
   );
 
   const inheritedSchema = Object.create({ inherited: { description: "not configured" } });
+  inheritedSchema.cluster = { description: "required identity", required: true };
   inheritedSchema.valid = { description: "valid" };
   assert.throws(
     () => setMetadataByToken(dir, "t1", { valid: "would-be-valid", inherited: "bad" }, inheritedSchema),
@@ -494,7 +601,10 @@ test("special session, token, schema, and metadata keys are prototype-safe", (t)
   );
   const specialPatch = JSON.parse('{"__proto__":"safe-value","constructor":"safe-constructor"}');
 
-  registerPrompt(dir, "__proto__", "exact prompt", { tokenFactory: () => "__proto__" });
+  registerPrompt(dir, "__proto__", "exact prompt", {
+    tokenFactory: () => "__proto__",
+    metadataSchema: specialSchema,
+  });
   const result = setMetadataByToken(dir, "__proto__", specialPatch, specialSchema);
 
   assert.equal(result.sessionId, "__proto__");
@@ -517,9 +627,14 @@ test("special session, token, schema, and metadata keys are prototype-safe", (t)
 
 test("enqueue, claim, release, acknowledge, and duplicate handling form a durable lifecycle", (t) => {
   const dir = tmp(t);
-  registerPrompt(dir, "s1", "prompt", { tokenFactory: () => "t1" });
+  registerPrompt(dir, "s1", "prompt", {
+    tokenFactory: () => "t1",
+    metadataSchema: schema,
+  });
   setMetadataByToken(dir, "t1", { cluster: "cluster-a" }, schema);
-  assert.deepEqual(enqueueRecord(dir, "s1", record("s1:1"), limits), {
+  assert.deepEqual(enqueueRecord(dir, "s1", record("s1:1"), limits, {
+    metadataSchema: schema,
+  }), {
     accepted: true,
     duplicate: false,
   });
@@ -1211,8 +1326,8 @@ test("required metadata reserve follows missing fields across sessions and relea
   }
 
   const persisted = JSON.parse(fs.readFileSync(path.join(dir, "capture-state.json"), "utf8"));
-  assert.deepEqual(persisted.sessions.s1.requiredMetadataKeys, Object.keys(requiredSchema));
-  assert.deepEqual(persisted.sessions.s2.requiredMetadataKeys, Object.keys(requiredSchema));
+  assert.deepEqual(persisted.sessions.s1.requiredMetadataKeys, Object.keys(requiredSchema).sort());
+  assert.deepEqual(persisted.sessions.s2.requiredMetadataKeys, Object.keys(requiredSchema).sort());
 });
 
 test("operational headroom drains 100 records after exact data-cap admission", (t) => {
@@ -1530,55 +1645,6 @@ test("metadata without a matching required reserve cannot consume recovery headr
   assert.deepEqual(getCaptureSession(partialDir, "partial").metadata, {});
 });
 
-test("legacy v1 metadata migration fits within the reserved data budget", (t) => {
-  const dir = tmp(t);
-  const file = path.join(dir, "capture-state.json");
-  const dataCap = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
-  const legacy = {
-    sessions: {
-      legacy: {
-        token: "legacy-headroom-token",
-        nextSequence: 1,
-        prompt: null,
-        metadata: {},
-        queue: [record("legacy:1", "legacy-headroom-content")],
-        lastCapturedSequence: 1,
-        uploadedRecords: 0,
-        uploadedBatches: 0,
-        capturePaused: true,
-        lastError: "",
-      },
-    },
-    tokens: { "legacy-headroom-token": "legacy" },
-  };
-  fs.writeFileSync(file, JSON.stringify(legacy, null, 2), { mode: 0o600 });
-  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
-  const originalByteLength = Buffer.byteLength;
-  Buffer.byteLength = function forceMigrationIntoHeadroom(value, ...args) {
-    if (typeof value === "string"
-      && value.includes('"version": 2')
-      && value.includes('"cluster": "ready"')) {
-      return dataCap;
-    }
-    return Reflect.apply(originalByteLength, this, [value, ...args]);
-  };
-
-  try {
-    setMetadataByToken(
-      dir,
-      "legacy-headroom-token",
-      { cluster: "ready" },
-      { cluster: { description: "cluster", required: true } },
-    );
-  } finally {
-    Buffer.byteLength = originalByteLength;
-  }
-
-  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).version, 2);
-  assert.equal(getCaptureSession(dir, "legacy").queue[0].messages[0].content,
-    "legacy-headroom-content");
-});
-
 test("enqueue canonicalizes plain data limits once and rejects getter-backed limits", (t) => {
   const dir = tmp(t);
   enqueueRecord(dir, "s1", record("s1:1"), limits);
@@ -1849,7 +1915,10 @@ test("required metadata and diagnostics reveal names, counts, and errors but no 
     cluster: { description: "cluster", required: true },
     optional: { description: "optional", required: false },
   };
-  registerPrompt(dir, "s1", "secret prompt", { tokenFactory: () => "secret-token" });
+  registerPrompt(dir, "s1", "secret prompt", {
+    tokenFactory: () => "secret-token",
+    metadataSchema: diagnosticSchema,
+  });
   setMetadataByToken(
     dir,
     "secret-token",
@@ -1865,8 +1934,15 @@ test("required metadata and diagnostics reveal names, counts, and errors but no 
     "s1",
     record("s1:1", "expired secret conversation", now - (25 * 60 * 60 * 1000)),
     limits,
+    { metadataSchema: diagnosticSchema },
   );
-  enqueueRecord(dir, "s1", record("s1:2", "中", now - 1000), limits);
+  enqueueRecord(
+    dir,
+    "s1",
+    record("s1:2", "中", now - 1000),
+    limits,
+    { metadataSchema: diagnosticSchema },
+  );
   claimRecords(dir, "s1", { claimId: "claim-1", now, claimTtlMs: 100 });
   releaseClaim(dir, "s1", "claim-1", { code: "ECONNRESET", message: "network failed" });
 
@@ -1981,12 +2057,14 @@ test("corrupt JSON and malformed persisted queues fail closed without overwritin
   assert.equal(fs.readFileSync(file, "utf8"), corrupt);
 
   const malformedQueue = JSON.stringify({
+    version: 2,
     sessions: {
       s1: {
         token: "",
         nextSequence: 1,
         prompt: null,
         metadata: {},
+        requiredMetadataKeys: [],
         queue: [{
           id: "s1:1",
           sequence: 1,
@@ -2057,15 +2135,23 @@ test("malformed persisted roots, sessions, counters, metadata, and token mapping
   }
 });
 
-test("valid persisted sessions with missing optional fields are normalized", (t) => {
+test("valid versioned sessions with missing optional fields are normalized", (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "capture-state.json");
+  const queued = record("older:1");
+  queued.messages[0].content = Buffer.from(queued.messages[0].content, "utf8").toString("base64");
   fs.writeFileSync(file, JSON.stringify({
+    version: 2,
     sessions: {
       older: {
-        prompt: { sequence: 2, content: "older prompt", capturedAt: 10 },
+        prompt: {
+          sequence: 2,
+          content: Buffer.from("older prompt", "utf8").toString("base64"),
+          capturedAt: 10,
+        },
         metadata: {},
-        queue: [record("older:1")],
+        requiredMetadataKeys: [],
+        queue: [queued],
       },
     },
     tokens: {},
@@ -2096,9 +2182,15 @@ test("required metadata readiness needs an own non-empty string value", () => {
     { cluster: "   \n" },
     { cluster: 123 },
   ]) {
-    assert.equal(requiredMetadataReady({ metadata }, required), false);
+    assert.equal(requiredMetadataReady({
+      metadata,
+      requiredMetadataKeys: ["cluster"],
+    }, required), false);
   }
-  assert.equal(requiredMetadataReady({ metadata: { cluster: "cluster-a" } }, required), true);
+  assert.equal(requiredMetadataReady({
+    metadata: { cluster: "cluster-a" },
+    requiredMetadataKeys: ["cluster"],
+  }, required), true);
 });
 
 test("every public session and token boundary rejects undefined or blank identifiers atomically", (t) => {

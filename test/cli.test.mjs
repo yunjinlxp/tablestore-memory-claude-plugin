@@ -159,7 +159,10 @@ test("cmdDoctor reports endpoint and store with empty local diagnostics", async 
 test("cmdDoctor reports pending metadata and configured Dream state without values", async (t) => {
   const dir = tmp(t);
   const schema = { cluster: { description: "cluster", required: true } };
-  registerPrompt(dir, "s1", "question", { tokenFactory: () => "token" });
+  registerPrompt(dir, "s1", "question", {
+    tokenFactory: () => "token",
+    metadataSchema: schema,
+  });
   setMetadataByToken(dir, "token", { cluster: "secret-cluster" }, schema);
   enqueueRecord(dir, "s1", {
     id: "s1:1",
@@ -167,7 +170,9 @@ test("cmdDoctor reports pending metadata and configured Dream state without valu
     mode: "assistant_output",
     capturedAt: Date.now(),
     messages: [{ role: "assistant", content: "secret-answer", messageId: "m1" }],
-  }, { pendingMaxRecords: 1000, pendingMaxBytes: 10485760 });
+  }, { pendingMaxRecords: 1000, pendingMaxBytes: 10485760 }, {
+    metadataSchema: schema,
+  });
   updateSessionState(dir, "s1", {
     completedTurns: 10,
     lastDreamTurn: 9,
@@ -284,7 +289,8 @@ test("cmdDoctor releases its snapshot lock before parsing and summarizing", asyn
   await waitForFile(ready);
   const waitArray = new Int32Array(new SharedArrayBuffer(4));
   const schema = {};
-  Object.defineProperty(schema, "lockProbe", {
+  const lockProbe = {};
+  Object.defineProperty(lockProbe, "required", {
     enumerable: true,
     get() {
       fs.writeFileSync(signal, "");
@@ -298,9 +304,10 @@ test("cmdDoctor releases its snapshot lock before parsing and summarizing", asyn
         Atomics.wait(waitArray, 0, 0, 10);
       }
       assert.equal(fs.existsSync(done), true, "state mutation stayed blocked during summarization");
-      return { description: "lock probe", required: false };
+      return false;
     },
   });
+  schema.lockProbe = lockProbe;
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
   let out;
@@ -323,6 +330,7 @@ test("cmdDoctor reports unresolved expired paused uploads and only the configure
   const schema = { cluster: { description: "cluster", required: true } };
   registerPrompt(dir, "s1", "missing-metadata-prompt", {
     tokenFactory: () => "missing-metadata-token",
+    metadataSchema: schema,
   });
   const limits = { pendingMaxRecords: 1, pendingMaxBytes: 10485760 };
   enqueueRecord(dir, "s1", {
@@ -335,14 +343,14 @@ test("cmdDoctor reports unresolved expired paused uploads and only the configure
       content: "expired-output-canary",
       messageId: "expired-message-canary",
     }],
-  }, limits);
+  }, limits, { metadataSchema: schema });
   enqueueRecord(dir, "s1", {
     id: "s1:2",
     sequence: 2,
     mode: "assistant_output",
     capturedAt: Date.now(),
     messages: [{ role: "assistant", content: "rejected-output", messageId: "rejected-id" }],
-  }, limits);
+  }, limits, { metadataSchema: schema });
   claimRecords(dir, "s1", { claimId: "upload-claim", now: 1000, claimTtlMs: 100 });
   releaseClaim(dir, "s1", "upload-claim", {
     code: "ECONNRESET",
@@ -543,19 +551,28 @@ test("cmdDoctor rejects unreadable Dream state before remote calls", async (t) =
   assert.deepEqual(client.calls, []);
 });
 
-test("cmdDoctor accepts private handwritten empty state fixtures", async (t) => {
-  const dir = tmp(t);
-  writePrivateStateFixture(path.join(dir, "session-state.json"), "{}");
-  writePrivateStateFixture(
-    path.join(dir, "capture-state.json"),
-    JSON.stringify({ sessions: {}, tokens: {} }),
-  );
-  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+test("cmdDoctor rejects non-final capture formats before SDK calls", async (t) => {
+  const fixtures = [
+    { sessions: {}, tokens: {} },
+    { version: 3, sessions: {}, tokens: {} },
+    { version: 2, sessions: { s1: {} }, tokens: {} },
+  ];
 
-  const out = await cmdDoctor({}, { client, config, stateDir: dir });
+  for (const fixture of fixtures) {
+    const dir = tmp(t);
+    writePrivateStateFixture(path.join(dir, "session-state.json"), "{}");
+    const file = path.join(dir, "capture-state.json");
+    const serialized = JSON.stringify(fixture);
+    writePrivateStateFixture(file, serialized);
+    const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
-  assert.equal(out.ok, true);
-  assert.deepEqual(out.capture.sessions, []);
+    await assert.rejects(
+      () => cmdDoctor({}, { client, config, stateDir: dir }),
+      (error) => error.message === "local diagnostics failed: unknown",
+    );
+    assert.deepEqual(client.calls, []);
+    assert.equal(fs.readFileSync(file, "utf8"), serialized);
+  }
 });
 
 test("cmdDoctor creates a missing private state directory", async (t) => {

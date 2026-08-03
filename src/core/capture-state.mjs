@@ -207,29 +207,30 @@ function normalizePersistedSession(
     }
   }
 
-  let requiredMetadataKeys = [];
-  if (Object.hasOwn(source, "requiredMetadataKeys")) {
-    if (!Array.isArray(source.requiredMetadataKeys)
-      || source.requiredMetadataKeys.length > MAX_METADATA_KEYS) {
-      throw invalidState(`${location}.requiredMetadataKeys must be a bounded array`);
+  if (!Object.hasOwn(source, "requiredMetadataKeys")) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  if (!Array.isArray(source.requiredMetadataKeys)
+    || source.requiredMetadataKeys.length > MAX_METADATA_KEYS) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  const uniqueKeys = new Set();
+  for (let index = 0; index < source.requiredMetadataKeys.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      source.requiredMetadataKeys,
+      String(index),
+    );
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")
+      || typeof descriptor.value !== "string" || !descriptor.value
+      || bytes(descriptor.value) > MAX_METADATA_KEY_BYTES
+      || uniqueKeys.has(descriptor.value)) {
+      throw invalidState("required metadata identity is invalid");
     }
-    const uniqueKeys = new Set();
-    for (let index = 0; index < source.requiredMetadataKeys.length; index += 1) {
-      const descriptor = Object.getOwnPropertyDescriptor(
-        source.requiredMetadataKeys,
-        String(index),
-      );
-      if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")
-        || typeof descriptor.value !== "string" || !descriptor.value
-        || bytes(descriptor.value) > MAX_METADATA_KEY_BYTES
-        || uniqueKeys.has(descriptor.value)) {
-        throw invalidState(
-          `${location}.requiredMetadataKeys must contain unique bounded strings`,
-        );
-      }
-      uniqueKeys.add(descriptor.value);
-    }
-    requiredMetadataKeys = [...uniqueKeys];
+    uniqueKeys.add(descriptor.value);
+  }
+  const requiredMetadataKeys = [...uniqueKeys].sort();
+  if (requiredMetadataKeys.some((key, index) => source.requiredMetadataKeys[index] !== key)) {
+    throw invalidState("required metadata identity is invalid");
   }
 
   let queue = [];
@@ -312,10 +313,10 @@ function normalizePersistedSession(
 function normalizePersistedRoot(value, { strict = false } = {}) {
   if (!isPlainObject(value)) throw invalidState("root must be an object");
   if (strict) rejectUnknownFields(value, PERSISTED_ROOT_FIELDS, "root");
-  const encodedContent = Object.hasOwn(value, "version");
-  if (encodedContent && value.version !== CAPTURE_STATE_VERSION) {
+  if (!Object.hasOwn(value, "version") || value.version !== CAPTURE_STATE_VERSION) {
     throw invalidState("version is unsupported");
   }
+  const encodedContent = true;
   if (Object.hasOwn(value, "sessions") && !isPlainObject(value.sessions)) {
     throw invalidState("sessions must be an object");
   }
@@ -489,12 +490,13 @@ function requiredMetadataKeysFromSchema(schema) {
     return descriptor?.enumerable === true
       && Object.hasOwn(descriptor, "value")
       && descriptor.value?.required === true;
-  });
+  }).sort();
 }
 
-function synchronizeRequiredMetadataKeys(session, requiredMetadataKeys) {
-  if (requiredMetadataKeys !== undefined) {
-    session.requiredMetadataKeys = [...requiredMetadataKeys];
+function assertRequiredMetadataIdentity(session, requiredMetadataKeys) {
+  if (session.requiredMetadataKeys.length !== requiredMetadataKeys.length
+    || session.requiredMetadataKeys.some((key, index) => key !== requiredMetadataKeys[index])) {
+    throw new Error("metadata schema conflicts with fixed required keys");
   }
 }
 
@@ -505,9 +507,18 @@ function pauseForGlobalCapacity(root, sessionId) {
   return { accepted: false, reason: "pending state limit reached" };
 }
 
-function sessionFrom(root, sessionId) {
-  if (Object.hasOwn(root.sessions, sessionId)) return root.sessions[sessionId];
-  return normalizePersistedSession({}, `sessions.${sessionId}`);
+function sessionFrom(root, sessionId, requiredMetadataKeys) {
+  if (Object.hasOwn(root.sessions, sessionId)) {
+    const session = root.sessions[sessionId];
+    if (requiredMetadataKeys !== undefined) {
+      assertRequiredMetadataIdentity(session, requiredMetadataKeys);
+    }
+    return session;
+  }
+  return normalizePersistedSession(
+    { requiredMetadataKeys: requiredMetadataKeys ?? [] },
+    `sessions.${sessionId}`,
+  );
 }
 
 export function getCaptureSession(dir, sessionId) {
@@ -537,8 +548,7 @@ export function registerPrompt(
     : requiredMetadataKeysFromSchema(metadataSchema);
   const content = String(prompt);
   return mutateCaptureData(dir, (root) => {
-    const session = sessionFrom(root, sessionId);
-    synchronizeRequiredMetadataKeys(session, requiredMetadataKeys);
+    const session = sessionFrom(root, sessionId, requiredMetadataKeys);
     if (queueBytes(session.queue) + bytes(content) > pendingMaxBytes) {
       throw new RangeError("pending capture byte limit reached");
     }
@@ -596,8 +606,7 @@ export function enqueueStandaloneOutput(
     ? undefined
     : requiredMetadataKeysFromSchema(metadataSchema);
   return mutateCaptureData(dir, (root) => {
-    const session = sessionFrom(root, sessionId);
-    synchronizeRequiredMetadataKeys(session, requiredMetadataKeys);
+    const session = sessionFrom(root, sessionId, requiredMetadataKeys);
     if (session.queue.length >= canonicalLimits.pendingMaxRecords) {
       session.capturePaused = true;
       root.sessions[sessionId] = session;
@@ -651,8 +660,7 @@ export function setMetadataByToken(dir, token, patch, schema) {
       throw new Error("metadata patch must be an object");
     }
 
-    const session = sessionFrom(root, sessionId);
-    synchronizeRequiredMetadataKeys(session, requiredMetadataKeys);
+    const session = sessionFrom(root, sessionId, requiredMetadataKeys);
     const updates = [];
     for (const [key, rawValue] of Object.entries(patch)) {
       if (schema == null || typeof schema !== "object" || !Object.hasOwn(schema, key)) {
@@ -1003,8 +1011,7 @@ export function enqueueRecord(
     ? undefined
     : requiredMetadataKeysFromSchema(metadataSchema);
   return mutateCaptureData(dir, (root) => {
-    const session = sessionFrom(root, sessionId);
-    synchronizeRequiredMetadataKeys(session, requiredMetadataKeys);
+    const session = sessionFrom(root, sessionId, requiredMetadataKeys);
     const queued = enqueueCanonicalRecord(session, canonicalRecord, canonicalLimits);
     if (queued.accepted
       && session.prompt?.sequence === canonicalRecord.sequence) {
@@ -1137,14 +1144,14 @@ export function releaseClaim(dir, sessionId, claimId, error = "") {
 }
 
 export function requiredMetadataReady(session, schema) {
+  const requiredMetadataKeys = requiredMetadataKeysFromSchema(schema ?? {});
+  assertRequiredMetadataIdentity(session, requiredMetadataKeys);
   const metadata = session?.metadata;
-  return Object.entries(schema ?? {}).every(([key, specification]) =>
-    specification?.required !== true
-      || (metadata != null
-        && typeof metadata === "object"
-        && Object.hasOwn(metadata, key)
-        && typeof metadata[key] === "string"
-        && metadata[key].trim().length > 0));
+  return requiredMetadataKeys.every((key) => metadata != null
+    && typeof metadata === "object"
+    && Object.hasOwn(metadata, key)
+    && typeof metadata[key] === "string"
+    && metadata[key].trim().length > 0);
 }
 
 export function summarizeCaptureState(
@@ -1172,18 +1179,17 @@ function diagnosticWindow(now, retentionHours) {
 }
 
 function summarizeCaptureRoot(root, schema, { now, retentionMs }) {
+  const requiredMetadataKeys = requiredMetadataKeysFromSchema(schema ?? {});
   const sessions = Object.entries(root.sessions)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([sessionId, rawSession]) => {
       const session = rawSession;
+      assertRequiredMetadataIdentity(session, requiredMetadataKeys);
       return {
         sessionId,
         resolvedKeys: Object.keys(session.metadata).sort(),
-        unresolvedRequiredKeys: Object.entries(schema ?? {})
-          .filter(([key, specification]) => specification?.required === true
-            && !Object.hasOwn(session.metadata, key))
-          .map(([key]) => key)
-          .sort(),
+        unresolvedRequiredKeys: requiredMetadataKeys
+          .filter((key) => !Object.hasOwn(session.metadata, key)),
         pendingRecords: session.queue.length,
         pendingBytes: queueBytes(session.queue),
         expiredPendingRecords: session.queue.filter((record) =>

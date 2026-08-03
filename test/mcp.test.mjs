@@ -110,12 +110,15 @@ async function startFakeMcp(t, { scenario = "ok" } = {}) {
 test("registered set_memory_metadata preserves prototype-named own metadata keys", async (t) => {
   const home = tmp(t);
   const dir = path.join(home, ".tablestore-memory");
-  registerPrompt(dir, "s1", "prompt", { tokenFactory: () => "token-1" });
   const dynamicMetadata = JSON.parse(
     '{"__proto__":{"description":"prototype","required":true},'
       + '"constructor":{"description":"constructor","required":true},'
       + '"toString":{"description":"toString","required":true}}',
   );
+  registerPrompt(dir, "s1", "prompt", {
+    tokenFactory: () => "token-1",
+    metadataSchema: dynamicMetadata,
+  });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [fileURLToPath(new URL("../src/mcp/server.mjs", import.meta.url))],
@@ -172,14 +175,18 @@ test("registered set_memory_metadata preserves prototype-named own metadata keys
 
 test("set_memory_metadata fixes configured metadata for the capture session", async (t) => {
   const dir = tmp(t);
-  registerPrompt(dir, "s1", "prompt", { tokenFactory: () => "token-1" });
+  const dynamicMetadata = { cluster: { description: "cluster", required: true } };
+  registerPrompt(dir, "s1", "prompt", {
+    tokenFactory: () => "token-1",
+    metadataSchema: dynamicMetadata,
+  });
   const client = makeFakeClient();
   const h = createToolHandlers({
     client,
     config: {
       ...config,
       writeback: {
-        dynamicMetadata: { cluster: { description: "cluster", required: true } },
+        dynamicMetadata,
       },
     },
     stateDir: dir,
