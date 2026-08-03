@@ -2,7 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { buildCapturedRecord } from "./capture.mjs";
-import { MAX_CAPTURE_STATE_BYTES } from "./capture-limits.mjs";
+import {
+  MAX_CAPTURE_STATE_BYTES,
+  MAX_CONFIGURED_PENDING_BYTES,
+  MAX_CONFIGURED_PENDING_RECORDS,
+} from "./capture-limits.mjs";
 import {
   isStateSizeError,
   readPrivateBytes,
@@ -15,13 +19,19 @@ import { safeErrorCategory } from "./error-category.mjs";
 
 const fileOf = (dir) => path.join(dir, "capture-state.json");
 const bytes = (value) => Buffer.byteLength(value, "utf8");
+const CAPTURE_STATE_VERSION = 2;
 const SAFE_MODES = new Set(["conversation", "assistant_output"]);
+const MAX_SESSION_ID_BYTES = 512;
+const MAX_SESSION_TOKEN_BYTES = 512;
 const MAX_RECORD_ID_BYTES = 512;
 const MAX_MESSAGE_ID_BYTES = 512;
 const MAX_CHUNK_GROUP_BYTES = 128;
 const MAX_CLAIM_RECORDS = 100;
+const MAX_RECORD_MESSAGES = 30000;
+const MAX_METADATA_KEYS = 16;
+const MAX_METADATA_KEY_BYTES = 64;
 const CHUNK_METADATA_KEYS = new Set(["chunk_group_id", "chunk_index", "chunk_count"]);
-const PERSISTED_ROOT_FIELDS = new Set(["sessions", "tokens"]);
+const PERSISTED_ROOT_FIELDS = new Set(["version", "sessions", "tokens"]);
 const PERSISTED_SESSION_FIELDS = new Set([
   "token",
   "nextSequence",
@@ -52,7 +62,18 @@ function ownObject(value) {
 }
 
 function cloneJson(value) {
-  return JSON.parse(JSON.stringify(value));
+  if (Array.isArray(value)) return value.map((entry) => cloneJson(entry));
+  if (!isPlainObject(value)) return value;
+  const output = {};
+  for (const [key, entry] of Object.entries(value)) {
+    Object.defineProperty(output, key, {
+      value: cloneJson(entry),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return output;
 }
 
 function blankRoot() {
@@ -61,6 +82,57 @@ function blankRoot() {
 
 function invalidState(detail) {
   return new Error(`invalid capture state: ${detail}`);
+}
+
+function encodeContent(value) {
+  const encoded = Buffer.from(value, "utf8").toString("base64");
+  if (Buffer.from(encoded, "base64").toString("utf8") !== value) {
+    throw new TypeError("capture content must be valid UTF-8");
+  }
+  return encoded;
+}
+
+function base64Value(code) {
+  if (code >= 0x41 && code <= 0x5a) return code - 0x41;
+  if (code >= 0x61 && code <= 0x7a) return code - 0x61 + 26;
+  if (code >= 0x30 && code <= 0x39) return code - 0x30 + 52;
+  if (code === 0x2b) return 62;
+  if (code === 0x2f) return 63;
+  return -1;
+}
+
+function hasCanonicalBase64Shape(value) {
+  if (value.length % 4 !== 0) return false;
+  let contentLength = value.length;
+  let padding = 0;
+  if (value.endsWith("==")) padding = 2;
+  else if (value.endsWith("=")) padding = 1;
+  contentLength -= padding;
+  for (let index = 0; index < contentLength; index += 1) {
+    if (base64Value(value.charCodeAt(index)) < 0) return false;
+  }
+  for (let index = contentLength; index < value.length; index += 1) {
+    if (value.charCodeAt(index) !== 0x3d) return false;
+  }
+  if (padding === 2 && (base64Value(value.charCodeAt(contentLength - 1)) & 0x0f) !== 0) {
+    return false;
+  }
+  if (padding === 1 && (base64Value(value.charCodeAt(contentLength - 1)) & 0x03) !== 0) {
+    return false;
+  }
+  return true;
+}
+
+function decodeContent(value) {
+  if (typeof value !== "string" || !hasCanonicalBase64Shape(value)) {
+    throw invalidState("encoded content is malformed");
+  }
+  const encodedBytes = Buffer.from(value, "base64");
+  const decoded = encodedBytes.toString("utf8");
+  if (!Buffer.from(decoded, "utf8").equals(encodedBytes)) {
+    throw invalidState("encoded content is malformed");
+  }
+  return decoded;
 }
 
 function optionalCounter(source, key, location, fallback = 0) {
@@ -77,7 +149,11 @@ function rejectUnknownFields(source, allowed, location) {
   }
 }
 
-function normalizePersistedSession(source, location, { strict = false } = {}) {
+function normalizePersistedSession(
+  source,
+  location,
+  { strict = false, encodedContent = false } = {},
+) {
   if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
   if (strict) rejectUnknownFields(source, PERSISTED_SESSION_FIELDS, location);
   if (Object.hasOwn(source, "token") && typeof source.token !== "string") {
@@ -102,7 +178,11 @@ function normalizePersistedSession(source, location, { strict = false } = {}) {
       || !Number.isFinite(source.prompt.capturedAt) || source.prompt.capturedAt < 0) {
       throw invalidState(`${location}.prompt is malformed`);
     }
-    prompt = source.prompt;
+    prompt = {
+      sequence: source.prompt.sequence,
+      content: encodedContent ? decodeContent(source.prompt.content) : source.prompt.content,
+      capturedAt: source.prompt.capturedAt,
+    };
   }
 
   let metadata = Object.create(null);
@@ -111,7 +191,12 @@ function normalizePersistedSession(source, location, { strict = false } = {}) {
       throw invalidState(`${location}.metadata must be an object`);
     }
     metadata = ownObject(source.metadata);
-    for (const [key, value] of Object.entries(metadata)) {
+    const metadataEntries = Object.entries(metadata);
+    if (metadataEntries.length > MAX_METADATA_KEYS
+      || metadataEntries.some(([key]) => !key || bytes(key) > MAX_METADATA_KEY_BYTES)) {
+      throw invalidState(`${location}.metadata keys must be bounded`);
+    }
+    for (const [key, value] of metadataEntries) {
       if (typeof value !== "string" || !value.trim() || bytes(value) > 1024) {
         throw invalidState(`${location}.metadata.${key} must be a non-empty bounded string`);
       }
@@ -121,13 +206,19 @@ function normalizePersistedSession(source, location, { strict = false } = {}) {
   let queue = [];
   if (Object.hasOwn(source, "queue")) {
     if (!Array.isArray(source.queue)) throw invalidState(`${location}.queue must be an array`);
+    if (source.queue.length > MAX_CONFIGURED_PENDING_RECORDS) {
+      throw invalidState(`${location}.queue must be bounded`);
+    }
     let previousSequence = 0;
     const recordIds = new Set();
     const messageIds = new Set();
     for (let index = 0; index < source.queue.length; index += 1) {
       let record;
       try {
-        record = canonicalizeRecord(source.queue[index], { allowOperationalFields: true });
+        record = canonicalizeRecord(source.queue[index], {
+          allowOperationalFields: true,
+          encodedContent,
+        });
       } catch (error) {
         throw invalidState(`${location}.queue[${index}] ${error.message}`);
       }
@@ -191,6 +282,10 @@ function normalizePersistedSession(source, location, { strict = false } = {}) {
 function normalizePersistedRoot(value, { strict = false } = {}) {
   if (!isPlainObject(value)) throw invalidState("root must be an object");
   if (strict) rejectUnknownFields(value, PERSISTED_ROOT_FIELDS, "root");
+  const encodedContent = Object.hasOwn(value, "version");
+  if (encodedContent && value.version !== CAPTURE_STATE_VERSION) {
+    throw invalidState("version is unsupported");
+  }
   if (Object.hasOwn(value, "sessions") && !isPlainObject(value.sessions)) {
     throw invalidState("sessions must be an object");
   }
@@ -208,7 +303,7 @@ function normalizePersistedRoot(value, { strict = false } = {}) {
     root.sessions[sessionId] = normalizePersistedSession(
       source,
       `sessions.${sessionId}`,
-      { strict },
+      { strict, encodedContent },
     );
   }
   for (const [token, sessionId] of Object.entries(value.tokens ?? {})) {
@@ -261,18 +356,46 @@ function captureRootFromStrictSnapshot(snapshot) {
   return normalizePersistedRoot(parsed, { strict: true });
 }
 
+function persistedCaptureRoot(root) {
+  const sessions = Object.create(null);
+  for (const [sessionId, session] of Object.entries(root.sessions)) {
+    sessions[sessionId] = {
+      ...session,
+      prompt: session.prompt == null
+        ? null
+        : { ...session.prompt, content: encodeContent(session.prompt.content) },
+      queue: session.queue.map((record) => ({
+        ...record,
+        messages: record.messages.map((message) => ({
+          ...message,
+          content: encodeContent(message.content),
+        })),
+      })),
+    };
+  }
+  return {
+    version: CAPTURE_STATE_VERSION,
+    sessions,
+    tokens: root.tokens,
+  };
+}
+
+function writeCaptureRoot(dir, root) {
+  writeJson(fileOf(dir), persistedCaptureRoot(root), { maxBytes: MAX_CAPTURE_STATE_BYTES });
+}
+
 function mutate(dir, operation, { onCapacity } = {}) {
   return withStateLock(dir, () => {
     const root = readCaptureRoot(dir);
     const result = operation(root);
     try {
-      writeJson(fileOf(dir), root, { maxBytes: MAX_CAPTURE_STATE_BYTES });
+      writeCaptureRoot(dir, root);
       return result;
     } catch (error) {
       if (!isStateSizeError(error) || typeof onCapacity !== "function") throw error;
       const original = readCaptureRoot(dir);
       const capacityResult = onCapacity(original);
-      writeJson(fileOf(dir), original, { maxBytes: MAX_CAPTURE_STATE_BYTES });
+      writeCaptureRoot(dir, original);
       return capacityResult;
     }
   });
@@ -296,16 +419,33 @@ export function getCaptureSession(dir, sessionId) {
   return cloneJson(sessionFrom(root, sessionId));
 }
 
-export function registerPrompt(dir, sessionId, prompt, { tokenFactory = randomUUID } = {}) {
+export function registerPrompt(
+  dir,
+  sessionId,
+  prompt,
+  {
+    tokenFactory = randomUUID,
+    pendingMaxBytes = MAX_CONFIGURED_PENDING_BYTES,
+  } = {},
+) {
   validateSessionId(sessionId);
+  if (!Number.isSafeInteger(pendingMaxBytes)
+    || pendingMaxBytes < 1
+    || pendingMaxBytes > MAX_CONFIGURED_PENDING_BYTES) {
+    throw new TypeError("pending prompt limit must be a bounded positive safe integer");
+  }
+  const content = String(prompt);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
+    if (queueBytes(session.queue) + bytes(content) > pendingMaxBytes) {
+      throw new RangeError("pending capture byte limit reached");
+    }
     if (!session.token) {
       const token = tokenFactory();
       try {
         validateSessionToken(token);
       } catch {
-        throw new Error("session token factory must return a non-empty string");
+        throw new Error("session token factory must return a bounded non-empty string");
       }
       if (Object.hasOwn(root.tokens, token) && root.tokens[token] !== sessionId) {
         throw new Error("session token collision with another session");
@@ -323,7 +463,7 @@ export function registerPrompt(dir, sessionId, prompt, { tokenFactory = randomUU
     session.nextSequence += 1;
     session.prompt = {
       sequence: session.nextSequence,
-      content: String(prompt),
+      content,
       capturedAt: Date.now(),
     };
     root.sessions[sessionId] = session;
@@ -390,6 +530,15 @@ export function enqueueStandaloneOutput(
 
 export function setMetadataByToken(dir, token, patch, schema) {
   validateSessionToken(token);
+  if (schema == null || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new TypeError("metadata schema must be a bounded object");
+  }
+  const schemaKeys = Reflect.ownKeys(schema);
+  if (schemaKeys.length > MAX_METADATA_KEYS
+    || schemaKeys.some((key) => typeof key !== "string"
+      || !key || bytes(key) > MAX_METADATA_KEY_BYTES)) {
+    throw new TypeError("metadata schema keys must be bounded");
+  }
   return mutate(dir, (root) => {
     if (!Object.hasOwn(root.tokens, token)) {
       throw new Error("unknown or expired session token");
@@ -495,7 +644,7 @@ function canonicalizeMetadata(metadata) {
   return output;
 }
 
-function canonicalizeMessage(message) {
+function canonicalizeMessage(message, { encodedContent = false } = {}) {
   const values = dataValues(
     message,
     new Set(["role", "content", "messageId", "metadata"]),
@@ -514,7 +663,7 @@ function canonicalizeMessage(message) {
   }
   const output = Object.assign(Object.create(null), {
     role: values.role,
-    content: values.content,
+    content: encodedContent ? decodeContent(values.content) : values.content,
     messageId: values.messageId,
   });
   if (Object.hasOwn(values, "metadata")) {
@@ -523,9 +672,12 @@ function canonicalizeMessage(message) {
   return output;
 }
 
-function canonicalizeMessages(messages) {
+function canonicalizeMessages(messages, { encodedContent = false } = {}) {
   if (!Array.isArray(messages) || messages.length === 0) {
     throw new TypeError("record messages must be a non-empty array");
+  }
+  if (messages.length > MAX_RECORD_MESSAGES) {
+    throw new TypeError("record messages must be a bounded non-empty array");
   }
   const allowedKeys = new Set(["length"]);
   for (let index = 0; index < messages.length; index += 1) allowedKeys.add(String(index));
@@ -540,12 +692,15 @@ function canonicalizeMessages(messages) {
     if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
       throw new TypeError("record messages must contain only data elements");
     }
-    output.push(canonicalizeMessage(descriptor.value));
+    output.push(canonicalizeMessage(descriptor.value, { encodedContent }));
   }
   return output;
 }
 
-function canonicalizeRecord(record, { allowOperationalFields = false } = {}) {
+function canonicalizeRecord(
+  record,
+  { allowOperationalFields = false, encodedContent = false } = {},
+) {
   const allowedKeys = new Set(["id", "sequence", "mode", "capturedAt", "messages"]);
   if (allowOperationalFields) {
     allowedKeys.add("claimId");
@@ -571,7 +726,7 @@ function canonicalizeRecord(record, { allowOperationalFields = false } = {}) {
     throw new TypeError("record mode must be conversation or assistant_output");
   }
 
-  const messages = canonicalizeMessages(values.messages);
+  const messages = canonicalizeMessages(values.messages, { encodedContent });
   const messageIds = new Set();
   for (const message of messages) {
     if (messageIds.has(message.messageId)) {
@@ -616,8 +771,10 @@ function canonicalizeLimits(limits) {
     throw new TypeError(`pending limits are invalid: ${error.message}`);
   }
   if (!Number.isSafeInteger(values.pendingMaxRecords) || values.pendingMaxRecords < 1
-    || !Number.isSafeInteger(values.pendingMaxBytes) || values.pendingMaxBytes < 1) {
-    throw new TypeError("pending limits must be positive safe integers");
+    || values.pendingMaxRecords > MAX_CONFIGURED_PENDING_RECORDS
+    || !Number.isSafeInteger(values.pendingMaxBytes) || values.pendingMaxBytes < 1
+    || values.pendingMaxBytes > MAX_CONFIGURED_PENDING_BYTES) {
+    throw new TypeError("pending limits must be bounded positive safe integers");
   }
   return {
     pendingMaxRecords: values.pendingMaxRecords,
@@ -629,11 +786,17 @@ function validateSessionId(sessionId) {
   if (typeof sessionId !== "string" || sessionId.trim().length === 0) {
     throw new TypeError("sessionId must be a non-empty string");
   }
+  if (bytes(sessionId) > MAX_SESSION_ID_BYTES) {
+    throw new TypeError("sessionId must be a bounded non-empty string");
+  }
 }
 
 function validateSessionToken(token) {
   if (typeof token !== "string" || token.trim().length === 0) {
     throw new TypeError("session token must be a non-empty string");
+  }
+  if (bytes(token) > MAX_SESSION_TOKEN_BYTES) {
+    throw new TypeError("session token must be a bounded non-empty string");
   }
 }
 
@@ -708,7 +871,11 @@ function enqueueCanonicalRecord(session, record, limits) {
     session.capturePaused = true;
     return { accepted: false, reason: "pending record limit reached" };
   }
-  if (queueBytes(session.queue) + queueBytes([record]) > limits.pendingMaxBytes) {
+  const stagedPromptBytes = session.prompt?.sequence === record.sequence
+    ? 0
+    : bytes(session.prompt?.content ?? "");
+  if (queueBytes(session.queue) + queueBytes([record]) + stagedPromptBytes
+    > limits.pendingMaxBytes) {
     session.capturePaused = true;
     return { accepted: false, reason: "pending byte limit reached" };
   }
@@ -727,6 +894,10 @@ export function enqueueRecord(dir, sessionId, record, limits) {
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     const queued = enqueueCanonicalRecord(session, canonicalRecord, canonicalLimits);
+    if (queued.accepted
+      && session.prompt?.sequence === canonicalRecord.sequence) {
+      session.prompt.content = "";
+    }
     root.sessions[sessionId] = session;
     return queued;
   }, { onCapacity: (root) => pauseForGlobalCapacity(root, sessionId) });

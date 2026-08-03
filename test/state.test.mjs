@@ -21,6 +21,7 @@ import {
 } from "../src/core/state.mjs";
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SESSION_STATE_LIMIT_BYTES = stateModule.MAX_SESSION_STATE_BYTES;
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), "tsm-")); }
 
@@ -93,12 +94,63 @@ test("state writes enforce an exact serialized byte ceiling atomically", (t) => 
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 
+test("session-state writers accept the ceiling and atomically reject bytes beyond it", (t) => {
+  const calibration = tmp();
+  const exactDir = tmp();
+  const overflowCalibration = tmp();
+  const overflowDir = tmp();
+  t.after(() => {
+    for (const dir of [calibration, exactDir, overflowCalibration, overflowDir]) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  updateSessionState(calibration, "x", { completedTurns: 1 });
+  const oneSessionOverhead = fs.statSync(path.join(
+    calibration,
+    "session-state.json",
+  )).size - 1;
+  const exactSessionId = "x".repeat(SESSION_STATE_LIMIT_BYTES - oneSessionOverhead);
+
+  updateSessionState(exactDir, exactSessionId, { completedTurns: 1 });
+
+  const exactFile = path.join(exactDir, "session-state.json");
+  assert.equal(fs.statSync(exactFile).size, SESSION_STATE_LIMIT_BYTES);
+  assert.equal(getSessionState(exactDir, exactSessionId).completedTurns, 1);
+
+  for (const dir of [overflowCalibration, overflowDir]) {
+    updateSessionState(dir, "retained", { completedTurns: 7 });
+  }
+  updateSessionState(overflowCalibration, "x", { completedTurns: 1 });
+  const twoSessionOverhead = fs.statSync(path.join(
+    overflowCalibration,
+    "session-state.json",
+  )).size - 1;
+  const canaryPrefix = "session-state-overflow-secret-canary-";
+  const overflowingSessionId = canaryPrefix + "x".repeat(
+    (SESSION_STATE_LIMIT_BYTES + 1) - twoSessionOverhead - canaryPrefix.length,
+  );
+  const overflowFile = path.join(overflowDir, "session-state.json");
+  const before = fs.readFileSync(overflowFile, "utf8");
+
+  assert.throws(
+    () => updateSessionState(overflowDir, overflowingSessionId, { completedTurns: 1 }),
+    (error) => error instanceof RangeError
+      && error.message === "local state JSON exceeds its durable size limit"
+      && !error.stack.includes(canaryPrefix),
+  );
+  assert.equal(fs.readFileSync(overflowFile, "utf8"), before);
+  assert.equal(getSessionState(overflowDir, "retained").completedTurns, 7);
+});
+
 test("capture state limit covers worst-case JSON expansion plus structural reserve", () => {
   assert.equal(MAX_CONFIGURED_PENDING_BYTES, 100 * 1024 * 1024);
+  const worstCaseBase64Bytes = 4 * Math.ceil(MAX_CONFIGURED_PENDING_BYTES / 3);
   assert.equal(
     MAX_CAPTURE_STATE_BYTES,
-    (6 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024),
+    (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024),
   );
+  assert.ok(worstCaseBase64Bytes + (64 * 1024 * 1024) <= MAX_CAPTURE_STATE_BYTES);
   assert.equal(Number.isSafeInteger(MAX_CAPTURE_STATE_BYTES), true);
 });
 

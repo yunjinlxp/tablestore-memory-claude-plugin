@@ -309,14 +309,19 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
 
   const needsPrompt = config.writeback.mode === "conversation";
   const prompt = session.prompt?.content ?? "";
-  if (needsPrompt && !prompt.trim()) {
+  const pairedPrompt = session.prompt != null
+    && prompt === ""
+    && session.prompt.sequence <= session.lastCapturedSequence;
+  if (needsPrompt && !prompt.trim() && !pairedPrompt) {
     logger.warn("safe writeback skipped: missing trusted user prompt");
     return;
   }
 
   const limits = pendingLimits(config);
   let enqueueCurrent;
-  if (session.prompt == null) {
+  if (pairedPrompt) {
+    enqueueCurrent = () => ({ accepted: true, duplicate: true });
+  } else if (session.prompt == null) {
     const capturedAt = Date.now();
     enqueueCurrent = () => enqueueStandaloneOutput(
       dir,

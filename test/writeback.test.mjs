@@ -11,6 +11,10 @@ import { runConsolidate } from "../src/hooks/consolidate.mjs";
 import { runSessionDreams } from "../src/core/session-dream.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 import {
+  MAX_CAPTURE_STATE_BYTES,
+  MAX_CONFIGURED_PENDING_BYTES,
+} from "../src/core/capture-limits.mjs";
+import {
   advanceSessionCompletedTurns,
   claimSessionDream,
   getCursor,
@@ -26,6 +30,7 @@ import {
   enqueueRecord,
   registerPrompt,
   setMetadataByToken,
+  summarizeLocalDiagnostics,
 } from "../src/core/capture-state.mjs";
 
 function tmp(t) {
@@ -1066,6 +1071,115 @@ test("conversation writes only the captured trusted prompt and exact final respo
   assertBoundedAdds([add]);
 });
 
+test("a 56 MiB escaped conversation pairs without duplicating prompt state", async (t) => {
+  const dir = tmp(t);
+  const prompt = "\0".repeat(56 * 1024 * 1024);
+  const schema = { cluster: { description: "cluster", required: true } };
+  const base = safeConfig("conversation", schema);
+  const cfg = {
+    ...base,
+    writeback: {
+      ...base.writeback,
+      pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
+    },
+  };
+  registerPrompt(dir, "large-conversation", prompt, {
+    tokenFactory: () => "large-token",
+    pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
+  });
+
+  await runWriteback(
+    { session_id: "large-conversation", last_assistant_message: "a" },
+    { client: {}, config: cfg, stateDir: dir },
+  );
+
+  const session = getCaptureSession(dir, "large-conversation");
+  assert.equal(session.queue.length, 1);
+  assert.equal(session.capturePaused, false);
+  assert.equal(session.prompt.sequence, 1);
+  assert.equal(session.prompt.content, "");
+  assert.equal(
+    session.queue[0].messages.reduce(
+      (total, message) => total + Buffer.byteLength(message.content, "utf8"),
+      0,
+    ),
+    (56 * 1024 * 1024) + 1,
+  );
+  assert.ok(fs.statSync(path.join(dir, "capture-state.json")).size <= MAX_CAPTURE_STATE_BYTES);
+});
+
+test("a full 100 MiB NUL conversation remains persistable and diagnosable", async (t) => {
+  const dir = tmp(t);
+  const prompt = "\0".repeat(MAX_CONFIGURED_PENDING_BYTES - 1);
+  const schema = { cluster: { description: "cluster", required: true } };
+  const base = safeConfig("conversation", schema);
+  const cfg = {
+    ...base,
+    writeback: {
+      ...base.writeback,
+      pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
+    },
+  };
+  registerPrompt(dir, "full-conversation", prompt, {
+    tokenFactory: () => "full-token",
+    pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
+  });
+
+  await runWriteback(
+    { session_id: "full-conversation", last_assistant_message: "a" },
+    { client: {}, config: cfg, stateDir: dir },
+  );
+
+  const session = getCaptureSession(dir, "full-conversation");
+  assert.equal(session.queue.length, 1);
+  assert.equal(session.prompt.content, "");
+  assert.equal(
+    session.queue[0].messages.reduce(
+      (total, message) => total + Buffer.byteLength(message.content, "utf8"),
+      0,
+    ),
+    MAX_CONFIGURED_PENDING_BYTES,
+  );
+  const diagnostics = summarizeLocalDiagnostics(dir, {});
+  assert.equal(diagnostics.sessions[0].pendingBytes, MAX_CONFIGURED_PENDING_BYTES);
+  assert.ok(fs.statSync(path.join(dir, "capture-state.json")).size <= MAX_CAPTURE_STATE_BYTES);
+});
+
+test("paired conversation markers still drain retries and deduplicate replayed Stops", async (t) => {
+  const dir = tmp(t);
+  const schema = { cluster: { description: "cluster", required: true } };
+  const cfg = safeConfig("conversation", schema);
+  const registered = registerPrompt(dir, "s1", "trusted prompt", {
+    tokenFactory: () => "paired-token",
+    pendingMaxBytes: cfg.writeback.pendingMaxBytes,
+  });
+  const stop = { session_id: "s1", last_assistant_message: "trusted answer" };
+
+  await runWriteback(stop, { client: {}, config: cfg, stateDir: dir });
+
+  let session = getCaptureSession(dir, "s1");
+  assert.equal(session.prompt.content, "");
+  assert.equal(session.queue.length, 1);
+  setMetadataByToken(dir, registered.token, { cluster: "c1" }, schema);
+  const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+
+  await runWriteback(stop, { client, config: cfg, stateDir: dir });
+  await runWriteback(stop, { client, config: cfg, stateDir: dir });
+
+  assert.deepEqual(
+    client.calls.filter(({ name }) => name === "addMemories")
+      .flatMap(({ body }) => body.messages.map(({ role, content }) => ({ role, content }))),
+    [
+      { role: "user", content: "trusted prompt" },
+      { role: "assistant", content: "trusted answer" },
+    ],
+  );
+  session = getCaptureSession(dir, "s1");
+  assert.equal(session.queue.length, 0);
+  assert.equal(session.uploadedRecords, 1);
+  assert.equal(session.prompt.content, "");
+});
+
 test("conversation skips without a captured trusted prompt and makes no SDK calls", async (t) => {
   const dir = tmp(t);
   const transcriptPath = path.join(dir, "must-not-be-read.jsonl");
@@ -1239,6 +1353,7 @@ test("prompt-backed duplicate Stops remain idempotent by prompt sequence", async
     ["same output"],
   );
   assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 1);
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, "");
 });
 
 test("a stale safe-mode uploaded snapshot cannot regress completed turns", async (t) => {

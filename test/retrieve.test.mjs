@@ -107,6 +107,34 @@ test("safe mode records the exact trusted prompt and names unresolved metadata",
   assert.match(out.hookSpecificOutput.additionalContext, /cluster.*required.*current cluster/);
 });
 
+test("safe prompt capture enforces the configured pending byte budget", async (t) => {
+  const dir = tmp(t);
+  const warnings = [];
+  const client = makeFakeClient({});
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "too-large" },
+    {
+      client,
+      logger: loggerFor(warnings),
+      stateDir: dir,
+      config: safeConfig({
+        retrievalEnabled: false,
+        writeback: {
+          mode: "conversation",
+          dynamicMetadata,
+          pendingMaxBytes: 4,
+        },
+      }),
+    },
+  );
+
+  assert.equal(out, null);
+  assert.deepEqual(warnings, ["safe writeback prompt capture failed"]);
+  assert.equal(getCaptureSession(dir, "s1").prompt, null);
+  assert.equal(client.calls.length, 0);
+});
+
 test("eligible retrieval still searches without dynamic metadata in its request", async (t) => {
   const dir = tmp(t);
   const client = makeFakeClient({

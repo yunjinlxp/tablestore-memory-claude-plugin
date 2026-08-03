@@ -16,7 +16,11 @@ import {
   releaseClaim,
   setMetadataByToken,
 } from "../src/core/capture-state.mjs";
-import { updateSessionState } from "../src/core/state.mjs";
+import {
+  getSessionState,
+  MAX_SESSION_STATE_BYTES,
+  updateSessionState,
+} from "../src/core/state.mjs";
 
 const config = { storeName: "s", appId: "a", tenantId: "t", agentId: "g",
   searchTopK: 5, enableRerank: true, includeScores: true, autoCreateStore: true,
@@ -639,15 +643,47 @@ test("cmdDoctor rejects group-readable diagnostic state", {
 test("cmdDoctor rejects oversized diagnostic state before remote calls", async (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "session-state.json");
-  const oversizedValidJson = `{}` + " ".repeat((8 * 1024 * 1024) + 1);
+  const canary = "oversized-session-state-secret-canary";
+  const oversizedValidJson = JSON.stringify({
+    [canary + "x".repeat(MAX_SESSION_STATE_BYTES)]: {
+      completedTurns: 0,
+      dreams: {},
+    },
+  });
   writePrivateStateFixture(file, oversizedValidJson);
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
   await assert.rejects(
     () => cmdDoctor({}, { client, config, stateDir: dir }),
-    (error) => error.message === "local diagnostics failed: unknown",
+    (error) => error.message === "local diagnostics failed: unknown"
+      && !error.stack.includes(canary),
   );
   assert.deepEqual(client.calls, []);
+});
+
+test("cmdDoctor accepts multi-session state produced below the writer ceiling", async (t) => {
+  const dir = tmp(t);
+  const sessionIds = Array.from({ length: 4 }, (_, index) =>
+    `session-${index}-` + "x".repeat((7 * 1024 * 1024) / 4));
+  for (const [index, sessionId] of sessionIds.entries()) {
+    updateSessionState(dir, sessionId, {
+      completedTurns: index + 1,
+      lastDreamTurn: index,
+    });
+    assert.equal(getSessionState(dir, sessionId).completedTurns, index + 1);
+  }
+  const file = path.join(dir, "session-state.json");
+  assert.ok(fs.statSync(file).size > 7 * 1024 * 1024);
+  assert.ok(fs.statSync(file).size <= MAX_SESSION_STATE_BYTES);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  const out = await cmdDoctor({}, { client, config, stateDir: dir });
+
+  assert.equal(out.ok, true);
+  assert.deepEqual(
+    client.calls.map(({ name }) => name),
+    ["getMemoryStore", "listMemories"],
+  );
 });
 
 test("cmdDoctor diagnoses a normally persisted 22 MiB escaped capture", async (t) => {
@@ -664,7 +700,9 @@ test("cmdDoctor diagnoses a normally persisted 22 MiB escaped capture", async (t
       messageId: "large-message",
     }],
   }, { pendingMaxRecords: 10, pendingMaxBytes: 100 * 1024 * 1024 });
-  assert.ok(fs.statSync(path.join(dir, "capture-state.json")).size > 128 * 1024 * 1024);
+  const persistedBytes = fs.statSync(path.join(dir, "capture-state.json")).size;
+  assert.ok(persistedBytes > contentBytes);
+  assert.ok(persistedBytes < 2 * contentBytes);
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
   const out = await cmdDoctor({}, { client, config, stateDir: dir });
@@ -689,7 +727,9 @@ test("cmdDoctor diagnoses escaped capture bytes distributed across sessions", as
       }],
     }, { pendingMaxRecords: 10, pendingMaxBytes: 100 * 1024 * 1024 });
   }
-  assert.ok(fs.statSync(path.join(dir, "capture-state.json")).size > 128 * 1024 * 1024);
+  const persistedBytes = fs.statSync(path.join(dir, "capture-state.json")).size;
+  assert.ok(persistedBytes > 2 * perSessionBytes);
+  assert.ok(persistedBytes < 4 * perSessionBytes);
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
   const out = await cmdDoctor({}, { client, config, stateDir: dir });

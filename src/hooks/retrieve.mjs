@@ -46,6 +46,7 @@ export async function runRetrieve(input, {
             stateDir ?? defaultStateDir(),
             sessionId,
             trustedPrompt,
+            { pendingMaxBytes: config.writeback?.pendingMaxBytes },
           );
           const instruction = metadataInstruction({
             sessionToken: registered.token,

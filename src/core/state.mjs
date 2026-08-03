@@ -20,7 +20,7 @@ const PROCESS_IDENTITY_FALLBACK_GRACE_MS = 5 * 60 * 1000;
 const MAX_DREAM_OWNER_BYTES = 128;
 const MAX_DREAM_ID_BYTES = 512;
 const MAX_DREAM_ERROR_BYTES = 2000;
-const MAX_SESSION_DIAGNOSTIC_BYTES = 8 * 1024 * 1024;
+export const MAX_SESSION_STATE_BYTES = 8 * 1024 * 1024;
 const LOCAL_STATE_READ_ERROR = "cannot read local state JSON";
 const LOCAL_STATE_DIRECTORY_ERROR = "invalid local state directory";
 const STATE_SIZE_ERROR = Symbol("stateSizeError");
@@ -44,6 +44,12 @@ function hardenMode(target, mode) {
 
 function invalidStateDirectory() {
   return new Error(LOCAL_STATE_DIRECTORY_ERROR);
+}
+
+function stateSizeError() {
+  const error = new RangeError("local state JSON exceeds its durable size limit");
+  error[STATE_SIZE_ERROR] = true;
+  return error;
 }
 
 function sameIdentity(left, right) {
@@ -126,11 +132,17 @@ export function writeJson(file, obj, { maxBytes = Number.POSITIVE_INFINITY } = {
       && (!Number.isSafeInteger(maxBytes) || maxBytes < 0))) {
     throw new TypeError("local state JSON size limit must be a non-negative safe integer");
   }
-  const serialized = JSON.stringify(obj, null, 2);
-  if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
-    const error = new RangeError("local state JSON exceeds its durable size limit");
-    error[STATE_SIZE_ERROR] = true;
+  let serialized;
+  try {
+    serialized = JSON.stringify(obj, null, 2);
+  } catch (error) {
+    if (maxBytes !== Number.POSITIVE_INFINITY && error instanceof RangeError) {
+      throw stateSizeError();
+    }
     throw error;
+  }
+  if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
+    throw stateSizeError();
   }
   const dir = path.dirname(file);
   const directoryIdentity = ensurePrivateDirectory(dir);
@@ -465,6 +477,10 @@ export function withStateLock(dir, fn, options = {}) {
 const cursorsFile = (dir) => path.join(dir, "writeback-state.json");
 const dreamFile = (dir) => path.join(dir, "dream-state.json");
 const sessionsFile = (dir) => path.join(dir, "session-state.json");
+
+function writeSessionState(dir, sessions) {
+  writeJson(sessionsFile(dir), sessions, { maxBytes: MAX_SESSION_STATE_BYTES });
+}
 
 function readStateMap(file) {
   const source = readJson(file);
@@ -1100,7 +1116,7 @@ export function getSessionState(dir, sessionId, taskType = "memory") {
 }
 
 export function snapshotSessionDiagnostics(dir) {
-  return readPrivateBytes(sessionsFile(dir), MAX_SESSION_DIAGNOSTIC_BYTES);
+  return readPrivateBytes(sessionsFile(dir), MAX_SESSION_STATE_BYTES);
 }
 
 export function sessionDiagnosticsFromSnapshot(snapshot, taskType = "memory") {
@@ -1168,7 +1184,7 @@ export function updateSessionState(dir, sessionId, patch, taskType = "memory") {
     }
     const next = normalizeSessionState(current);
     setStateMapValue(all, sessionId, next);
-    writeJson(sessionsFile(dir), all);
+    writeSessionState(dir, all);
     return publicSessionState(next, taskType);
   });
 }
@@ -1189,7 +1205,7 @@ export function advanceSessionCompletedTurns(
     current.completedTurns = Math.max(current.completedTurns, completedTurns);
     const next = normalizeSessionState(current);
     setStateMapValue(all, sessionId, next);
-    writeJson(sessionsFile(dir), all);
+    writeSessionState(dir, all);
     return publicSessionState(next, taskType);
   });
 }
@@ -1237,7 +1253,7 @@ export function commitLegacySessionCompletedTurns(dir, sessionId, options) {
       completedTurns: completion.completedTurns,
     });
     setStateMapValue(all, sessionId, next);
-    writeJson(sessionsFile(dir), all);
+    writeSessionState(dir, all);
     return { status: "updated", state: publicSessionState(next) };
   });
 }
@@ -1266,7 +1282,7 @@ export function rebaseLegacySessionDreamProgress(dir, sessionId, options) {
       },
     };
     setStateMapValue(all, sessionId, next);
-    writeJson(sessionsFile(dir), all);
+    writeSessionState(dir, all);
     return { status: "rebased", legacyTranscriptEpoch };
   });
 }
@@ -1292,7 +1308,7 @@ function finalizeLegacySessionResetLocked(
   const next = { ...current };
   delete next.pendingLegacyReset;
   setStateMapValue(sessions, sessionId, next);
-  writeJson(sessionsFile(dir), sessions);
+  writeSessionState(dir, sessions);
   return { status: "finalized", cursor: pending.cursor };
 }
 
@@ -1375,7 +1391,7 @@ function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch
       if (pendingTarget > dream.dreamLease.targetTurn) {
         setPendingDreamTarget(dream, pendingTarget);
         setStateMapValue(all, sessionId, current);
-        writeJson(sessionsFile(dir), all);
+        writeSessionState(dir, all);
       }
       return {
         status: "blocked",
@@ -1394,7 +1410,7 @@ function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch
       delete dream.dreamLease;
       delete dream.pendingTarget;
       setStateMapValue(all, sessionId, current);
-      writeJson(sessionsFile(dir), all);
+      writeSessionState(dir, all);
       return { status: "complete", targetTurn };
     }
     dream.dreamLease = {
@@ -1405,7 +1421,7 @@ function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch
     };
     delete dream.pendingTarget;
     setStateMapValue(all, sessionId, current);
-    writeJson(sessionsFile(dir), all);
+    writeSessionState(dir, all);
     return { status: "claimed", targetTurn };
   });
 }
@@ -1438,7 +1454,7 @@ export function renewSessionDream(dir, sessionId, options) {
     if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
     dream.dreamLease.claimedAt = owner.now;
     setStateMapValue(all, sessionId, current);
-    writeJson(sessionsFile(dir), all);
+    writeSessionState(dir, all);
     return { status: "renewed" };
   });
 }
@@ -1454,7 +1470,7 @@ export function releaseSessionDream(dir, sessionId, options) {
     setPendingDreamTarget(dream, pendingTarget);
     delete dream.dreamLease;
     setStateMapValue(all, sessionId, current);
-    writeJson(sessionsFile(dir), all);
+    writeSessionState(dir, all);
     return { status: "released", pendingTarget };
   });
 }
@@ -1482,7 +1498,7 @@ export function completeSessionDream(dir, sessionId, options) {
       };
       delete dream.pendingTarget;
       setStateMapValue(all, sessionId, current);
-      writeJson(sessionsFile(dir), all);
+      writeSessionState(dir, all);
       return {
         status: "continued",
         lastDreamTurn: dream.lastDreamTurn,
@@ -1492,7 +1508,7 @@ export function completeSessionDream(dir, sessionId, options) {
     delete dream.dreamLease;
     delete dream.pendingTarget;
     setStateMapValue(all, sessionId, current);
-    writeJson(sessionsFile(dir), all);
+    writeSessionState(dir, all);
     return { status: "committed", lastDreamTurn: dream.lastDreamTurn };
   });
 }
@@ -1510,7 +1526,7 @@ export function failSessionDream(dir, sessionId, options) {
     dream.dreamStatus = "failed";
     dream.dreamLastError = failure.dreamLastError;
     setStateMapValue(all, sessionId, current);
-    writeJson(sessionsFile(dir), all);
+    writeSessionState(dir, all);
     return { status: "failed", pendingTarget };
   });
 }

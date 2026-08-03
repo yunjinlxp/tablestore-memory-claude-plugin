@@ -4,7 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { MAX_CAPTURE_STATE_BYTES } from "../src/core/capture-limits.mjs";
+import {
+  MAX_CAPTURE_STATE_BYTES,
+  MAX_CONFIGURED_PENDING_BYTES,
+} from "../src/core/capture-limits.mjs";
 import * as captureState from "../src/core/capture-state.mjs";
 import {
   acknowledgeMessages,
@@ -159,6 +162,143 @@ test("registerPrompt rejects nextSequence overflow without changing persisted st
     /nextSequence|safe integer|overflow/i,
   );
   assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("capture persistence migrates legacy strings to versioned base64 losslessly", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const legacyPrompt = "legacy\0中 prompt";
+  const legacy = {
+    sessions: {
+      s1: {
+        token: "legacy-token",
+        nextSequence: 1,
+        prompt: { sequence: 1, content: legacyPrompt, capturedAt: 1 },
+        metadata: {},
+        queue: [],
+        lastCapturedSequence: 0,
+        uploadedRecords: 0,
+        uploadedBatches: 0,
+        capturePaused: false,
+        lastError: "",
+      },
+    },
+    tokens: { "legacy-token": "s1" },
+  };
+  fs.writeFileSync(file, JSON.stringify(legacy, null, 2), { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, legacyPrompt);
+  const nextPrompt = "next\0中 prompt";
+  registerPrompt(dir, "s1", nextPrompt, {
+    pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
+  });
+
+  const persisted = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(persisted.version, 2);
+  assert.notEqual(persisted.sessions.s1.prompt.content, nextPrompt);
+  assert.match(persisted.sessions.s1.prompt.content, /^[A-Za-z0-9+/]*={0,2}$/);
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, nextPrompt);
+});
+
+test("capture readers reject unknown versions and non-canonical base64 without leaking content", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const write = (root) => {
+    fs.writeFileSync(file, JSON.stringify(root, null, 2), { mode: 0o600 });
+    if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+  };
+  const emptySession = {
+    token: "token",
+    nextSequence: 1,
+    prompt: { sequence: 1, content: "", capturedAt: 1 },
+    metadata: {},
+    queue: [],
+    lastCapturedSequence: 0,
+    uploadedRecords: 0,
+    uploadedBatches: 0,
+    capturePaused: false,
+    lastError: "",
+  };
+
+  write({ version: 3, sessions: {}, tokens: {} });
+  for (const read of [
+    () => getCaptureSession(dir, "s1"),
+    () => captureState.summarizeLocalDiagnostics(dir, {}),
+  ]) {
+    assert.throws(read, /invalid capture state.*version/i);
+  }
+
+  const canary = "noncanonical-base64-secret-canary";
+  for (const malformedContent of [`${canary}===`, "AB==", "/w=="]) {
+    write({
+      version: 2,
+      sessions: {
+        s1: {
+          ...emptySession,
+          prompt: { ...emptySession.prompt, content: malformedContent },
+        },
+      },
+      tokens: { token: "s1" },
+    });
+    for (const read of [
+      () => getCaptureSession(dir, "s1"),
+      () => captureState.summarizeLocalDiagnostics(dir, {}),
+    ]) {
+      assert.throws(
+        read,
+        (error) => /invalid capture state.*encoded content/i.test(error.message)
+          && !error.stack.includes(canary),
+      );
+    }
+  }
+});
+
+test("failed legacy migration leaves the original v1 bytes untouched", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const legacyRoot = {
+    sessions: {
+      s1: {
+        token: "legacy-token",
+        nextSequence: 1,
+        prompt: { sequence: 1, content: "legacy prompt", capturedAt: 1 },
+        metadata: {},
+        queue: [],
+        lastCapturedSequence: 0,
+        uploadedRecords: 0,
+        uploadedBatches: 0,
+        capturePaused: false,
+        lastError: "",
+      },
+    },
+    tokens: { "legacy-token": "s1" },
+  };
+  fs.writeFileSync(file, JSON.stringify(legacyRoot, null, 2), { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+  const legacy = fs.readFileSync(file, "utf8");
+  const originalByteLength = Buffer.byteLength;
+  Buffer.byteLength = function forceMigrationOverflow(value, ...args) {
+    if (typeof value === "string" && value.includes('"version": 2')) {
+      return MAX_CAPTURE_STATE_BYTES + 1;
+    }
+    return Reflect.apply(originalByteLength, this, [value, ...args]);
+  };
+
+  try {
+    assert.throws(
+      () => registerPrompt(dir, "s1", "new prompt", {
+        pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES,
+      }),
+      (error) => error instanceof RangeError
+        && error.message === "local state JSON exceeds its durable size limit",
+    );
+  } finally {
+    Buffer.byteLength = originalByteLength;
+  }
+
+  assert.equal(fs.readFileSync(file, "utf8"), legacy);
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, "legacy prompt");
 });
 
 test("standalone outputs atomically allocate every invocation and respect limits", (t) => {
@@ -746,6 +886,94 @@ test("record and UTF-8 byte limits pause capture without eviction", (t) => {
   assert.equal(byteLimited.nextSequence, 1);
 });
 
+test("prompt staging shares the pending byte budget with required-metadata backlog", (t) => {
+  const dir = tmp(t);
+  const pendingMaxBytes = 10;
+  registerPrompt(dir, "s1", "12345", {
+    tokenFactory: () => "token",
+    pendingMaxBytes,
+  });
+  assert.equal(enqueueRecord(dir, "s1", {
+    id: "s1:1",
+    sequence: 1,
+    mode: "conversation",
+    capturedAt: 1,
+    messages: [
+      { role: "user", content: "12345", messageId: "u1" },
+      { role: "assistant", content: "67890", messageId: "a1" },
+    ],
+  }, { pendingMaxRecords: 10, pendingMaxBytes }).accepted, true);
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+
+  assert.throws(
+    () => registerPrompt(dir, "s1", "x", { pendingMaxBytes }),
+    (error) => error instanceof RangeError
+      && error.message === "pending capture byte limit reached",
+  );
+
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  const session = getCaptureSession(dir, "s1");
+  assert.equal(session.queue.length, 1);
+  assert.equal(session.prompt.content, "");
+
+  registerPrompt(dir, "s2", "12345", {
+    tokenFactory: () => "token-2",
+    pendingMaxBytes,
+  });
+  assert.deepEqual(enqueueRecord(dir, "s2", record("s2:2", "123456"), {
+    pendingMaxRecords: 10,
+    pendingMaxBytes,
+  }), {
+    accepted: false,
+    reason: "pending byte limit reached",
+  });
+  const unpaired = getCaptureSession(dir, "s2");
+  assert.equal(unpaired.queue.length, 0);
+  assert.equal(unpaired.prompt.content, "12345");
+  assert.equal(unpaired.capturePaused, true);
+});
+
+test("global overflow rolls a paired prompt back to its retryable staged content", (t) => {
+  const dir = tmp(t);
+  registerPrompt(dir, "s1", "retry-prompt-secret-canary", {
+    tokenFactory: () => "token",
+    pendingMaxBytes: 1000,
+  });
+  const originalByteLength = Buffer.byteLength;
+  Buffer.byteLength = function forceCandidateOverflow(value, ...args) {
+    if (typeof value === "string" && value.includes('"id": "s1:1"')) {
+      return MAX_CAPTURE_STATE_BYTES + 1;
+    }
+    return Reflect.apply(originalByteLength, this, [value, ...args]);
+  };
+
+  let result;
+  try {
+    result = enqueueRecord(dir, "s1", {
+      id: "s1:1",
+      sequence: 1,
+      mode: "conversation",
+      capturedAt: 1,
+      messages: [
+        { role: "user", content: "retry-prompt-secret-canary", messageId: "u1" },
+        { role: "assistant", content: "answer", messageId: "a1" },
+      ],
+    }, { pendingMaxRecords: 10, pendingMaxBytes: 1000 });
+  } finally {
+    Buffer.byteLength = originalByteLength;
+  }
+
+  assert.deepEqual(result, {
+    accepted: false,
+    reason: "pending state limit reached",
+  });
+  const session = getCaptureSession(dir, "s1");
+  assert.equal(session.prompt.content, "retry-prompt-secret-canary");
+  assert.equal(session.queue.length, 0);
+  assert.equal(session.capturePaused, true);
+});
+
 test("global state capacity pauses an existing session without dropping its queue", (t) => {
   const dir = tmp(t);
   enqueueRecord(dir, "s1", record("s1:1", "retained"), limits);
@@ -1028,6 +1256,7 @@ test("persisted cross-record duplicate message IDs fail closed before acknowledg
   malformed.sessions.s1.queue[0].claimId = "claim-1";
   malformed.sessions.s1.queue[0].claimedAt = 1000;
   const duplicate = record("s1:2");
+  duplicate.messages[0].content = malformed.sessions.s1.queue[0].messages[0].content;
   duplicate.messages[0].messageId = malformed.sessions.s1.queue[0].messages[0].messageId;
   duplicate.claimId = "claim-1";
   duplicate.claimedAt = 1000;
@@ -1354,6 +1583,75 @@ test("token factories return non-empty strings without coercion or partial state
   }
   assert.equal(coercions, 0);
   assert.equal(Object.hasOwn(JSON.parse(before).sessions, "new-session"), false);
+});
+
+test("capture mutations bound every configurable non-content structure", (t) => {
+  const dir = tmp(t);
+  registerPrompt(dir, "seed", "prompt", { tokenFactory: () => "seed-token" });
+  const file = path.join(dir, "capture-state.json");
+  const unchanged = (operation, pattern) => {
+    const before = fs.readFileSync(file, "utf8");
+    assert.throws(operation, pattern);
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  };
+
+  unchanged(
+    () => registerPrompt(dir, "s".repeat(513), "prompt"),
+    /sessionId.*bounded/i,
+  );
+  unchanged(
+    () => registerPrompt(dir, "new-session", "prompt", {
+      tokenFactory: () => "t".repeat(513),
+    }),
+    /token factory.*bounded/i,
+  );
+  unchanged(
+    () => registerPrompt(dir, "new-session", "prompt", {
+      pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES + 1,
+    }),
+    /pending prompt limit/i,
+  );
+  unchanged(
+    () => enqueueRecord(dir, "seed", record("seed:1"), {
+      pendingMaxRecords: 10001,
+      pendingMaxBytes: 1000,
+    }),
+    /pending limits/i,
+  );
+  unchanged(
+    () => enqueueRecord(dir, "seed", record("seed:1"), {
+      pendingMaxRecords: 10,
+      pendingMaxBytes: MAX_CONFIGURED_PENDING_BYTES + 1,
+    }),
+    /pending limits/i,
+  );
+
+  const oversizedSchema = Object.fromEntries(
+    Array.from({ length: 17 }, (_, index) => [`key-${index}`, {}]),
+  );
+  const oversizedPatch = Object.fromEntries(
+    Object.keys(oversizedSchema).map((key) => [key, "value"]),
+  );
+  unchanged(
+    () => setMetadataByToken(dir, "seed-token", oversizedPatch, oversizedSchema),
+    /metadata schema.*bounded/i,
+  );
+
+  const messages = Array.from({ length: 30001 }, (_, index) => ({
+    role: "assistant",
+    content: "",
+    messageId: `message-${index}`,
+  }));
+  unchanged(
+    () => enqueueRecord(dir, "seed", {
+      id: "seed:1",
+      sequence: 1,
+      mode: "assistant_output",
+      capturedAt: 1,
+      messages,
+    }, limits),
+    /record messages.*bounded/i,
+  );
 });
 
 test("corrupt token-map errors never disclose opaque token values", (t) => {
