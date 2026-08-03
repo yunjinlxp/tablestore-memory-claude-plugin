@@ -12,17 +12,17 @@ export function stateDir(home = os.homedir()) {
   return path.join(home, ".tablestore-memory");
 }
 
-function readJson(file) {
+export function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; }
 }
-function writeJson(file, obj) {
+export function writeJson(file, obj) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp.${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
   fs.renameSync(tmp, file);
 }
 
-function withStateLock(dir, fn) {
+export function withStateLock(dir, fn) {
   fs.mkdirSync(dir, { recursive: true });
   const lock = path.join(dir, ".state.lock");
   const deadline = Date.now() + LOCK_WAIT_MS;
