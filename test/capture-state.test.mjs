@@ -161,7 +161,7 @@ test("registerPrompt rejects nextSequence overflow without changing persisted st
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 
-test("standalone outputs atomically allocate, enqueue, deduplicate, and respect limits", (t) => {
+test("standalone outputs atomically allocate every invocation and respect limits", (t) => {
   const dir = tmp(t);
   const enqueueStandaloneOutput = captureState.enqueueStandaloneOutput;
   assert.equal(typeof enqueueStandaloneOutput, "function");
@@ -173,40 +173,38 @@ test("standalone outputs atomically allocate, enqueue, deduplicate, and respect 
   });
   assert.deepEqual(enqueueStandaloneOutput(dir, "s1", "first", limits), {
     accepted: true,
-    duplicate: true,
-    sequence: 1,
+    duplicate: false,
+    sequence: 2,
   });
   assert.deepEqual(enqueueStandaloneOutput(dir, "s1", "second", limits), {
     accepted: true,
     duplicate: false,
-    sequence: 2,
+    sequence: 3,
   });
   let session = getCaptureSession(dir, "s1");
-  assert.deepEqual(session.queue.map(({ sequence }) => sequence), [1, 2]);
+  assert.deepEqual(session.queue.map(({ sequence }) => sequence), [1, 2, 3]);
   assert.deepEqual(
     session.queue.map((queued) => queued.messages.map(({ content }) => content).join("")),
-    ["first", "second"],
+    ["first", "first", "second"],
   );
-  assert.match(session.standaloneEvent.hash, /^[0-9a-f]{64}$/);
-  assert.equal(session.standaloneEvent.sequence, 2);
+  assert.equal(Object.hasOwn(session, "standaloneEvent"), false);
 
   assert.deepEqual(enqueueStandaloneOutput(dir, "__proto__", "safe", limits), {
     accepted: true,
     duplicate: false,
     sequence: 1,
   });
-  assert.match(getCaptureSession(dir, "__proto__").standaloneEvent.hash, /^[0-9a-f]{64}$/);
-  assert.equal(Object.prototype.hash, undefined);
+  assert.equal(Object.hasOwn(getCaptureSession(dir, "__proto__"), "standaloneEvent"), false);
 
-  const fullLimits = { pendingMaxRecords: 2, pendingMaxBytes: 1000 };
+  const fullLimits = { pendingMaxRecords: 3, pendingMaxBytes: 1000 };
   assert.deepEqual(enqueueStandaloneOutput(dir, "s1", "third", fullLimits), {
     accepted: false,
     reason: "pending record limit reached",
   });
   session = getCaptureSession(dir, "s1");
-  assert.deepEqual(session.queue.map(({ sequence }) => sequence), [1, 2]);
-  assert.equal(session.nextSequence, 2);
-  assert.equal(session.standaloneEvent.sequence, 2);
+  assert.deepEqual(session.queue.map(({ sequence }) => sequence), [1, 2, 3]);
+  assert.equal(session.nextSequence, 3);
+  assert.equal(Object.hasOwn(session, "standaloneEvent"), false);
   assert.equal(session.capturePaused, true);
 
   const file = path.join(dir, "capture-state.json");
@@ -232,7 +230,28 @@ test("standalone outputs atomically allocate, enqueue, deduplicate, and respect 
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 
-test("concurrent standalone enqueues preserve every unique output in sequence order", async (t) => {
+test("legacy standalone markers are ignored and cannot create false duplicates", (t) => {
+  const dir = tmp(t);
+  captureState.enqueueStandaloneOutput(dir, "s1", "same output", limits);
+  const file = path.join(dir, "capture-state.json");
+  const state = JSON.parse(fs.readFileSync(file, "utf8"));
+  state.sessions.s1.standaloneEvent = {
+    hash: "a".repeat(64),
+    sequence: Number.MAX_SAFE_INTEGER,
+  };
+  fs.writeFileSync(file, JSON.stringify(state, null, 2));
+
+  const legacy = getCaptureSession(dir, "s1");
+  assert.equal(Object.hasOwn(legacy, "standaloneEvent"), false);
+  assert.equal(legacy.nextSequence, 1);
+  assert.deepEqual(captureState.enqueueStandaloneOutput(dir, "s1", "same output", limits), {
+    accepted: true,
+    duplicate: false,
+    sequence: 2,
+  });
+});
+
+test("concurrent standalone enqueues preserve every invocation in sequence order", async (t) => {
   const dir = tmp(t);
   assert.equal(typeof captureState.enqueueStandaloneOutput, "function");
   const moduleUrl = new URL("../src/core/capture-state.mjs", import.meta.url).href;
@@ -265,10 +284,10 @@ test("concurrent standalone enqueues preserve every unique output in sequence or
     "duplicate",
     "same-output",
   ])));
-  const duplicate = getCaptureSession(dir, "duplicate");
-  assert.equal(duplicate.nextSequence, 1);
-  assert.equal(duplicate.queue.length, 1);
-  assert.equal(duplicate.queue[0].messages[0].content, "same-output");
+  const same = getCaptureSession(dir, "duplicate");
+  assert.equal(same.nextSequence, 8);
+  assert.deepEqual(same.queue.map(({ sequence }) => sequence), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.ok(same.queue.every((queued) => queued.messages[0].content === "same-output"));
 });
 
 test("metadata validation is configured-only, fixed, byte-bounded, and atomic", (t) => {
@@ -370,6 +389,7 @@ test("enqueue, claim, release, acknowledge, and duplicate handling form a durabl
     now: 1000,
     claimTtlMs: 300000,
   });
+  assert.equal(firstClaim.status, "claimed");
   assert.deepEqual(firstClaim.records.map(({ id }) => id), ["s1:1"]);
   firstClaim.records[0].messages[0].content = "tampered clone";
   firstClaim.metadata.cluster = "tampered snapshot";
@@ -390,6 +410,14 @@ test("enqueue, claim, release, acknowledge, and duplicate handling form a durabl
   assert.equal(uploaded.uploadedRecords, 1);
   assert.equal(uploaded.uploadedBatches, 1);
   assert.equal(uploaded.lastError, "");
+
+  const empty = claimRecords(dir, "s1", {
+    claimId: "claim-empty",
+    now: 3000,
+    claimTtlMs: 300000,
+  });
+  assert.equal(empty.status, "empty");
+  assert.deepEqual(empty.records, []);
 
   assert.deepEqual(enqueueRecord(dir, "s1", record("s1:1"), limits), {
     accepted: true,
@@ -413,6 +441,7 @@ test("a live foreign head claim blocks later records and a stale claim is reclai
     now: 1099,
     claimTtlMs: 100,
   });
+  assert.equal(blocked.status, "blocked");
   assert.deepEqual(blocked.records, []);
   assert.equal(getCaptureSession(dir, "s1").queue[1].claimId, undefined);
 
@@ -421,8 +450,44 @@ test("a live foreign head claim blocks later records and a stale claim is reclai
     now: 1100,
     claimTtlMs: 100,
   });
+  assert.equal(reclaimed.status, "claimed");
   assert.deepEqual(reclaimed.records.map(({ id }) => id), ["s1:1", "s1:2"]);
   assert.ok(reclaimed.records.every((item) => item.claimId === "claim-2"));
+});
+
+test("claim renewal is atomic and prevents stale takeover only while ownership remains", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  claimRecords(dir, "s1", { claimId: "claim-1", now: 1000, claimTtlMs: 100 });
+
+  assert.equal(typeof captureState.renewClaim, "function");
+  assert.deepEqual(captureState.renewClaim(dir, "s1", {
+    claimId: "claim-1",
+    recordIds: ["s1:1"],
+    now: 1050,
+  }), {
+    status: "renewed",
+    renewedRecords: 1,
+  });
+  assert.equal(claimRecords(dir, "s1", {
+    claimId: "claim-2",
+    now: 1149,
+    claimTtlMs: 100,
+  }).status, "blocked");
+  assert.equal(claimRecords(dir, "s1", {
+    claimId: "claim-2",
+    now: 1150,
+    claimTtlMs: 100,
+  }).status, "claimed");
+  assert.deepEqual(captureState.renewClaim(dir, "s1", {
+    claimId: "claim-1",
+    recordIds: ["s1:1"],
+    now: 1160,
+  }), {
+    status: "lost",
+    renewedRecords: 0,
+  });
+  assert.equal(getCaptureSession(dir, "s1").queue[0].claimedAt, 1150);
 });
 
 test("a split record completes only after all of its claimed messages are acknowledged", (t) => {
@@ -490,6 +555,8 @@ test("claim operations reject invalid identifiers and timing before mutating sta
     { claimId: "claim-2", now: 1100, claimTtlMs: 0 },
     { claimId: "claim-2", now: 1100, claimTtlMs: Number.NaN },
     { claimId: "claim-2", now: 1100, claimTtlMs: Number.POSITIVE_INFINITY },
+    { claimId: "claim-2", now: 1100, claimTtlMs: 100, maxRecords: 0 },
+    { claimId: "claim-2", now: 1100, claimTtlMs: 100, maxRecords: 101 },
   ];
   for (const options of invalidClaims) {
     assert.throws(() => claimRecords(dir, "s1", options), /claim|now|TTL/i);
@@ -500,6 +567,17 @@ test("claim operations reject invalid identifiers and timing before mutating sta
     assert.throws(
       () => releaseClaim(dir, "s1", invalidClaimId, "error"),
       /claim/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  for (const recordIds of [undefined, [], ["s1:1", "s1:1"], [123]]) {
+    assert.throws(
+      () => captureState.renewClaim(dir, "s1", {
+        claimId: "claim-1",
+        recordIds,
+        now: 1100,
+      }),
+      /record IDs/i,
     );
     assert.equal(fs.readFileSync(file, "utf8"), before);
   }
@@ -1031,34 +1109,6 @@ test("malformed persisted roots, sessions, counters, metadata, and token mapping
     { ...seed, sessions: { s1: { ...seed.sessions.s1, uploadedRecords: "1" } } },
     { ...seed, sessions: { s1: { ...seed.sessions.s1, metadata: { cluster: 1 } } } },
     { ...seed, sessions: { s1: { ...seed.sessions.s1, queue: [null] } } },
-    { ...seed, sessions: { s1: { ...seed.sessions.s1, standaloneEvent: "invalid" } } },
-    {
-      ...seed,
-      sessions: {
-        s1: {
-          ...seed.sessions.s1,
-          standaloneEvent: { hash: "not-a-sha256", sequence: 1 },
-        },
-      },
-    },
-    {
-      ...seed,
-      sessions: {
-        s1: {
-          ...seed.sessions.s1,
-          standaloneEvent: { hash: "b".repeat(64), sequence: 2 },
-        },
-      },
-    },
-    {
-      ...seed,
-      sessions: {
-        s1: {
-          ...seed.sessions.s1,
-          standaloneEvent: { hash: "a".repeat(64), sequence: 2, extra: true },
-        },
-      },
-    },
     { ...seed, tokens: { ghost: "missing-session" } },
     {
       ...seed,
@@ -1097,7 +1147,6 @@ test("valid persisted sessions with missing optional fields are normalized", (t)
     token: "",
     nextSequence: 2,
     prompt: { sequence: 2, content: "older prompt", capturedAt: 10 },
-    standaloneEvent: null,
     metadata: {},
     queue: [record("older:1")],
     lastCapturedSequence: 1,

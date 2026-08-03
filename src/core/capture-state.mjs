@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { buildCapturedRecord } from "./capture.mjs";
 import { writeJson, withStateLock } from "./state.mjs";
 
@@ -10,7 +10,7 @@ const SAFE_MODES = new Set(["conversation", "assistant_output"]);
 const MAX_RECORD_ID_BYTES = 512;
 const MAX_MESSAGE_ID_BYTES = 512;
 const MAX_CHUNK_GROUP_BYTES = 128;
-const SHA256_HEX = /^[0-9a-f]{64}$/;
+const MAX_CLAIM_RECORDS = 100;
 const CHUNK_METADATA_KEYS = new Set(["chunk_group_id", "chunk_index", "chunk_count"]);
 
 function isPlainObject(value) {
@@ -73,28 +73,6 @@ function optionalCounter(source, key, location, fallback = 0) {
   return source[key];
 }
 
-function canonicalizeStandaloneEvent(source, location) {
-  if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
-  const keys = Reflect.ownKeys(source);
-  if (keys.length !== 2 || !keys.includes("hash") || !keys.includes("sequence")) {
-    throw invalidState(`${location} must contain only hash and sequence`);
-  }
-  for (const key of keys) {
-    const descriptor = Object.getOwnPropertyDescriptor(source, key);
-    if (typeof key !== "string" || !descriptor?.enumerable
-      || !Object.hasOwn(descriptor, "value")) {
-      throw invalidState(`${location} must contain enumerable data properties`);
-    }
-  }
-  if (typeof source.hash !== "string" || !SHA256_HEX.test(source.hash)) {
-    throw invalidState(`${location}.hash must be a SHA-256 hex string`);
-  }
-  if (!Number.isSafeInteger(source.sequence) || source.sequence < 1) {
-    throw invalidState(`${location}.sequence must be a positive safe integer`);
-  }
-  return { hash: source.hash, sequence: source.sequence };
-}
-
 function normalizePersistedSession(source, location) {
   if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
   if (Object.hasOwn(source, "token") && typeof source.token !== "string") {
@@ -117,14 +95,6 @@ function normalizePersistedSession(source, location) {
       throw invalidState(`${location}.prompt is malformed`);
     }
     prompt = source.prompt;
-  }
-
-  let standaloneEvent = null;
-  if (Object.hasOwn(source, "standaloneEvent") && source.standaloneEvent != null) {
-    standaloneEvent = canonicalizeStandaloneEvent(
-      source.standaloneEvent,
-      `${location}.standaloneEvent`,
-    );
   }
 
   let metadata = Object.create(null);
@@ -188,7 +158,6 @@ function normalizePersistedSession(source, location) {
   const minimumNextSequence = Math.max(
     lastCapturedSequence,
     prompt?.sequence ?? 0,
-    standaloneEvent?.sequence ?? 0,
   );
   const nextSequence = optionalCounter(source, "nextSequence", location, minimumNextSequence);
   if (nextSequence < minimumNextSequence
@@ -199,7 +168,6 @@ function normalizePersistedSession(source, location) {
     token: typeof source.token === "string" ? source.token : "",
     nextSequence,
     prompt,
-    standaloneEvent,
     metadata,
     queue,
     lastCapturedSequence,
@@ -344,16 +312,8 @@ export function enqueueStandaloneOutput(
     throw new TypeError("standalone output must be a non-empty string");
   }
   const canonicalLimits = canonicalizeLimits(limits);
-  const hash = createHash("sha256").update(finalOutput).digest("hex");
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
-    if (session.standaloneEvent?.hash === hash) {
-      return {
-        accepted: true,
-        duplicate: true,
-        sequence: session.standaloneEvent.sequence,
-      };
-    }
     if (session.queue.length >= canonicalLimits.pendingMaxRecords) {
       session.capturePaused = true;
       root.sessions[sessionId] = session;
@@ -385,7 +345,6 @@ export function enqueueStandaloneOutput(
       root.sessions[sessionId] = session;
       return queued;
     }
-    session.standaloneEvent = { hash, sequence };
     root.sessions[sessionId] = session;
     return { ...queued, sequence };
   });
@@ -655,6 +614,31 @@ function validateClaimTiming(now, claimTtlMs) {
   }
 }
 
+function validateClaimLimit(maxRecords) {
+  if (!Number.isSafeInteger(maxRecords) || maxRecords < 1 || maxRecords > MAX_CLAIM_RECORDS) {
+    throw new TypeError(`claim maxRecords must be between 1 and ${MAX_CLAIM_RECORDS}`);
+  }
+}
+
+function canonicalizeRecordIds(recordIds) {
+  if (!Array.isArray(recordIds) || recordIds.length < 1
+    || recordIds.length > MAX_CLAIM_RECORDS) {
+    throw new TypeError("record IDs must be a non-empty bounded array");
+  }
+  const output = new Set();
+  for (let index = 0; index < recordIds.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(recordIds, String(index));
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")
+      || typeof descriptor.value !== "string" || descriptor.value.length === 0
+      || bytes(descriptor.value) > MAX_RECORD_ID_BYTES
+      || output.has(descriptor.value)) {
+      throw new TypeError("record IDs must contain unique own bounded non-empty strings");
+    }
+    output.add(descriptor.value);
+  }
+  return output;
+}
+
 function canonicalizeMessageIds(messageIds) {
   if (!Array.isArray(messageIds) || messageIds.length > 10000) {
     throw new TypeError("message IDs must be a bounded array");
@@ -710,10 +694,15 @@ export function enqueueRecord(dir, sessionId, record, limits) {
   });
 }
 
-export function claimRecords(dir, sessionId, { claimId, now, claimTtlMs }) {
+export function claimRecords(
+  dir,
+  sessionId,
+  { claimId, now, claimTtlMs, maxRecords = MAX_CLAIM_RECORDS },
+) {
   validateSessionId(sessionId);
   validateClaimId(claimId);
   validateClaimTiming(now, claimTtlMs);
+  validateClaimLimit(maxRecords);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     const claimed = [];
@@ -727,13 +716,40 @@ export function claimRecords(dir, sessionId, { claimId, now, claimTtlMs }) {
       record.claimId = claimId;
       record.claimedAt = now;
       claimed.push(record);
+      if (claimed.length >= maxRecords) break;
     }
     root.sessions[sessionId] = session;
     return {
+      status: claimed.length > 0
+        ? "claimed"
+        : (session.queue.length > 0 ? "blocked" : "empty"),
       claimId,
       metadata: cloneJson(session.metadata),
       records: cloneJson(claimed),
     };
+  });
+}
+
+export function renewClaim(dir, sessionId, { claimId, recordIds, now }) {
+  validateSessionId(sessionId);
+  validateClaimId(claimId);
+  if (!Number.isFinite(now) || now < 0) {
+    throw new TypeError("claim renewal now must be a finite non-negative number");
+  }
+  const requested = canonicalizeRecordIds(recordIds);
+  return mutate(dir, (root) => {
+    const session = sessionFrom(root, sessionId);
+    const records = new Map(session.queue.map((record) => [record.id, record]));
+    for (const recordId of requested) {
+      const record = records.get(recordId);
+      if (!record || record.claimId !== claimId) {
+        root.sessions[sessionId] = session;
+        return { status: "lost", renewedRecords: 0 };
+      }
+    }
+    for (const recordId of requested) records.get(recordId).claimedAt = now;
+    root.sessions[sessionId] = session;
+    return { status: "renewed", renewedRecords: requested.size };
   });
 }
 

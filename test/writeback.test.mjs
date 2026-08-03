@@ -10,13 +10,18 @@ import { runWriteback } from "../src/hooks/writeback.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 import { getCursor, getSessionState } from "../src/core/state.mjs";
 import {
+  claimRecords,
   getCaptureSession,
   enqueueRecord,
   registerPrompt,
   setMetadataByToken,
 } from "../src/core/capture-state.mjs";
 
-function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), "tsm-wb-")); }
+function tmp(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-wb-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
 const L = (role, content) => JSON.stringify({ type: role, message: { role, content } });
 const pairs = (count) => Array.from({ length: count }, (_, i) => [
   L("user", `u${i + 1}`),
@@ -72,12 +77,38 @@ function recordingLogger() {
   };
 }
 
-function runWritebackMain(stdin) {
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+async function waitUntil(predicate, message, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error(message);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}
+
+function trackChild(t, child) {
+  const closed = new Promise((resolve) => {
+    child.once("close", resolve);
+    child.once("error", resolve);
+  });
+  t.after(async () => {
+    if (child.exitCode == null && child.signalCode == null) child.kill("SIGKILL");
+    await closed;
+  });
+}
+
+function runWritebackMain(t, stdin) {
   const script = fileURLToPath(new URL("../src/hooks/writeback.mjs", import.meta.url));
   const child = spawn(process.execPath, [script], {
     env: { ...process.env, TABLESTORE_MEMORY_DEBUG: "" },
     stdio: ["pipe", "pipe", "pipe"],
   });
+  trackChild(t, child);
   let stdout = "";
   let stderr = "";
   child.stdout.setEncoding("utf8");
@@ -91,7 +122,7 @@ function runWritebackMain(stdin) {
   });
 }
 
-function spawnStandaloneWriteback(dir, output, { pauseBeforeBuild = false } = {}) {
+function spawnStandaloneWriteback(t, dir, output, { pauseBeforeBuild = false } = {}) {
   const moduleUrl = new URL("../src/hooks/writeback.mjs", import.meta.url).href;
   const captureModuleUrl = new URL("../src/core/capture.mjs", import.meta.url).href;
   let loaderArgs = [];
@@ -156,7 +187,7 @@ function spawnStandaloneWriteback(dir, output, { pauseBeforeBuild = false } = {}
       { client: {}, config, stateDir: dir },
     );
   `;
-  return runChild(process.execPath, [
+  return runChild(t, process.execPath, [
     ...loaderArgs,
     "--input-type=module",
     "-e",
@@ -166,8 +197,9 @@ function spawnStandaloneWriteback(dir, output, { pauseBeforeBuild = false } = {}
   ], { env });
 }
 
-function runChild(command, args, { env = process.env } = {}) {
+function runChild(t, command, args, { env = process.env } = {}) {
   const child = spawn(command, args, { env, stdio: ["ignore", "ignore", "pipe"] });
+  trackChild(t, child);
   let stderr = "";
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk) => { stderr += chunk; });
@@ -178,11 +210,12 @@ function runChild(command, args, { env = process.env } = {}) {
       else reject(new Error(`child exited ${code}: ${stderr}`));
     });
   });
+  done.catch(() => {});
   return { child, done };
 }
 
-test("writes new messages and advances cursor", async () => {
-  const dir = tmp();
+test("writes new messages and advances cursor", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   fs.writeFileSync(tp, [L("user", "hello"), L("assistant", "hi there")].join("\n"));
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
@@ -194,8 +227,8 @@ test("writes new messages and advances cursor", async () => {
   assert.equal(getCursor(dir, "s1"), 2);
 });
 
-test("second run with no new messages does not write", async () => {
-  const dir = tmp();
+test("second run with no new messages does not write", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   fs.writeFileSync(tp, [L("user", "hello"), L("assistant", "hi")].join("\n"));
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
@@ -205,8 +238,8 @@ test("second run with no new messages does not write", async () => {
   assert.ok(!client.calls.some(c => c.name === "addMemories"));
 });
 
-test("waits for a complete user-assistant turn before advancing the cursor", async () => {
-  const dir = tmp();
+test("waits for a complete user-assistant turn before advancing the cursor", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
 
@@ -234,8 +267,8 @@ test("waits for a complete user-assistant turn before advancing the cursor", asy
   assert.equal(getCursor(dir, "s1"), 4);
 });
 
-test("uses the Stop hook final assistant message without delaying or duplicating the turn", async () => {
-  const dir = tmp();
+test("uses the Stop hook final assistant message without delaying or duplicating the turn", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
 
@@ -272,8 +305,8 @@ test("uses the Stop hook final assistant message without delaying or duplicating
   assert.equal(getCursor(dir, "s1"), 4);
 });
 
-test("merges visible assistant fragments from one completed turn", async () => {
-  const dir = tmp();
+test("merges visible assistant fragments from one completed turn", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   fs.writeFileSync(tp, [
     L("user", "question"),
@@ -303,8 +336,8 @@ test("merges visible assistant fragments from one completed turn", async () => {
   assert.equal(client.calls.filter((c) => c.name === "addMemories").length, 1);
 });
 
-test("keeps an oversized completed turn in one bounded request", async () => {
-  const dir = tmp();
+test("keeps an oversized completed turn in one bounded request", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   fs.writeFileSync(tp, [L("user", "用".repeat(6000)), L("assistant", "答".repeat(6000))].join("\n"));
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
@@ -322,8 +355,8 @@ test("keeps an oversized completed turn in one bounded request", async () => {
   assert.equal(getCursor(dir, "s1"), 2);
 });
 
-test("checkpoints each successful batch and retries only the failed suffix", async () => {
-  const dir = tmp();
+test("checkpoints each successful batch and retries only the failed suffix", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   fs.writeFileSync(tp, pairs(13));
   let attempt = 0;
@@ -354,16 +387,16 @@ test("checkpoints each successful batch and retries only the failed suffix", asy
   assert.equal(getCursor(dir, "s1"), 26);
 });
 
-test("disabled writeback is a no-op", async () => {
-  const dir = tmp();
+test("disabled writeback is a no-op", async (t) => {
+  const dir = tmp(t);
   const client = makeFakeClient({});
   await runWriteback({ session_id: "s1", transcript_path: "/nope" },
     { client, config: { ...config, writebackEnabled: false }, stateDir: dir });
   assert.equal(client.calls.length, 0);
 });
 
-test("queues exact-session Dream at 20 and 40 completed turns", async () => {
-  const dir = tmp();
+test("queues exact-session Dream at 20 and 40 completed turns", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   const dreamConfig = {
     ...config,
@@ -391,8 +424,8 @@ test("queues exact-session Dream at 20 and 40 completed turns", async () => {
   assert.equal(getSessionState(dir, "claude-s1").lastDreamTurn, 40);
 });
 
-test("does not queue periodic Dream when automatic Dream is disabled", async () => {
-  const dir = tmp();
+test("does not queue periodic Dream when automatic Dream is disabled", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   fs.writeFileSync(tp, pairs(20));
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
@@ -405,8 +438,8 @@ test("does not queue periodic Dream when automatic Dream is disabled", async () 
   assert.equal(getSessionState(dir, "claude-s1").lastDreamTurn, 0);
 });
 
-test("failed periodic Dream keeps its watermark retryable", async () => {
-  const dir = tmp();
+test("failed periodic Dream keeps its watermark retryable", async (t) => {
+  const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
   const dreamConfig = {
     ...config,
@@ -440,8 +473,8 @@ test("failed periodic Dream keeps its watermark retryable", async () => {
   assert.equal(getSessionState(dir, "claude-s1").lastDreamTurn, 21);
 });
 
-test("assistant_output writes only the exact trusted final response without reading transcript", async () => {
-  const dir = tmp();
+test("assistant_output writes only the exact trusted final response without reading transcript", async (t) => {
+  const dir = tmp(t);
   const finalOutput = `  ${"中".repeat(22000)}\n`;
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
 
@@ -466,8 +499,8 @@ test("assistant_output writes only the exact trusted final response without read
   assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
 });
 
-test("conversation writes only the captured trusted prompt and exact final response", async () => {
-  const dir = tmp();
+test("conversation writes only the captured trusted prompt and exact final response", async (t) => {
+  const dir = tmp(t);
   registerPrompt(dir, "s1", "  real user prompt\n", { tokenFactory: () => "t1" });
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
 
@@ -488,8 +521,8 @@ test("conversation writes only the captured trusted prompt and exact final respo
   assertBoundedAdds([add]);
 });
 
-test("conversation skips without a captured trusted prompt and makes no SDK calls", async () => {
-  const dir = tmp();
+test("conversation skips without a captured trusted prompt and makes no SDK calls", async (t) => {
+  const dir = tmp(t);
   const transcriptPath = path.join(dir, "must-not-be-read.jsonl");
   fs.writeFileSync(transcriptPath, [L("user", "transcript prompt"), L("assistant", "transcript answer")].join("\n"));
   const client = makeFakeClient({});
@@ -506,9 +539,9 @@ test("conversation skips without a captured trusted prompt and makes no SDK call
   assert.equal(client.calls.length, 0);
 });
 
-test("safe modes skip a missing session id and make no SDK calls", async () => {
+test("safe modes skip a missing session id and make no SDK calls", async (t) => {
   for (const mode of ["conversation", "assistant_output"]) {
-    const dir = tmp();
+    const dir = tmp(t);
     const transcriptPath = path.join(dir, "must-not-be-read.jsonl");
     fs.writeFileSync(transcriptPath, [L("user", "transcript prompt"), L("assistant", "transcript answer")].join("\n"));
     const client = makeFakeClient({});
@@ -520,8 +553,8 @@ test("safe modes skip a missing session id and make no SDK calls", async () => {
   }
 });
 
-test("required metadata delays consecutive outputs then flushes all records in order", async () => {
-  const dir = tmp();
+test("required metadata delays consecutive outputs then flushes all records in order", async (t) => {
+  const dir = tmp(t);
   const schema = { cluster: { description: "cluster", required: true } };
   const cfg = safeConfig("assistant_output", schema);
   const first = registerPrompt(dir, "s1", "u1", { tokenFactory: () => "t1" });
@@ -558,8 +591,8 @@ test("required metadata delays consecutive outputs then flushes all records in o
   assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
 });
 
-test("missing optional metadata uploads immediately without a metadata request field", async () => {
-  const dir = tmp();
+test("missing optional metadata uploads immediately without a metadata request field", async (t) => {
+  const dir = tmp(t);
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
 
   await runWriteback(
@@ -578,8 +611,8 @@ test("missing optional metadata uploads immediately without a metadata request f
   assert.deepEqual(add.body.messages.map((message) => message.content), ["a"]);
 });
 
-test("a resolved full queue flushes before retrying the current record", async () => {
-  const dir = tmp();
+test("a resolved full queue flushes before retrying the current record", async (t) => {
+  const dir = tmp(t);
   const schema = { cluster: { description: "cluster", required: true } };
   const base = safeConfig("assistant_output", schema);
   const cfg = {
@@ -614,8 +647,8 @@ test("a resolved full queue flushes before retrying the current record", async (
   assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
 });
 
-test("standalone outputs allocate distinct events while duplicate Stops stay idempotent", async () => {
-  const dir = tmp();
+test("standalone Stops without event IDs preserve same-content invocations", async (t) => {
+  const dir = tmp(t);
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
   const first = { session_id: "s1", last_assistant_message: "first output" };
   const second = { session_id: "s1", last_assistant_message: "second output" };
@@ -636,15 +669,232 @@ test("standalone outputs allocate distinct events while duplicate Stops stay ide
   assert.deepEqual(
     client.calls.filter((call) => call.name === "addMemories")
       .flatMap((call) => call.body.messages.map((message) => message.content)),
-    ["first output", "second output"],
+    ["first output", "first output", "second output", "second output"],
+  );
+  assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
+  assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 4);
+});
+
+test("prompt-backed duplicate Stops remain idempotent by prompt sequence", async (t) => {
+  const dir = tmp(t);
+  const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+  registerPrompt(dir, "s1", "trusted prompt", { tokenFactory: () => "t1" });
+  const stop = { session_id: "s1", last_assistant_message: "same output" };
+
+  await runWriteback(stop, {
+    client, config: safeConfig("assistant_output"), stateDir: dir,
+  });
+  await runWriteback(stop, {
+    client, config: safeConfig("assistant_output"), stateDir: dir,
+  });
+
+  assert.deepEqual(
+    client.calls.filter((call) => call.name === "addMemories")
+      .flatMap((call) => call.body.messages.map((message) => message.content)),
+    ["same output"],
+  );
+  assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 1);
+});
+
+test("the active drain owner uploads records enqueued behind its live claim", async (t) => {
+  const dir = tmp(t);
+  const firstStarted = deferred();
+  const releaseFirst = deferred();
+  let addAttempt = 0;
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: async () => {
+      addAttempt += 1;
+      if (addAttempt === 1) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+      }
+      return {};
+    },
+  });
+  const cfg = safeConfig("assistant_output");
+
+  const firstRun = runWriteback(
+    { session_id: "s1", last_assistant_message: "a1" },
+    { client, config: cfg, stateDir: dir },
+  );
+  t.after(async () => {
+    releaseFirst.resolve();
+    await firstRun.catch(() => {});
+  });
+  await firstStarted.promise;
+  await runWriteback(
+    { session_id: "s1", last_assistant_message: "a2" },
+    { client, config: cfg, stateDir: dir },
+  );
+  const blocked = getCaptureSession(dir, "s1");
+  assert.deepEqual(blocked.queue.map((item) => item.messages[0].content), ["a1", "a2"]);
+  assert.equal(blocked.queue[0].claimId != null, true);
+  assert.equal(Object.hasOwn(blocked.queue[1], "claimId"), false);
+
+  releaseFirst.resolve();
+  await firstRun;
+
+  assert.deepEqual(
+    client.calls.filter((call) => call.name === "addMemories")
+      .flatMap((call) => call.body.messages.map((message) => message.content)),
+    ["a1", "a2"],
   );
   assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
   assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 2);
 });
 
-test("cross-process standalone writeback holds one lock through record construction", async () => {
-  const dir = tmp();
-  const first = spawnStandaloneWriteback(dir, "first", { pauseBeforeBuild: true });
+test("claim heartbeats prevent short-TTL takeover during an async Add", async (t) => {
+  const dir = tmp(t);
+  const firstStarted = deferred();
+  const releaseFirst = deferred();
+  let addAttempt = 0;
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: async () => {
+      addAttempt += 1;
+      if (addAttempt === 1) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+      }
+      return {};
+    },
+  });
+  const base = safeConfig("assistant_output");
+  const cfg = { ...base, writeback: { ...base.writeback, claimTtlMs: 30 } };
+
+  const firstRun = runWriteback(
+    { session_id: "s1", last_assistant_message: "a1" },
+    { client, config: cfg, stateDir: dir },
+  );
+  t.after(async () => {
+    releaseFirst.resolve();
+    await firstRun.catch(() => {});
+  });
+  await firstStarted.promise;
+  const firstClaimedAt = getCaptureSession(dir, "s1").queue[0].claimedAt;
+  await waitUntil(
+    () => Date.now() - firstClaimedAt >= cfg.writeback.claimTtlMs + 10,
+    "claim TTL did not elapse",
+  );
+
+  await runWriteback(
+    { session_id: "s1", last_assistant_message: "a2" },
+    { client, config: cfg, stateDir: dir },
+  );
+  const renewedClaimedAt = getCaptureSession(dir, "s1").queue[0]?.claimedAt;
+  releaseFirst.resolve();
+  await firstRun;
+
+  assert.ok(renewedClaimedAt > firstClaimedAt);
+  assert.deepEqual(
+    client.calls.filter((call) => call.name === "addMemories")
+      .flatMap((call) => call.body.messages.map((message) => message.content)),
+    ["a1", "a2"],
+  );
+  assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
+});
+
+test("a drain that loses ownership stops its old snapshot without acking later batches", async (t) => {
+  const dir = tmp(t);
+  const limits = { pendingMaxRecords: 30, pendingMaxBytes: 10000 };
+  for (let sequence = 1; sequence <= 21; sequence += 1) {
+    enqueueRecord(dir, "s1", queuedOutput(sequence, `old-${sequence}`), limits);
+  }
+  const firstStarted = deferred();
+  const releaseFirst = deferred();
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: async () => {
+      firstStarted.resolve();
+      await releaseFirst.promise;
+      return {};
+    },
+  });
+  const base = safeConfig("assistant_output");
+  const cfg = {
+    ...base,
+    writeback: { ...base.writeback, pendingMaxRecords: 30, claimTtlMs: 30 },
+  };
+  const logger = recordingLogger();
+
+  const run = runWriteback(
+    { session_id: "s1", last_assistant_message: "current" },
+    { client, config: cfg, logger, stateDir: dir },
+  );
+  t.after(async () => {
+    releaseFirst.resolve();
+    await run.catch(() => {});
+  });
+  await firstStarted.promise;
+  const stolen = claimRecords(dir, "s1", {
+    claimId: "intruder",
+    now: Date.now() + 1000000,
+    claimTtlMs: 30,
+  });
+  assert.equal(stolen.status, "claimed");
+  releaseFirst.resolve();
+  await run;
+
+  assert.equal(client.calls.filter((call) => call.name === "addMemories").length, 1);
+  const pending = getCaptureSession(dir, "s1");
+  assert.equal(pending.uploadedRecords, 0);
+  assert.equal(pending.queue.length, 22);
+  assert.ok(pending.queue.every((item) => item.claimId === "intruder"));
+  assert.deepEqual(logger.warnings, [
+    "safe writeback drain deferred: claim ownership lost",
+  ]);
+});
+
+test("drain batch budget leaves durable unclaimed work and a fixed warning", async (t) => {
+  const dir = tmp(t);
+  const metadataSchema = { cluster: { description: "cluster", required: true } };
+  const base = safeConfig("assistant_output", metadataSchema);
+  const cfg = {
+    ...base,
+    writeback: { ...base.writeback, pendingMaxRecords: 500 },
+  };
+  let token;
+  for (let index = 1; index <= 170; index += 1) {
+    const prompt = registerPrompt(dir, "s1", `u${index}`, {
+      tokenFactory: () => "budget-token",
+    });
+    token = prompt.token;
+    await runWriteback(
+      { session_id: "s1", last_assistant_message: `a${index}` },
+      { client: {}, config: cfg, stateDir: dir },
+    );
+  }
+  setMetadataByToken(dir, token, { cluster: "c1" }, metadataSchema);
+  registerPrompt(dir, "s1", "u171");
+  const logger = recordingLogger();
+  const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+
+  await runWriteback(
+    { session_id: "s1", last_assistant_message: "a171" },
+    { client, config: cfg, logger, stateDir: dir },
+  );
+
+  const deferredQueue = getCaptureSession(dir, "s1");
+  assert.equal(client.calls.filter((call) => call.name === "addMemories").length, 8);
+  assert.equal(deferredQueue.queue.length, 11);
+  assert.ok(deferredQueue.queue.every((item) => !Object.hasOwn(item, "claimId")));
+  assert.deepEqual(logger.warnings, ["safe writeback drain deferred: budget reached"]);
+  assert.doesNotMatch(JSON.stringify(logger.warnings), /a1|a171|c1|budget-token/);
+
+  registerPrompt(dir, "s1", "u172");
+  await runWriteback(
+    { session_id: "s1", last_assistant_message: "a172" },
+    { client, config: cfg, logger, stateDir: dir },
+  );
+  const complete = getCaptureSession(dir, "s1");
+  assert.equal(complete.queue.length, 0);
+  assert.equal(complete.uploadedRecords, 172);
+});
+
+test("cross-process standalone writeback holds one lock through record construction", async (t) => {
+  const dir = tmp(t);
+  const first = spawnStandaloneWriteback(t, dir, "first", { pauseBeforeBuild: true });
   const pausedFile = path.join(dir, ".test-build-paused");
   const deadline = Date.now() + 10000;
   while (!fs.existsSync(pausedFile) && Date.now() < deadline) {
@@ -653,7 +903,7 @@ test("cross-process standalone writeback holds one lock through record construct
   assert.equal(fs.existsSync(pausedFile), true);
   const heldLockDuringBuild = fs.existsSync(path.join(dir, ".state.lock"));
 
-  const second = spawnStandaloneWriteback(dir, "second");
+  const second = spawnStandaloneWriteback(t, dir, "second");
   fs.writeFileSync(path.join(dir, ".test-build-release"), "go");
   await Promise.all([first.done, second.done]);
 
@@ -666,8 +916,8 @@ test("cross-process standalone writeback holds one lock through record construct
   );
 });
 
-test("safe SDK failures expose only a fixed category and never log sensitive values", async () => {
-  const dir = tmp();
+test("safe SDK failures expose only a fixed category and never log sensitive values", async (t) => {
+  const dir = tmp(t);
   const output = "secret-output-canary";
   const metadata = "secret-metadata-canary";
   const token = "secret-token-canary";
@@ -702,8 +952,8 @@ test("safe SDK failures expose only a fixed category and never log sensitive val
   assert.equal(Object.hasOwn(session.queue[0], "claimId"), false);
 });
 
-test("production writeback main fails open without logging raw exception text", async () => {
-  const result = await runWritebackMain("LEAKME");
+test("production writeback main fails open without logging raw exception text", async (t) => {
+  const result = await runWritebackMain(t, "LEAKME");
 
   assert.equal(result.code, 0);
   assert.equal(result.stdout, "");
@@ -711,8 +961,8 @@ test("production writeback main fails open without logging raw exception text", 
   assert.doesNotMatch(result.stderr, /LEAKME|Unexpected token|JSON/i);
 });
 
-test("a full queue survives first-batch failure and retries the same current output in order", async () => {
-  const dir = tmp();
+test("a full queue survives first-batch failure and retries the same current output in order", async (t) => {
+  const dir = tmp(t);
   const base = safeConfig("assistant_output");
   const cfg = {
     ...base,
@@ -741,7 +991,7 @@ test("a full queue survives first-batch failure and retries the same current out
   assert.equal(paused.capturePaused, true);
   assert.equal(paused.lastError, "network");
   assert.equal(paused.nextSequence, 2);
-  assert.equal(paused.standaloneEvent, null);
+  assert.equal(Object.hasOwn(paused, "standaloneEvent"), false);
   assert.ok(paused.queue.every((record) => !Object.hasOwn(record, "claimId")));
   assert.deepEqual(logger.warnings, [
     "safe writeback capture paused: writeback failed: network",
@@ -761,8 +1011,8 @@ test("a full queue survives first-batch failure and retries the same current out
   assert.equal(complete.uploadedRecords, 3);
 });
 
-test("partial AddMemories success retries only unacknowledged records with a new output", async () => {
-  const dir = tmp();
+test("partial AddMemories success retries only unacknowledged records with a new output", async (t) => {
+  const dir = tmp(t);
   const schema = { cluster: { description: "cluster", required: true } };
   const blockedConfig = safeConfig("assistant_output", schema);
   const blocked = makeFakeClient({});

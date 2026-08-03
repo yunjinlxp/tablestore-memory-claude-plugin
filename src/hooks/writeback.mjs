@@ -13,6 +13,7 @@ import {
   enqueueStandaloneOutput,
   enqueueRecord,
   claimRecords,
+  renewClaim,
   acknowledgeMessages,
   releaseClaim,
   requiredMetadataReady,
@@ -28,6 +29,8 @@ import {
 
 const SAFE_WRITEBACK_FAILURE = Symbol("safeWritebackFailure");
 const SAFE_ERROR_CATEGORIES = new Set(["timeout", "network", "auth", "rate_limit", "unknown"]);
+const MAX_DRAIN_BATCHES = 8;
+const MAX_DRAIN_MS = 20000;
 
 function safeWritebackFailure(category = "unknown") {
   const safeCategory = SAFE_ERROR_CATEGORIES.has(category) ? category : "unknown";
@@ -92,40 +95,136 @@ function resolvedWriteMetadata(schema, metadata) {
   return output;
 }
 
+function renewOwnedRecords(dir, sessionId, claimId, recordIds) {
+  try {
+    return renewClaim(dir, sessionId, {
+      claimId,
+      recordIds,
+      now: Date.now(),
+    }).status === "renewed";
+  } catch {
+    return false;
+  }
+}
+
+async function uploadClaimedBatch({
+  client,
+  config,
+  dir,
+  sessionId,
+  claimId,
+  recordIds,
+  batch,
+  scope,
+  metadata,
+}) {
+  if (!renewOwnedRecords(dir, sessionId, claimId, recordIds)) return { status: "lost" };
+  let ownershipLost = false;
+  const heartbeatMs = Math.max(1, Math.min(1000, Math.floor(config.writeback.claimTtlMs / 3)));
+  const heartbeat = setInterval(() => {
+    if (!renewOwnedRecords(dir, sessionId, claimId, recordIds)) ownershipLost = true;
+  }, heartbeatMs);
+  heartbeat.unref?.();
+  try {
+    await addMemoryBatch(client, config, {
+      messages: batch.messages,
+      scope,
+      metadata,
+      sync: false,
+    });
+  } finally {
+    clearInterval(heartbeat);
+  }
+  // The SDK call cannot be cancelled after acceptance. If the lease was lost,
+  // keep the record durable and rely on its stable messageId for safe retry.
+  if (ownershipLost
+    || !renewOwnedRecords(dir, sessionId, claimId, recordIds)) {
+    return { status: "lost" };
+  }
+  return { status: "uploaded" };
+}
+
+function consumeBatchRecords(remainingMessages, messageOwners, messageIds) {
+  for (const messageId of messageIds) {
+    const recordId = messageOwners.get(messageId);
+    if (!recordId || !remainingMessages.has(recordId)) continue;
+    const remaining = remainingMessages.get(recordId) - 1;
+    if (remaining === 0) remainingMessages.delete(recordId);
+    else remainingMessages.set(recordId, remaining);
+  }
+}
+
+function logDeferredDrain(logger, result) {
+  if (result.status === "budget") {
+    logger.warn("safe writeback drain deferred: budget reached");
+  } else if (result.status === "ownership_lost") {
+    logger.warn("safe writeback drain deferred: claim ownership lost");
+  }
+}
+
 async function flushSafeQueue({ client, config, dir, sessionId, scope }) {
   const session = getCaptureSession(dir, sessionId);
   const schema = config.writeback.dynamicMetadata ?? {};
   if (!requiredMetadataReady(session, schema)) {
-    return { uploadedRecords: session.uploadedRecords };
+    return { status: "metadata", uploadedRecords: session.uploadedRecords };
   }
 
   const claimId = randomUUID();
-  const claim = claimRecords(dir, sessionId, {
-    claimId,
-    now: Date.now(),
-    claimTtlMs: config.writeback.claimTtlMs,
-  });
-  if (!claim.records.length) return { uploadedRecords: session.uploadedRecords };
-
-  const metadata = resolvedWriteMetadata(schema, claim.metadata);
+  const deadline = Date.now() + MAX_DRAIN_MS;
+  let completedBatches = 0;
+  let uploadedRecords = session.uploadedRecords;
   try {
-    let uploadedRecords = session.uploadedRecords;
-    for (const batch of batchCapturedRecords(claim.records)) {
-      await addMemoryBatch(client, config, {
-        messages: batch.messages,
-        scope,
-        metadata,
-        sync: false,
-      });
-      const acknowledged = acknowledgeMessages(
-        dir,
-        sessionId,
+    for (;;) {
+      const claim = claimRecords(dir, sessionId, {
         claimId,
-        batch.messageIds,
+        now: Date.now(),
+        claimTtlMs: config.writeback.claimTtlMs,
+      });
+      if (claim.status === "empty") return { status: "empty", uploadedRecords };
+      if (claim.status === "blocked") return { status: "blocked", uploadedRecords };
+      if (completedBatches >= MAX_DRAIN_BATCHES || Date.now() >= deadline) {
+        releaseClaim(dir, sessionId, claimId);
+        return { status: "budget", uploadedRecords };
+      }
+
+      const metadata = resolvedWriteMetadata(schema, claim.metadata);
+      const remainingMessages = new Map(
+        claim.records.map((record) => [record.id, record.messages.length]),
       );
-      uploadedRecords = acknowledged.uploadedRecords;
+      const messageOwners = new Map(claim.records.flatMap((record) =>
+        record.messages.map((message) => [message.messageId, record.id])));
+      for (const batch of batchCapturedRecords(claim.records)) {
+        if (completedBatches >= MAX_DRAIN_BATCHES || Date.now() >= deadline) {
+          releaseClaim(dir, sessionId, claimId);
+          return { status: "budget", uploadedRecords };
+        }
+        const ownedRecordIds = [...remainingMessages.keys()];
+        const uploaded = await uploadClaimedBatch({
+          client,
+          config,
+          dir,
+          sessionId,
+          claimId,
+          recordIds: ownedRecordIds,
+          batch,
+          scope,
+          metadata,
+        });
+        if (uploaded.status === "lost") {
+          releaseClaim(dir, sessionId, claimId);
+          return { status: "ownership_lost", uploadedRecords };
+        }
+        const acknowledged = acknowledgeMessages(
+          dir,
+          sessionId,
+          claimId,
+          batch.messageIds,
+        );
+        uploadedRecords = acknowledged.uploadedRecords;
+        completedBatches += 1;
+        consumeBatchRecords(remainingMessages, messageOwners, batch.messageIds);
+      }
     }
-    return { uploadedRecords };
   } catch (error) {
     releaseClaim(dir, sessionId, claimId, error);
     throw safeWritebackFailure(getCaptureSession(dir, sessionId).lastError);
@@ -181,9 +280,10 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
       const recoveryScope = writeScope(config, { sessionId });
       try {
         await ensureMemoryStore(client, config);
-        await flushSafeQueue({
+        const recovery = await flushSafeQueue({
           client, config, dir, sessionId, scope: recoveryScope,
         });
+        logDeferredDrain(logger, recovery);
       } catch (error) {
         const safeError = sanitizedWritebackFailure(error);
         queued = enqueueCurrent();
@@ -214,9 +314,11 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
   } else {
     try {
       await ensureMemoryStore(client, config);
-      ({ uploadedRecords } = await flushSafeQueue({
+      const drained = await flushSafeQueue({
         client, config, dir, sessionId, scope,
-      }));
+      });
+      ({ uploadedRecords } = drained);
+      logDeferredDrain(logger, drained);
     } catch (error) {
       const safeError = sanitizedWritebackFailure(error);
       logger.warn(safeError.message);
