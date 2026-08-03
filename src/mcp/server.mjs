@@ -7,6 +7,8 @@ import { ensureMemoryStore } from "../core/store.mjs";
 import { searchMemories, formatResults } from "../core/search.mjs";
 import { addMemories } from "../core/add.mjs";
 import { runDream } from "../core/dream.mjs";
+import { setMetadataByToken } from "../core/capture-state.mjs";
+import { stateDir as defaultStateDir } from "../core/state.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -15,8 +17,14 @@ const text = (t) => ({ content: [{ type: "text", text: t }] });
 const RUN_ID = () => `mcp-${process.pid}-${Math.floor(Date.now() / 1000)}`;
 
 // 纯逻辑工具处理器，便于单测；MCP 传输层在 main() 中接线。
-export function createToolHandlers({ client, config }) {
+export function createToolHandlers({ client, config, stateDir = defaultStateDir() }) {
   return {
+    async set_memory_metadata(args) {
+      const schema = config.writeback?.dynamicMetadata ?? {};
+      const result = setMetadataByToken(stateDir, args.sessionToken, args.metadata, schema);
+      const keys = Object.keys(result.metadata).sort();
+      return text(`ok: fixed session metadata keys: ${keys.join(", ")}`);
+    },
     async search_memory(args) {
       if (config.mcpRetrievalEnabled === false) {
         return {
@@ -67,6 +75,14 @@ export async function main() {
   const client = await createClient(config);
   const handlers = createToolHandlers({ client, config });
   const server = new McpServer({ name: "tablestore-memory", version: "0.1.0" });
+
+  server.registerTool("set_memory_metadata", {
+    description: "Set configured write-only memory metadata inferred from the current conversation.",
+    inputSchema: {
+      sessionToken: z.string().min(1).describe("opaque token supplied in hidden memory context"),
+      metadata: z.record(z.string(), z.string()).describe("configured metadata key/value pairs"),
+    },
+  }, guard(handlers.set_memory_metadata));
 
   server.registerTool("search_memory", {
     description: "Search long-term memories by natural-language query.",
