@@ -161,81 +161,114 @@ test("registerPrompt rejects nextSequence overflow without changing persisted st
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 
-test("standalone events atomically reuse an adjacent hash and allocate a new sequence", (t) => {
+test("standalone outputs atomically allocate, enqueue, deduplicate, and respect limits", (t) => {
   const dir = tmp(t);
-  const reserveStandaloneEvent = captureState.reserveStandaloneEvent;
-  assert.equal(typeof reserveStandaloneEvent, "function");
-  const firstHash = "1".repeat(64);
-  const secondHash = "2".repeat(64);
+  const enqueueStandaloneOutput = captureState.enqueueStandaloneOutput;
+  assert.equal(typeof enqueueStandaloneOutput, "function");
 
-  assert.deepEqual(reserveStandaloneEvent(dir, "s1", firstHash), {
-    sequence: 1,
+  assert.deepEqual(enqueueStandaloneOutput(dir, "s1", "first", limits), {
+    accepted: true,
     duplicate: false,
-  });
-  assert.deepEqual(reserveStandaloneEvent(dir, "s1", firstHash), {
     sequence: 1,
+  });
+  assert.deepEqual(enqueueStandaloneOutput(dir, "s1", "first", limits), {
+    accepted: true,
     duplicate: true,
-  });
-  assert.deepEqual(reserveStandaloneEvent(dir, "s1", secondHash), {
-    sequence: 2,
-    duplicate: false,
-  });
-  assert.deepEqual(getCaptureSession(dir, "s1").standaloneEvent, {
-    hash: secondHash,
-    sequence: 2,
-  });
-  assert.deepEqual(reserveStandaloneEvent(dir, "__proto__", "f".repeat(64)), {
     sequence: 1,
-    duplicate: false,
   });
-  assert.equal(getCaptureSession(dir, "__proto__").standaloneEvent.hash, "f".repeat(64));
+  assert.deepEqual(enqueueStandaloneOutput(dir, "s1", "second", limits), {
+    accepted: true,
+    duplicate: false,
+    sequence: 2,
+  });
+  let session = getCaptureSession(dir, "s1");
+  assert.deepEqual(session.queue.map(({ sequence }) => sequence), [1, 2]);
+  assert.deepEqual(
+    session.queue.map((queued) => queued.messages.map(({ content }) => content).join("")),
+    ["first", "second"],
+  );
+  assert.match(session.standaloneEvent.hash, /^[0-9a-f]{64}$/);
+  assert.equal(session.standaloneEvent.sequence, 2);
+
+  assert.deepEqual(enqueueStandaloneOutput(dir, "__proto__", "safe", limits), {
+    accepted: true,
+    duplicate: false,
+    sequence: 1,
+  });
+  assert.match(getCaptureSession(dir, "__proto__").standaloneEvent.hash, /^[0-9a-f]{64}$/);
   assert.equal(Object.prototype.hash, undefined);
+
+  const fullLimits = { pendingMaxRecords: 2, pendingMaxBytes: 1000 };
+  assert.deepEqual(enqueueStandaloneOutput(dir, "s1", "third", fullLimits), {
+    accepted: false,
+    reason: "pending record limit reached",
+  });
+  session = getCaptureSession(dir, "s1");
+  assert.deepEqual(session.queue.map(({ sequence }) => sequence), [1, 2]);
+  assert.equal(session.nextSequence, 2);
+  assert.equal(session.standaloneEvent.sequence, 2);
+  assert.equal(session.capturePaused, true);
 
   const file = path.join(dir, "capture-state.json");
   const state = JSON.parse(fs.readFileSync(file, "utf8"));
-  state.sessions.s1.nextSequence = Number.MAX_SAFE_INTEGER;
+  state.sessions.overflow = {
+    ...state.sessions.s1,
+    nextSequence: Number.MAX_SAFE_INTEGER,
+    queue: [],
+    lastCapturedSequence: 0,
+    capturePaused: false,
+  };
   fs.writeFileSync(file, JSON.stringify(state, null, 2));
   const before = fs.readFileSync(file, "utf8");
   assert.throws(
-    () => reserveStandaloneEvent(dir, "s1", "3".repeat(64)),
+    () => enqueueStandaloneOutput(dir, "overflow", "overflow", limits),
     /nextSequence|safe integer|overflow/i,
   );
   assert.equal(fs.readFileSync(file, "utf8"), before);
   assert.throws(
-    () => reserveStandaloneEvent(dir, "s1", "secret-output-not-a-hash"),
-    (error) => /standalone event hash.*SHA-256/i.test(error.message)
-      && !error.message.includes("secret-output"),
+    () => enqueueStandaloneOutput(dir, "s1", { secret: "must not stringify" }, limits),
+    /standalone output must be a string/i,
   );
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 
-test("concurrent standalone reservations preserve every unique sequence", async (t) => {
+test("concurrent standalone enqueues preserve every unique output in sequence order", async (t) => {
   const dir = tmp(t);
-  assert.equal(typeof captureState.reserveStandaloneEvent, "function");
+  assert.equal(typeof captureState.enqueueStandaloneOutput, "function");
   const moduleUrl = new URL("../src/core/capture-state.mjs", import.meta.url).href;
   const worker = `
-    import { reserveStandaloneEvent } from ${JSON.stringify(moduleUrl)};
-    const [dir, sessionId, hash] = process.argv.slice(1);
-    reserveStandaloneEvent(dir, sessionId, hash);
+    import { enqueueStandaloneOutput } from ${JSON.stringify(moduleUrl)};
+    const [dir, sessionId, output] = process.argv.slice(1);
+    enqueueStandaloneOutput(
+      dir,
+      sessionId,
+      output,
+      { pendingMaxRecords: 20, pendingMaxBytes: 10000 },
+    );
   `;
 
   await Promise.all(Array.from({ length: 8 }, (_, index) => runWorker(worker, [
     dir,
     "unique",
-    index.toString(16).padStart(64, "0"),
+    `output-${index}`,
   ])));
-  assert.equal(getCaptureSession(dir, "unique").nextSequence, 8);
+  const unique = getCaptureSession(dir, "unique");
+  assert.equal(unique.nextSequence, 8);
+  assert.deepEqual(unique.queue.map(({ sequence }) => sequence), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(
+    new Set(unique.queue.map((queued) => queued.messages[0].content)),
+    new Set(Array.from({ length: 8 }, (_, index) => `output-${index}`)),
+  );
 
   await Promise.all(Array.from({ length: 8 }, () => runWorker(worker, [
     dir,
     "duplicate",
-    "a".repeat(64),
+    "same-output",
   ])));
-  assert.equal(getCaptureSession(dir, "duplicate").nextSequence, 1);
-  assert.deepEqual(getCaptureSession(dir, "duplicate").standaloneEvent, {
-    hash: "a".repeat(64),
-    sequence: 1,
-  });
+  const duplicate = getCaptureSession(dir, "duplicate");
+  assert.equal(duplicate.nextSequence, 1);
+  assert.equal(duplicate.queue.length, 1);
+  assert.equal(duplicate.queue[0].messages[0].content, "same-output");
 });
 
 test("metadata validation is configured-only, fixed, byte-bounded, and atomic", (t) => {
@@ -1099,10 +1132,11 @@ test("every public session and token boundary rejects undefined or blank identif
   const sessionCalls = [
     (sessionId) => getCaptureSession(dir, sessionId),
     (sessionId) => registerPrompt(dir, sessionId, "prompt", { tokenFactory: () => "other-token" }),
-    (sessionId) => captureState.reserveStandaloneEvent(
+    (sessionId) => captureState.enqueueStandaloneOutput(
       dir,
       sessionId,
-      "a".repeat(64),
+      "output",
+      limits,
     ),
     (sessionId) => enqueueRecord(dir, sessionId, record("other:2"), limits),
     (sessionId) => claimRecords(dir, sessionId, {

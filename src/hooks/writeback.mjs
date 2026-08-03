@@ -1,6 +1,6 @@
 // src/hooks/writeback.mjs
 import fs from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { resolveConfig, loadFileConfig } from "../core/config.mjs";
 import { makeLogger } from "../core/log.mjs";
 import { createClient } from "../core/client.mjs";
@@ -10,7 +10,7 @@ import { addMemories, addMemoryBatch, chunkCompletedTurns } from "../core/add.mj
 import { buildCapturedRecord, batchCapturedRecords } from "../core/capture.mjs";
 import {
   getCaptureSession,
-  reserveStandaloneEvent,
+  enqueueStandaloneOutput,
   enqueueRecord,
   claimRecords,
   acknowledgeMessages,
@@ -147,25 +147,33 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
     return;
   }
 
-  const sequence = session.prompt?.sequence ?? reserveStandaloneEvent(
-    dir,
-    sessionId,
-    createHash("sha256").update(finalOutput).digest("hex"),
-  ).sequence;
-  const record = buildCapturedRecord({
-    sessionId,
-    sequence,
-    mode: config.writeback.mode,
-    prompt,
-    finalOutput,
-  });
-  if (!record) {
-    logger.warn("safe writeback skipped: invalid trusted capture");
-    return;
+  const limits = pendingLimits(config);
+  let enqueueCurrent;
+  if (session.prompt == null) {
+    const capturedAt = Date.now();
+    enqueueCurrent = () => enqueueStandaloneOutput(
+      dir,
+      sessionId,
+      finalOutput,
+      limits,
+      { capturedAt },
+    );
+  } else {
+    const record = buildCapturedRecord({
+      sessionId,
+      sequence: session.prompt.sequence,
+      mode: config.writeback.mode,
+      prompt,
+      finalOutput,
+    });
+    if (!record) {
+      logger.warn("safe writeback skipped: invalid trusted capture");
+      return;
+    }
+    enqueueCurrent = () => enqueueRecord(dir, sessionId, record, limits);
   }
 
-  const limits = pendingLimits(config);
-  let queued = enqueueRecord(dir, sessionId, record, limits);
+  let queued = enqueueCurrent();
   if (!queued.accepted) {
     const pending = getCaptureSession(dir, sessionId);
     const schema = config.writeback.dynamicMetadata ?? {};
@@ -178,7 +186,7 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
         });
       } catch (error) {
         const safeError = sanitizedWritebackFailure(error);
-        queued = enqueueRecord(dir, sessionId, record, limits);
+        queued = enqueueCurrent();
         if (queued.accepted) logger.warn(safeError.message);
         else {
           logger.warn(
@@ -187,7 +195,7 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
         }
         throw safeError;
       }
-      queued = enqueueRecord(dir, sessionId, record, limits);
+      queued = enqueueCurrent();
     }
     if (!queued.accepted) {
       logger.warn(`safe writeback capture paused: ${queued.reason}`);

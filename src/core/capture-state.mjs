@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { buildCapturedRecord } from "./capture.mjs";
 import { writeJson, withStateLock } from "./state.mjs";
 
 const fileOf = (dir) => path.join(dir, "capture-state.json");
@@ -328,21 +329,65 @@ export function registerPrompt(dir, sessionId, prompt, { tokenFactory = randomUU
   });
 }
 
-export function reserveStandaloneEvent(dir, sessionId, hash) {
+export function enqueueStandaloneOutput(
+  dir,
+  sessionId,
+  finalOutput,
+  limits,
+  { capturedAt = Date.now() } = {},
+) {
   validateSessionId(sessionId);
-  validateStandaloneEventHash(hash);
+  if (typeof finalOutput !== "string") {
+    throw new TypeError("standalone output must be a string");
+  }
+  if (!finalOutput.trim()) {
+    throw new TypeError("standalone output must be a non-empty string");
+  }
+  const canonicalLimits = canonicalizeLimits(limits);
+  const hash = createHash("sha256").update(finalOutput).digest("hex");
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     if (session.standaloneEvent?.hash === hash) {
-      return { sequence: session.standaloneEvent.sequence, duplicate: true };
+      return {
+        accepted: true,
+        duplicate: true,
+        sequence: session.standaloneEvent.sequence,
+      };
+    }
+    if (session.queue.length >= canonicalLimits.pendingMaxRecords) {
+      session.capturePaused = true;
+      root.sessions[sessionId] = session;
+      return { accepted: false, reason: "pending record limit reached" };
+    }
+    if (queueBytes(session.queue) + bytes(finalOutput) > canonicalLimits.pendingMaxBytes) {
+      session.capturePaused = true;
+      root.sessions[sessionId] = session;
+      return { accepted: false, reason: "pending byte limit reached" };
     }
     if (session.nextSequence === Number.MAX_SAFE_INTEGER) {
       throw new RangeError("nextSequence cannot exceed the maximum safe integer");
     }
-    session.nextSequence += 1;
-    session.standaloneEvent = { hash, sequence: session.nextSequence };
+    const sequence = session.nextSequence + 1;
+    const record = buildCapturedRecord({
+      sessionId,
+      sequence,
+      mode: "assistant_output",
+      finalOutput,
+      capturedAt,
+    });
+    if (!record) throw new TypeError("standalone output could not be captured");
+    const queued = enqueueCanonicalRecord(
+      session,
+      canonicalizeRecord(record),
+      canonicalLimits,
+    );
+    if (!queued.accepted) {
+      root.sessions[sessionId] = session;
+      return queued;
+    }
+    session.standaloneEvent = { hash, sequence };
     root.sessions[sessionId] = session;
-    return { sequence: session.nextSequence, duplicate: false };
+    return { ...queued, sequence };
   });
 }
 
@@ -595,12 +640,6 @@ function validateSessionToken(token) {
   }
 }
 
-function validateStandaloneEventHash(hash) {
-  if (typeof hash !== "string" || !SHA256_HEX.test(hash)) {
-    throw new TypeError("standalone event hash must be a SHA-256 hex string");
-  }
-}
-
 function validateClaimId(claimId) {
   if (typeof claimId !== "string" || claimId.length === 0) {
     throw new TypeError("claimId must be a non-empty string");
@@ -633,39 +672,41 @@ function canonicalizeMessageIds(messageIds) {
   return new Set(output);
 }
 
+function enqueueCanonicalRecord(session, record, limits) {
+  if (record.sequence <= session.lastCapturedSequence
+    || session.queue.some((queued) => queued?.id === record.id)) {
+    return { accepted: true, duplicate: true };
+  }
+  const pendingMessageIds = new Set(session.queue.flatMap((queued) =>
+    queued.messages.map((message) => message.messageId)));
+  if (record.messages.some((message) => pendingMessageIds.has(message.messageId))) {
+    throw new Error("record messageId already exists in the pending queue");
+  }
+  if (session.queue.length >= limits.pendingMaxRecords) {
+    session.capturePaused = true;
+    return { accepted: false, reason: "pending record limit reached" };
+  }
+  if (queueBytes(session.queue) + queueBytes([record]) > limits.pendingMaxBytes) {
+    session.capturePaused = true;
+    return { accepted: false, reason: "pending byte limit reached" };
+  }
+
+  session.queue.push(record);
+  session.lastCapturedSequence = record.sequence;
+  session.nextSequence = Math.max(session.nextSequence, record.sequence);
+  session.capturePaused = false;
+  return { accepted: true, duplicate: false };
+}
+
 export function enqueueRecord(dir, sessionId, record, limits) {
   validateSessionId(sessionId);
   const canonicalRecord = canonicalizeRecord(record);
   const canonicalLimits = canonicalizeLimits(limits);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
-    if (canonicalRecord.sequence <= session.lastCapturedSequence
-      || session.queue.some((queued) => queued?.id === canonicalRecord.id)) {
-      return { accepted: true, duplicate: true };
-    }
-    const pendingMessageIds = new Set(session.queue.flatMap((queued) =>
-      queued.messages.map((message) => message.messageId)));
-    if (canonicalRecord.messages.some((message) => pendingMessageIds.has(message.messageId))) {
-      throw new Error("record messageId already exists in the pending queue");
-    }
-    if (session.queue.length >= canonicalLimits.pendingMaxRecords) {
-      session.capturePaused = true;
-      root.sessions[sessionId] = session;
-      return { accepted: false, reason: "pending record limit reached" };
-    }
-    if (queueBytes(session.queue) + queueBytes([canonicalRecord])
-      > canonicalLimits.pendingMaxBytes) {
-      session.capturePaused = true;
-      root.sessions[sessionId] = session;
-      return { accepted: false, reason: "pending byte limit reached" };
-    }
-
-    session.queue.push(canonicalRecord);
-    session.lastCapturedSequence = canonicalRecord.sequence;
-    session.nextSequence = Math.max(session.nextSequence, canonicalRecord.sequence);
-    session.capturePaused = false;
+    const queued = enqueueCanonicalRecord(session, canonicalRecord, canonicalLimits);
     root.sessions[sessionId] = session;
-    return { accepted: true, duplicate: false };
+    return queued;
   });
 }
 

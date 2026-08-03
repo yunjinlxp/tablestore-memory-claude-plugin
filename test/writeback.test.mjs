@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { runWriteback } from "../src/hooks/writeback.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 import { getCursor, getSessionState } from "../src/core/state.mjs";
@@ -89,6 +89,96 @@ function runWritebackMain(stdin) {
     child.once("error", reject);
     child.once("exit", (code) => resolve({ code, stdout, stderr }));
   });
+}
+
+function spawnStandaloneWriteback(dir, output, { pauseBeforeBuild = false } = {}) {
+  const moduleUrl = new URL("../src/hooks/writeback.mjs", import.meta.url).href;
+  const captureModuleUrl = new URL("../src/core/capture.mjs", import.meta.url).href;
+  let loaderArgs = [];
+  let env = process.env;
+  if (pauseBeforeBuild) {
+    const loaderPath = path.join(dir, ".test-pause-capture-loader.mjs");
+    fs.writeFileSync(loaderPath, `
+      export async function load(url, context, nextLoad) {
+        const target = process.env.TEST_CAPTURE_MODULE_URL;
+        if (url !== target) return nextLoad(url, context);
+        const originalUrl = \`\${url}?test-original\`;
+        const pauseDir = process.env.TEST_CAPTURE_PAUSE_DIR;
+        return {
+          format: "module",
+          shortCircuit: true,
+          source: [
+            'import fs from "node:fs";',
+            'import path from "node:path";',
+            \`import * as original from \${JSON.stringify(originalUrl)};\`,
+            \`export * from \${JSON.stringify(originalUrl)};\`,
+            \`const pauseDir = \${JSON.stringify(pauseDir)};\`,
+            'const waiter = new Int32Array(new SharedArrayBuffer(4));',
+            'export function buildCapturedRecord(options) {',
+            '  fs.writeFileSync(path.join(pauseDir, ".test-build-paused"), "ready");',
+            '  while (!fs.existsSync(path.join(pauseDir, ".test-build-release"))) {',
+            '    Atomics.wait(waiter, 0, 0, 10);',
+            '  }',
+            '  return original.buildCapturedRecord(options);',
+            '}',
+          ].join("\\n"),
+        };
+      }
+    `);
+    loaderArgs = ["--experimental-loader", pathToFileURL(loaderPath).href];
+    env = {
+      ...process.env,
+      TEST_CAPTURE_MODULE_URL: captureModuleUrl,
+      TEST_CAPTURE_PAUSE_DIR: dir,
+    };
+  }
+  const code = `
+    const [dir, output] = process.argv.slice(1);
+    const { runWriteback } = await import(${JSON.stringify(moduleUrl)});
+    const config = {
+      storeName: "race-store",
+      appId: "a",
+      tenantId: "t",
+      agentId: "g",
+      writebackEnabled: true,
+      autoCreateStore: true,
+      writeback: {
+        mode: "assistant_output",
+        dynamicMetadata: { cluster: { description: "cluster", required: true } },
+        pendingMaxRecords: 10,
+        pendingMaxBytes: 32 * 1024 * 1024,
+        claimTtlMs: 300000,
+      },
+      dream: { enabled: false },
+    };
+    await runWriteback(
+      { session_id: "race", last_assistant_message: output },
+      { client: {}, config, stateDir: dir },
+    );
+  `;
+  return runChild(process.execPath, [
+    ...loaderArgs,
+    "--input-type=module",
+    "-e",
+    code,
+    dir,
+    output,
+  ], { env });
+}
+
+function runChild(command, args, { env = process.env } = {}) {
+  const child = spawn(command, args, { env, stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => { stderr += chunk; });
+  const done = new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`child exited ${code}: ${stderr}`));
+    });
+  });
+  return { child, done };
 }
 
 test("writes new messages and advances cursor", async () => {
@@ -552,6 +642,30 @@ test("standalone outputs allocate distinct events while duplicate Stops stay ide
   assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 2);
 });
 
+test("cross-process standalone writeback holds one lock through record construction", async () => {
+  const dir = tmp();
+  const first = spawnStandaloneWriteback(dir, "first", { pauseBeforeBuild: true });
+  const pausedFile = path.join(dir, ".test-build-paused");
+  const deadline = Date.now() + 10000;
+  while (!fs.existsSync(pausedFile) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  assert.equal(fs.existsSync(pausedFile), true);
+  const heldLockDuringBuild = fs.existsSync(path.join(dir, ".state.lock"));
+
+  const second = spawnStandaloneWriteback(dir, "second");
+  fs.writeFileSync(path.join(dir, ".test-build-release"), "go");
+  await Promise.all([first.done, second.done]);
+
+  const session = getCaptureSession(dir, "race");
+  assert.equal(heldLockDuringBuild, true);
+  assert.deepEqual(session.queue.map(({ sequence }) => sequence), [1, 2]);
+  assert.deepEqual(
+    session.queue.map((queued) => queued.messages[0].content),
+    ["first", "second"],
+  );
+});
+
 test("safe SDK failures expose only a fixed category and never log sensitive values", async () => {
   const dir = tmp();
   const output = "secret-output-canary";
@@ -626,7 +740,8 @@ test("a full queue survives first-batch failure and retries the same current out
   assert.deepEqual(paused.queue.map((record) => record.messages[0].content), ["old-1", "old-2"]);
   assert.equal(paused.capturePaused, true);
   assert.equal(paused.lastError, "network");
-  assert.equal(paused.standaloneEvent.sequence, 3);
+  assert.equal(paused.nextSequence, 2);
+  assert.equal(paused.standaloneEvent, null);
   assert.ok(paused.queue.every((record) => !Object.hasOwn(record, "claimId")));
   assert.deepEqual(logger.warnings, [
     "safe writeback capture paused: writeback failed: network",
