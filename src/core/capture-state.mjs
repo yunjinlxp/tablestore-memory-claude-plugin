@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { buildCapturedRecord } from "./capture.mjs";
 import { writeJson, withStateLock } from "./state.mjs";
+import { safeErrorCategory } from "./error-category.mjs";
 
 const fileOf = (dir) => path.join(dir, "capture-state.json");
 const bytes = (value) => Buffer.byteLength(value, "utf8");
@@ -38,31 +39,6 @@ function blankRoot() {
 
 function invalidState(detail) {
   return new Error(`invalid capture state: ${detail}`);
-}
-
-function safeErrorCategory(error) {
-  if (error === "") return "";
-  const parts = [];
-  if (typeof error === "string") {
-    parts.push(error);
-  } else if (error != null && typeof error === "object") {
-    for (const key of ["code", "name", "message"]) {
-      if (typeof error[key] === "string") parts.push(error[key]);
-    }
-  }
-  const signal = parts.join(" ").toLowerCase();
-  if (["timeout", "network", "auth", "rate_limit", "unknown"].includes(signal)) {
-    return signal;
-  }
-  if (/rate.?limit|throttl|too many requests|\b429\b/.test(signal)) return "rate_limit";
-  if (/unauth|forbidden|access.?denied|credential|api.?key|\b40[13]\b/.test(signal)) {
-    return "auth";
-  }
-  if (/timeout|timed out|etimedout/.test(signal)) return "timeout";
-  if (/network|econn|enet|eai_again|socket|fetch failed|\bdns\b/.test(signal)) {
-    return "network";
-  }
-  return "unknown";
 }
 
 function optionalCounter(source, key, location, fallback = 0) {
@@ -174,7 +150,9 @@ function normalizePersistedSession(source, location) {
     uploadedRecords: optionalCounter(source, "uploadedRecords", location),
     uploadedBatches: optionalCounter(source, "uploadedBatches", location),
     capturePaused: source.capturePaused === true,
-    lastError: typeof source.lastError === "string" ? safeErrorCategory(source.lastError) : "",
+    lastError: typeof source.lastError === "string"
+      ? safeErrorCategory(source.lastError, { allowEmpty: true })
+      : "",
   };
 }
 
@@ -807,7 +785,7 @@ export function releaseClaim(dir, sessionId, claimId, error = "") {
       delete record.claimId;
       delete record.claimedAt;
     }
-    session.lastError = safeErrorCategory(error);
+    session.lastError = safeErrorCategory(error, { allowEmpty: true });
     root.sessions[sessionId] = session;
     return { released: true };
   });

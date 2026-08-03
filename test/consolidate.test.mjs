@@ -4,11 +4,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { runConsolidate } from "../src/hooks/consolidate.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 import { getSessionState, updateSessionState } from "../src/core/state.mjs";
 
-function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), "tsm-dr-")); }
+function tmp(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-dr-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
 const config = { storeName: "s", appId: "a", tenantId: "t", agentId: "g",
   dream: { enabled: true, applyMode: "safe_auto", confidence: 0.9, minIntervalHours: 24 } };
 
@@ -18,8 +24,72 @@ function deferred() {
   return { promise, resolve };
 }
 
-test("SessionEnd consolidates only the current session tail", async () => {
-  const dir = tmp();
+function runConsolidateMain(t, home, stdin, rawFailure) {
+  const script = fileURLToPath(new URL("../src/hooks/consolidate.mjs", import.meta.url));
+  const clientModuleUrl = new URL("../src/core/client.mjs", import.meta.url).href;
+  const loaderPath = path.join(home, ".test-dream-client-loader.mjs");
+  fs.writeFileSync(loaderPath, `
+    export async function load(url, context, nextLoad) {
+      if (url !== process.env.TEST_CLIENT_MODULE_URL) return nextLoad(url, context);
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: \`
+          export async function createClient() {
+            return {
+              async getMemoryStore() { return {}; },
+              async createMemoryDreamTask() {
+                const error = new Error(process.env.TEST_DREAM_FAILURE_CANARY);
+                error.code = "ECONNRESET";
+                throw error;
+              },
+            };
+          }
+        \`,
+      };
+    }
+  `);
+  const child = spawn(process.execPath, [
+    "--no-warnings",
+    "--experimental-loader",
+    pathToFileURL(loaderPath).href,
+    script,
+  ], {
+    env: {
+      ...process.env,
+      HOME: home,
+      TABLESTORE_MEMORY_ENDPOINT: "https://example.invalid",
+      TABLESTORE_MEMORY_INSTANCE: "test-instance",
+      TABLESTORE_MEMORY_API_KEY: "api-key-canary",
+      TABLESTORE_MEMORY_TENANT_ID: "test-tenant",
+      TABLESTORE_MEMORY_DREAM_TASK_TYPE: "skill",
+      TABLESTORE_MEMORY_DREAM_INSTRUCTIONS: "instruction-canary",
+      TABLESTORE_MEMORY_DEBUG: "",
+      TEST_CLIENT_MODULE_URL: clientModuleUrl,
+      TEST_DREAM_FAILURE_CANARY: rawFailure,
+    },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const closed = new Promise((resolve) => child.once("close", resolve));
+  t.after(async () => {
+    if (child.exitCode == null && child.signalCode == null) child.kill("SIGKILL");
+    await closed;
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => { stdout += chunk; });
+  child.stderr.on("data", (chunk) => { stderr += chunk; });
+  child.stdin.end(stdin);
+  return new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+test("SessionEnd consolidates only the current session tail", async (t) => {
+  const dir = tmp(t);
   updateSessionState(dir, "s1", { completedTurns: 25, lastDreamTurn: 20 });
   const client = makeFakeClient({
     getMemoryStore: {},
@@ -32,8 +102,8 @@ test("SessionEnd consolidates only the current session tail", async () => {
   assert.equal(getSessionState(dir, "s1").dreamId, "d1");
 });
 
-test("SessionEnd consolidates the configured skill tail without memory-only request fields", async () => {
-  const dir = tmp();
+test("SessionEnd consolidates the configured skill tail without memory-only request fields", async (t) => {
+  const dir = tmp(t);
   updateSessionState(dir, "s1", { completedTurns: 25, lastDreamTurn: 20 }, "skill");
   const skillConfig = {
     ...config,
@@ -73,16 +143,16 @@ test("SessionEnd consolidates the configured skill tail without memory-only requ
   assert.equal(getSessionState(dir, "s1", "memory").lastDreamTurn, 0);
 });
 
-test("SessionEnd skips a session with no unprocessed tail", async () => {
-  const dir = tmp();
+test("SessionEnd skips a session with no unprocessed tail", async (t) => {
+  const dir = tmp(t);
   updateSessionState(dir, "s1", { completedTurns: 20, lastDreamTurn: 20 });
   const client = makeFakeClient({});
   await runConsolidate({ session_id: "s1" }, { client, config, stateDir: dir });
   assert.equal(client.calls.length, 0);
 });
 
-test("SessionEnd Dream disabled is a no-op", async () => {
-  const dir = tmp();
+test("SessionEnd Dream disabled is a no-op", async (t) => {
+  const dir = tmp(t);
   updateSessionState(dir, "s1", { completedTurns: 5, lastDreamTurn: 0 });
   const client = makeFakeClient({});
   await runConsolidate(
@@ -93,9 +163,46 @@ test("SessionEnd Dream disabled is a no-op", async () => {
   assert.equal(getSessionState(dir, "s1").lastDreamTurn, 0);
 });
 
+test("production SessionEnd logs and persists only a safe Dream failure category", async (t) => {
+  const home = tmp(t);
+  const stateDir = path.join(home, ".tablestore-memory");
+  updateSessionState(
+    stateDir,
+    "s1",
+    { completedTurns: 20, lastDreamTurn: 0 },
+    "skill",
+  );
+  const canaries = ["instruction-canary", "api-key-canary", "token-canary"];
+  const result = await runConsolidateMain(
+    t,
+    home,
+    JSON.stringify({ session_id: "s1" }),
+    `network ${canaries.join(" ")}`,
+  );
+
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, "");
+  assert.equal(
+    result.stderr,
+    "tablestore-memory: consolidate failed: dream failed: network\n",
+  );
+  assert.deepEqual(getSessionState(stateDir, "s1", "skill"), {
+    completedTurns: 20,
+    lastDreamTurn: 0,
+    dreamStatus: "failed",
+    dreamLastError: "network",
+    dreamPendingTargets: { skill: 20 },
+  });
+  const exposed = JSON.stringify({ stderr: result.stderr, state: getSessionState(
+    stateDir,
+    "s1",
+    "skill",
+  ) });
+  for (const canary of canaries) assert.doesNotMatch(exposed, new RegExp(canary));
+});
+
 test("concurrent SessionEnd hooks reserve one tail Dream", async (t) => {
-  const dir = tmp();
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tmp(t);
   updateSessionState(dir, "s1", { completedTurns: 25, lastDreamTurn: 20 });
   const firstStarted = deferred();
   const releaseFirst = deferred();

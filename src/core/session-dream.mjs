@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { runDream } from "./dream.mjs";
+import { categorizedError, safeErrorCategory } from "./error-category.mjs";
 import {
   claimSessionDream,
   claimLegacySessionDream,
@@ -11,17 +12,60 @@ import {
 
 const MAX_DREAM_DRAIN_TASKS = 4;
 const MAX_DREAM_DRAIN_ADMISSION_MS = 20000;
-const MAX_DREAM_ERROR_BYTES = 2000;
+const DREAM_FAILURE_PREFIX = "dream failed";
+const DREAM_TASK_STATUSES = new Set([
+  "queued",
+  "running",
+  "planning",
+  "applying",
+  "completed",
+  "completed_with_failures",
+  "failed",
+  "cancelled",
+]);
 
-function boundedDreamError(error) {
-  let message;
-  try { message = String(error?.message ?? error); }
-  catch { message = "Dream request failed"; }
-  const bytes = Buffer.from(message, "utf8");
-  if (bytes.length <= MAX_DREAM_ERROR_BYTES) return message;
-  let end = MAX_DREAM_ERROR_BYTES;
-  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end -= 1;
-  return bytes.subarray(0, end).toString("utf8");
+function invalidDreamResponse() {
+  const error = new TypeError("invalid Dream response");
+  error.code = "INVALID_RESPONSE";
+  return error;
+}
+
+function responseDataProperty(response, key) {
+  if (!Object.hasOwn(response, key)) return { present: false };
+  const descriptor = Object.getOwnPropertyDescriptor(response, key);
+  if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+    throw invalidDreamResponse();
+  }
+  return { present: true, value: descriptor.value };
+}
+
+function canonicalDreamResponse(response) {
+  if (response == null || typeof response !== "object" || Array.isArray(response)) {
+    throw invalidDreamResponse();
+  }
+  const statusProperty = responseDataProperty(response, "status");
+  const status = statusProperty.present ? statusProperty.value : "queued";
+  if (!DREAM_TASK_STATUSES.has(status)) throw invalidDreamResponse();
+  const dreamIdProperty = responseDataProperty(response, "dreamId");
+  if (dreamIdProperty.present && dreamIdProperty.value != null
+    && (typeof dreamIdProperty.value !== "string" || dreamIdProperty.value.length === 0)) {
+    throw invalidDreamResponse();
+  }
+  return {
+    status,
+    dreamId: dreamIdProperty.present ? dreamIdProperty.value : undefined,
+  };
+}
+
+function failOwnedDream(dir, sessionId, owner, error) {
+  const category = safeErrorCategory(error);
+  try {
+    failSessionDream(dir, sessionId, {
+      ...owner,
+      dreamLastError: category,
+    });
+  } catch { /* Preserve the fixed Dream failure. */ }
+  throw categorizedError(DREAM_FAILURE_PREFIX, category, "DreamFailureError");
 }
 
 function renewOwnedDream(dir, sessionId, owner) {
@@ -123,26 +167,27 @@ export async function runSessionDreams({
         instructions,
       });
     } catch (error) {
-      try {
-        failSessionDream(dir, sessionId, {
-          ...owner,
-          dreamLastError: boundedDreamError(error),
-        });
-      } catch { /* Preserve remote error. */ }
-      throw error;
+      failOwnedDream(dir, sessionId, owner, error);
     }
     if (created.status === "lost") return created;
 
-    const committed = completeSessionDream(dir, sessionId, {
-      ...owner,
-      dreamId: created.result?.dreamId,
-      dreamStatus: created.result?.status ?? "queued",
-      dreamLastError: "",
-      now: Date.now(),
-    });
+    let response;
+    let committed;
+    try {
+      response = canonicalDreamResponse(created.result);
+      committed = completeSessionDream(dir, sessionId, {
+        ...owner,
+        dreamId: response.dreamId,
+        dreamStatus: response.status,
+        dreamLastError: "",
+        now: Date.now(),
+      });
+    } catch (error) {
+      failOwnedDream(dir, sessionId, owner, error);
+    }
     if (committed.status === "lost") return committed;
     logger.debug(
-      `session dream queued dreamId=${created.result?.dreamId} session=${sessionId} turns=${currentTarget}`,
+      `session dream queued dreamId=${response.dreamId} session=${sessionId} turns=${currentTarget}`,
     );
     if (committed.status !== "continued") return committed;
     currentTarget = committed.targetTurn;

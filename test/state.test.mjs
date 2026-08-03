@@ -108,7 +108,7 @@ test("session Dream progress is isolated per task type over shared completed tur
     lastDreamTurn: 10,
     dreamId: "s1",
     dreamStatus: "failed",
-    dreamLastError: "skill failed",
+    dreamLastError: "network",
   }, "skill");
 
   assert.deepEqual(getSessionState(dir, "s1", "memory"), {
@@ -123,7 +123,7 @@ test("session Dream progress is isolated per task type over shared completed tur
     lastDreamTurn: 10,
     dreamId: "s1",
     dreamStatus: "failed",
-    dreamLastError: "skill failed",
+    dreamLastError: "network",
   });
   assert.deepEqual(getSessionState(dir, "s1", "profile"), {
     completedTurns: 20,
@@ -295,16 +295,35 @@ test("Dream status and error fields are strict, bounded, and owner-committed", (
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   updateSessionState(dir, "s1", { completedTurns: 20 });
   const file = path.join(dir, "session-state.json");
-  const before = fs.readFileSync(file, "utf8");
+  for (const dreamStatus of [
+    "queued",
+    "running",
+    "planning",
+    "applying",
+    "completed",
+    "completed_with_failures",
+    "failed",
+    "cancelled",
+  ]) {
+    assert.equal(
+      updateSessionState(dir, "s1", { dreamStatus }).dreamStatus,
+      dreamStatus,
+    );
+  }
+  const afterStatuses = fs.readFileSync(file, "utf8");
   assert.throws(
     () => updateSessionState(dir, "s1", { dreamStatus: "unknown" }),
     /Dream status/i,
   );
   assert.throws(
-    () => updateSessionState(dir, "s1", { dreamLastError: "中".repeat(700) }),
-    /Dream last error.*bounded/i,
+    () => updateSessionState(dir, "s1", { dreamLastError: "secret raw error" }),
+    /Dream last error.*category/i,
   );
-  assert.equal(fs.readFileSync(file, "utf8"), before);
+  assert.throws(
+    () => updateSessionState(dir, "s1", { dreamLastError: "中".repeat(700) }),
+    /Dream last error.*category/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), afterStatuses);
 
   stateModule.claimSessionDream(dir, "s1", {
     taskType: "memory",
@@ -317,17 +336,17 @@ test("Dream status and error fields are strict, bounded, and owner-committed", (
     taskType: "memory",
     ownerId: "owner-stale",
     targetTurn: 20,
-    dreamLastError: "stale failure",
+    dreamLastError: "network",
   }), { status: "lost" });
-  assert.equal(getSessionState(dir, "s1").dreamStatus, undefined);
+  assert.equal(getSessionState(dir, "s1").dreamStatus, "cancelled");
   assert.deepEqual(stateModule.failSessionDream(dir, "s1", {
     taskType: "memory",
     ownerId: "owner-new",
     targetTurn: 20,
-    dreamLastError: "dream unavailable",
+    dreamLastError: "timeout",
   }), { status: "failed", pendingTarget: 20 });
   assert.equal(getSessionState(dir, "s1").dreamStatus, "failed");
-  assert.equal(getSessionState(dir, "s1").dreamLastError, "dream unavailable");
+  assert.equal(getSessionState(dir, "s1").dreamLastError, "timeout");
   assert.equal(getSessionState(dir, "s1").lastDreamTurn, 0);
 });
 

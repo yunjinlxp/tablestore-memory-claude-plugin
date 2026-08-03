@@ -154,6 +154,207 @@ test("runDream rejects accessor configuration without invoking it or the SDK", a
   assert.equal(c.calls.length, 0);
 });
 
+test("runDream rejects invalid explicit controls before every SDK call", async () => {
+  const config = {
+    storeName: "s",
+    dream: { applyMode: "safe_auto", confidence: 0.9 },
+  };
+  const invalidOptions = [
+    { applyMode: "auto" },
+    { taskType: "skill", applyMode: "auto" },
+    { applyMode: null },
+    { incremental: "true" },
+    { incremental: 1 },
+    { incremental: undefined },
+    { wait: "false" },
+    { wait: 1 },
+    { wait: undefined },
+    { pollIntervalMs: 0 },
+    { pollIntervalMs: -1 },
+    { pollIntervalMs: 1.5 },
+    { pollIntervalMs: Number.MAX_SAFE_INTEGER + 1 },
+    { pollIntervalMs: "1" },
+    { pollIntervalMs: Number.NaN },
+    { pollTimeoutMs: -1 },
+    { pollTimeoutMs: 1.5 },
+    { pollTimeoutMs: Number.MAX_SAFE_INTEGER + 1 },
+    { pollTimeoutMs: "1" },
+    { pollTimeoutMs: Number.NaN },
+  ];
+  for (const invalid of invalidOptions) {
+    const client = makeFakeClient({ createMemoryDreamTask: { dreamId: "unexpected" } });
+    await assert.rejects(() => runDream(client, config, { scopes: [], ...invalid }));
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("runDream validates configured controls even when the task type would omit them", async () => {
+  const invalidDreamConfigs = [
+    { taskType: "memory", applyMode: "auto", confidence: 0.9 },
+    { taskType: "skill", applyMode: "auto", confidence: 0.9 },
+    { taskType: "profile", applyMode: "proposal", confidence: Number.NaN },
+    { taskType: "skill", applyMode: "safe_auto", confidence: Number.POSITIVE_INFINITY },
+    { taskType: "memory", applyMode: "safe_auto", confidence: -0.1 },
+    { taskType: "memory", applyMode: "safe_auto", confidence: 1.1 },
+    { taskType: "memory", applyMode: "safe_auto", confidence: "0.9" },
+  ];
+  for (const dream of invalidDreamConfigs) {
+    const client = makeFakeClient({ createMemoryDreamTask: { dreamId: "unexpected" } });
+    await assert.rejects(() => runDream(client, { storeName: "s", dream }, { scopes: [] }));
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("runDream rejects explicit nullish configured task fields before SDK calls", async () => {
+  for (const dream of [
+    { taskType: null },
+    { taskType: undefined },
+    { instructions: null },
+    { instructions: undefined },
+  ]) {
+    const client = makeFakeClient({ createMemoryDreamTask: { dreamId: "unexpected" } });
+    await assert.rejects(
+      () => runDream(client, { storeName: "s", dream }, { scopes: [] }),
+      /Dream (task type|instructions)/i,
+    );
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("runDream rejects inherited option and config controls", async () => {
+  const inheritedOptions = Object.create({ wait: true });
+  inheritedOptions.scopes = [];
+  const first = makeFakeClient({ createMemoryDreamTask: { dreamId: "unexpected" } });
+  await assert.rejects(() => runDream(first, {
+    storeName: "s",
+    dream: { applyMode: "proposal", confidence: 0.9 },
+  }, inheritedOptions), /plain object|prototype/i);
+  assert.equal(first.calls.length, 0);
+
+  const inheritedDream = Object.create({ applyMode: "safe_auto" });
+  inheritedDream.confidence = 0.9;
+  const second = makeFakeClient({ createMemoryDreamTask: { dreamId: "unexpected" } });
+  await assert.rejects(() => runDream(second, {
+    storeName: "s",
+    dream: inheritedDream,
+  }, { scopes: [] }), /plain object|prototype/i);
+  assert.equal(second.calls.length, 0);
+});
+
+test("runDream accepts control boundaries and proposal omits confidence thresholds", async () => {
+  const client = makeFakeClient({ createMemoryDreamTask: { dreamId: "proposal" } });
+  await runDream(client, {
+    storeName: "s",
+    dream: { applyMode: "proposal", confidence: 0 },
+  }, {
+    scopes: [],
+    incremental: false,
+    wait: false,
+    pollIntervalMs: 1,
+    pollTimeoutMs: 0,
+  });
+  assert.deepEqual(client.calls[0].body, {
+    memoryStoreName: "s",
+    scopes: [],
+    taskType: "memory",
+    applyMode: "proposal",
+  });
+
+  const upper = makeFakeClient({ createMemoryDreamTask: { dreamId: "upper" } });
+  await runDream(upper, {
+    storeName: "s",
+    dream: { applyMode: "safe_auto", confidence: 1 },
+  }, {
+    scopes: [],
+    pollIntervalMs: Number.MAX_SAFE_INTEGER,
+    pollTimeoutMs: Number.MAX_SAFE_INTEGER,
+  });
+  assert.deepEqual(upper.calls[0].body.confidenceThresholds, {
+    add: 1,
+    update: 1,
+    merge: 1,
+  });
+});
+
+test("runDream does not fetch after the polling deadline", async (t) => {
+  const originalNow = Date.now;
+  const originalSetTimeout = globalThis.setTimeout;
+  const scheduled = [];
+  let nowCalls = 0;
+  Date.now = () => {
+    nowCalls += 1;
+    return nowCalls <= 3 ? 100 : 105;
+  };
+  globalThis.setTimeout = (callback, delay) => {
+    scheduled.push(delay);
+    callback();
+  };
+  t.after(() => {
+    Date.now = originalNow;
+    globalThis.setTimeout = originalSetTimeout;
+  });
+  const client = makeFakeClient({
+    createMemoryDreamTask: { dreamId: "deadline", status: "queued" },
+    getMemoryDreamTask: { dreamId: "deadline", status: "completed" },
+  });
+  const result = await runDream(client, {
+    storeName: "s",
+    dream: { applyMode: "safe_auto", confidence: 0.9 },
+  }, {
+    scopes: [],
+    wait: true,
+    pollIntervalMs: 50,
+    pollTimeoutMs: 5,
+  });
+
+  assert.equal(result.status, "queued");
+  assert.deepEqual(scheduled, [5]);
+  assert.equal(
+    client.calls.filter((call) => call.name === "getMemoryDreamTask").length,
+    0,
+  );
+});
+
+test("runDream bounds accepted large intervals to Node's maximum timer delay", async (t) => {
+  const originalNow = Date.now;
+  const originalSetTimeout = globalThis.setTimeout;
+  const scheduled = [];
+  let nowCalls = 0;
+  Date.now = () => {
+    nowCalls += 1;
+    return nowCalls <= 3 ? 0 : Number.MAX_SAFE_INTEGER;
+  };
+  globalThis.setTimeout = (callback, delay) => {
+    scheduled.push(delay);
+    callback();
+  };
+  t.after(() => {
+    Date.now = originalNow;
+    globalThis.setTimeout = originalSetTimeout;
+  });
+  const client = makeFakeClient({
+    createMemoryDreamTask: { dreamId: "large-delay", status: "queued" },
+    getMemoryDreamTask: { dreamId: "large-delay", status: "completed" },
+  });
+
+  const result = await runDream(client, {
+    storeName: "s",
+    dream: { applyMode: "safe_auto", confidence: 0.9 },
+  }, {
+    scopes: [],
+    wait: true,
+    pollIntervalMs: Number.MAX_SAFE_INTEGER,
+    pollTimeoutMs: Number.MAX_SAFE_INTEGER,
+  });
+
+  assert.equal(result.status, "queued");
+  assert.deepEqual(scheduled, [2_147_483_647]);
+  assert.equal(
+    client.calls.filter((call) => call.name === "getMemoryDreamTask").length,
+    0,
+  );
+});
+
 test("runDream wait polls until terminal", async () => {
   let n = 0;
   const c = makeFakeClient({

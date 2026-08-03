@@ -554,11 +554,12 @@ test("failed periodic Dream keeps its watermark retryable", async (t) => {
   await assert.rejects(() => runWriteback(
     { session_id: "claude-s1", transcript_path: tp },
     { client: failed, config: dreamConfig, stateDir: dir },
-  ), /dream unavailable/);
+  ), (error) => error.message === "dream failed: unknown"
+    && !error.stack.includes("dream unavailable"));
   assert.equal(getSessionState(dir, "claude-s1").completedTurns, 20);
   assert.equal(getSessionState(dir, "claude-s1").lastDreamTurn, 0);
   assert.equal(getSessionState(dir, "claude-s1").dreamStatus, "failed");
-  assert.match(getSessionState(dir, "claude-s1").dreamLastError, /dream unavailable/);
+  assert.equal(getSessionState(dir, "claude-s1").dreamLastError, "unknown");
 
   fs.writeFileSync(tp, pairs(21));
   const retry = makeFakeClient({
@@ -575,10 +576,18 @@ test("failed periodic Dream keeps its watermark retryable", async (t) => {
   assert.equal(getSessionState(dir, "claude-s1").lastDreamTurn, 21);
 });
 
-test("failed Dream state bounds a multibyte remote error without advancing", async (t) => {
-  const dir = tmp(t);
-  advanceSessionCompletedTurns(dir, "s1", 20);
-  const remoteError = new Error("中".repeat(2000));
+test("all SDK Dream statuses owner-commit and missing status defaults to queued", async (t) => {
+  const statuses = [
+    "queued",
+    "running",
+    "planning",
+    "applying",
+    "completed",
+    "completed_with_failures",
+    "failed",
+    "cancelled",
+    undefined,
+  ];
   const cfg = {
     ...safeConfig("assistant_output"),
     dream: {
@@ -589,7 +598,91 @@ test("failed Dream state bounds a multibyte remote error without advancing", asy
       confidence: 0.9,
     },
   };
-  const client = makeFakeClient({ createMemoryDreamTask: remoteError });
+  for (const [index, status] of statuses.entries()) {
+    const dir = tmp(t);
+    advanceSessionCompletedTurns(dir, "s1", 20);
+    const response = { dreamId: `skill-${index}` };
+    if (status !== undefined) response.status = status;
+    const client = makeFakeClient({ createMemoryDreamTask: response });
+    assert.equal((await runSessionDreams({
+      client,
+      config: cfg,
+      logger: recordingLogger(),
+      dir,
+      sessionId: "s1",
+      scope: { appId: "a", tenantId: "t", agentId: "g", runId: "s1" },
+      taskType: "skill",
+      targetTurn: 20,
+      leaseTtlMs: cfg.writeback.claimTtlMs,
+    })).status, "committed");
+    const state = getSessionState(dir, "s1", "skill");
+    assert.equal(state.dreamStatus, status ?? "queued");
+    assert.equal(state.lastDreamTurn, 20);
+    assert.equal(Object.hasOwn(state, "dreamLease"), false);
+  }
+});
+
+test("unknown or malformed SDK Dream status fails safely and releases its lease", async (t) => {
+  const cfg = {
+    ...safeConfig("assistant_output"),
+    dream: {
+      enabled: true,
+      taskType: "skill",
+      instructions: "",
+      applyMode: "safe_auto",
+      confidence: 0.9,
+    },
+  };
+  for (const status of ["accepted", 42, null]) {
+    const dir = tmp(t);
+    advanceSessionCompletedTurns(dir, "s1", 20);
+    const client = makeFakeClient({
+      createMemoryDreamTask: { dreamId: "bad-status", status },
+    });
+    await assert.rejects(() => runSessionDreams({
+      client,
+      config: cfg,
+      logger: recordingLogger(),
+      dir,
+      sessionId: "s1",
+      scope: { appId: "a", tenantId: "t", agentId: "g", runId: "s1" },
+      taskType: "skill",
+      targetTurn: 20,
+      leaseTtlMs: cfg.writeback.claimTtlMs,
+    }), (error) => error.message === "dream failed: invalid_response");
+    assert.deepEqual(getSessionState(dir, "s1", "skill"), {
+      completedTurns: 20,
+      lastDreamTurn: 0,
+      dreamStatus: "failed",
+      dreamLastError: "invalid_response",
+      dreamPendingTargets: { skill: 20 },
+    });
+  }
+});
+
+test("accessor-backed SDK Dream responses fail safely without invoking getters", async (t) => {
+  const dir = tmp(t);
+  advanceSessionCompletedTurns(dir, "s1", 20);
+  let getterInvoked = false;
+  const response = { status: "queued" };
+  Object.defineProperty(response, "dreamId", {
+    enumerable: true,
+    get() {
+      getterInvoked = true;
+      throw new Error("response-getter-canary");
+    },
+  });
+  const cfg = {
+    ...safeConfig("assistant_output"),
+    dream: {
+      enabled: true,
+      taskType: "skill",
+      instructions: "",
+      applyMode: "safe_auto",
+      confidence: 0.9,
+    },
+  };
+  const client = makeFakeClient({ createMemoryDreamTask: response });
 
   await assert.rejects(() => runSessionDreams({
     client,
@@ -601,13 +694,111 @@ test("failed Dream state bounds a multibyte remote error without advancing", asy
     taskType: "skill",
     targetTurn: 20,
     leaseTtlMs: cfg.writeback.claimTtlMs,
-  }), (error) => error === remoteError);
+  }), (error) => error.message === "dream failed: invalid_response");
+  assert.equal(getterInvoked, false);
+  assert.deepEqual(getSessionState(dir, "s1", "skill"), {
+    completedTurns: 20,
+    lastDreamTurn: 0,
+    dreamStatus: "failed",
+    dreamLastError: "invalid_response",
+    dreamPendingTargets: { skill: 20 },
+  });
+});
+
+test("Dream failures persist, log, and propagate only a safe category", async (t) => {
+  const dir = tmp(t);
+  updateSessionState(dir, "s1", { completedTurns: 20 });
+  registerPrompt(dir, "s1", "trusted prompt");
+  const canaries = [
+    "instruction-canary",
+    "api-key-canary",
+    "token-canary",
+  ];
+  const raw = Object.assign(new Error(`network ${canaries.join(" ")}`), {
+    code: "ECONNRESET",
+  });
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: {},
+    createMemoryDreamTask: raw,
+  });
+  const cfg = {
+    ...safeConfig("assistant_output"),
+    dream: {
+      enabled: true,
+      taskType: "skill",
+      instructions: canaries[0],
+      applyMode: "safe_auto",
+      confidence: 0.9,
+    },
+  };
+  const logger = recordingLogger();
+  let propagated;
+  await assert.rejects(
+    () => runWriteback(
+      { session_id: "s1", last_assistant_message: "safe answer" },
+      { client, config: cfg, logger, stateDir: dir },
+    ),
+    (error) => {
+      propagated = error;
+      return error.message === "dream failed: network";
+    },
+  );
 
   const state = getSessionState(dir, "s1", "skill");
   assert.equal(state.lastDreamTurn, 0);
   assert.equal(state.dreamStatus, "failed");
-  assert.ok(Buffer.byteLength(state.dreamLastError, "utf8") <= 2000);
-  assert.doesNotMatch(state.dreamLastError, /\uFFFD/);
+  assert.equal(state.dreamLastError, "network");
+  assert.deepEqual(logger.warnings, ["dream failed: network"]);
+  const exposed = JSON.stringify({ state, warnings: logger.warnings, stack: propagated.stack });
+  for (const canary of canaries) assert.doesNotMatch(exposed, new RegExp(canary));
+});
+
+test("hostile thrown objects fail closed without leaking or retaining the Dream lease", async (t) => {
+  const dir = tmp(t);
+  advanceSessionCompletedTurns(dir, "s1", 20);
+  const canary = "proxy-trap-secret";
+  const hostile = new Proxy(Object.create(null), {
+    getOwnPropertyDescriptor() { throw new Error(canary); },
+    getPrototypeOf() { throw new Error(canary); },
+  });
+  const cfg = {
+    ...safeConfig("assistant_output"),
+    dream: {
+      enabled: true,
+      taskType: "skill",
+      instructions: "",
+      applyMode: "safe_auto",
+      confidence: 0.9,
+    },
+  };
+  const client = makeFakeClient({
+    createMemoryDreamTask() { throw hostile; },
+  });
+  let propagated;
+
+  await assert.rejects(() => runSessionDreams({
+    client,
+    config: cfg,
+    logger: recordingLogger(),
+    dir,
+    sessionId: "s1",
+    scope: { appId: "a", tenantId: "t", agentId: "g", runId: "s1" },
+    taskType: "skill",
+    targetTurn: 20,
+    leaseTtlMs: cfg.writeback.claimTtlMs,
+  }), (error) => {
+    propagated = error;
+    return error.message === "dream failed: unknown";
+  });
+  assert.doesNotMatch(propagated.stack, new RegExp(canary));
+  assert.deepEqual(getSessionState(dir, "s1", "skill"), {
+    completedTurns: 20,
+    lastDreamTurn: 0,
+    dreamStatus: "failed",
+    dreamLastError: "unknown",
+    dreamPendingTargets: { skill: 20 },
+  });
 });
 
 test("legacy transcript reset rebases failed Dream progress before accepting new turns", async (t) => {
@@ -626,7 +817,7 @@ test("legacy transcript reset rebases failed Dream progress before accepting new
   await assert.rejects(() => runWriteback(
     { session_id: "s1", transcript_path: tp },
     { client: failed, config: dreamConfig, stateDir: dir },
-  ), /dream unavailable/);
+  ), /dream failed: unknown/);
   assert.deepEqual(getSessionState(dir, "s1").dreamPendingTargets, { memory: 20 });
   assert.equal(getCursor(dir, "s1"), 40);
 

@@ -45,7 +45,7 @@ export async function cmdDream(args, { client, config }) {
   const tenantScope = readScope(config, { uid: args.uid });
   return runDream(client, config, {
     scopes: [tenantScope],
-    applyMode: args["apply-mode"],
+    ...(args["apply-mode"] === undefined ? {} : { applyMode: args["apply-mode"] }),
     wait: !!args.wait,
   });
 }

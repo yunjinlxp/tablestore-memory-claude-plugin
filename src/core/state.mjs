@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { SAFE_ERROR_CATEGORIES, safeErrorCategory } from "./error-category.mjs";
 
 const LOCK_WAIT_MS = 5000;
 const LOCK_STALE_MS = 30000;
@@ -23,6 +24,8 @@ const DREAM_TASK_TYPES = new Set(["memory", "profile", "skill"]);
 const DREAM_STATUSES = new Set([
   "queued",
   "running",
+  "planning",
+  "applying",
   "completed",
   "completed_with_failures",
   "failed",
@@ -449,11 +452,18 @@ function dreamStatus(value) {
 }
 
 function dreamLastError(value) {
+  if (value !== "" && !SAFE_ERROR_CATEGORIES.has(value)) {
+    throw new TypeError("Dream last error must be empty or a safe category");
+  }
+  return value;
+}
+
+function normalizePersistedDreamLastError(value) {
   if (typeof value !== "string"
     || Buffer.byteLength(value, "utf8") > MAX_DREAM_ERROR_BYTES) {
     throw new TypeError("Dream last error must be a bounded string");
   }
-  return value;
+  return safeErrorCategory(value, { allowEmpty: true });
 }
 
 function dreamOwnerId(value) {
@@ -756,7 +766,7 @@ function normalizeDreamState(value, taskType) {
     state.dreamStatus = dreamStatus(source.dreamStatus);
   }
   if (Object.hasOwn(source, "dreamLastError")) {
-    state.dreamLastError = dreamLastError(source.dreamLastError);
+    state.dreamLastError = normalizePersistedDreamLastError(source.dreamLastError);
   }
   if (Object.hasOwn(source, "dreamLease")) {
     state.dreamLease = normalizeDreamLease(source.dreamLease);

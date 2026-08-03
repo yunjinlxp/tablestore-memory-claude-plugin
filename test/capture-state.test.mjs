@@ -455,6 +455,17 @@ test("a live foreign head claim blocks later records and a stale claim is reclai
   assert.ok(reclaimed.records.every((item) => item.claimId === "claim-2"));
 });
 
+test("releasing a claim without an error keeps the diagnostic category empty", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  claimRecords(dir, "s1", { claimId: "claim-1", now: 1000, claimTtlMs: 100 });
+
+  assert.deepEqual(releaseClaim(dir, "s1", "claim-1"), { released: true });
+  const session = getCaptureSession(dir, "s1");
+  assert.equal(session.lastError, "");
+  assert.equal(Object.hasOwn(session.queue[0], "claimId"), false);
+});
+
 test("claim renewal is atomic and prevents stale takeover only while ownership remains", (t) => {
   const dir = tmp(t);
   enqueueRecord(dir, "s1", record("s1:1"), limits);

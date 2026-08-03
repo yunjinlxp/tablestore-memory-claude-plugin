@@ -20,6 +20,7 @@ import {
 } from "../core/capture-state.mjs";
 import { shouldRunTurnDream } from "../core/dream.mjs";
 import { runSessionDreams } from "../core/session-dream.mjs";
+import { SAFE_ERROR_CATEGORIES, isCategorizedError } from "../core/error-category.mjs";
 import { countCompletedTurns, readNewCompletedTurns } from "../core/transcript.mjs";
 import {
   stateDir as defaultStateDir,
@@ -33,7 +34,6 @@ import {
 } from "../core/state.mjs";
 
 const SAFE_WRITEBACK_FAILURE = Symbol("safeWritebackFailure");
-const SAFE_ERROR_CATEGORIES = new Set(["timeout", "network", "auth", "rate_limit", "unknown"]);
 const MAX_DRAIN_BATCHES = 8;
 const MAX_DRAIN_ADMISSION_MS = 20000;
 
@@ -414,6 +414,10 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
       targetTurn: sessionState.completedTurns,
     });
   } catch (error) {
+    if (isCategorizedError(error, "dream failed")) {
+      logger.warn(error.message);
+      throw error;
+    }
     const safeError = sanitizedWritebackFailure(error);
     logger.warn(safeError.message);
     throw safeError;

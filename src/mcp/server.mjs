@@ -78,7 +78,8 @@ export function createToolHandlers({ client, config, stateDir = defaultStateDir(
       const scope = readScope(config, { uid: args.tenantId });
       const res = await runDream(client, config, {
         scopes: [scope],
-        applyMode: args.applyMode, wait: !!args.wait,
+        ...(args.applyMode === undefined ? {} : { applyMode: args.applyMode }),
+        wait: !!args.wait,
       });
       return text(`dream started: dreamId=${res?.dreamId} status=${res?.status ?? "queued"}`);
     },
