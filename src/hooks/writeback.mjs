@@ -28,6 +28,7 @@ import {
   checkpointLegacyWritebackCursor,
   commitLegacySessionCompletedTurns,
   finalizeLegacySessionReset,
+  getSessionState,
   rebaseLegacySessionDreamProgress,
 } from "../core/state.mjs";
 
@@ -59,6 +60,7 @@ async function queueAutomaticDream({
   targetTurn,
   legacyTranscriptEpoch,
 }) {
+  const taskType = config.dream?.taskType ?? "memory";
   return runSessionDreams({
     client,
     config,
@@ -66,6 +68,7 @@ async function queueAutomaticDream({
     dir,
     sessionId,
     scope,
+    taskType,
     targetTurn,
     leaseTtlMs: config.writeback.claimTtlMs,
     ...(legacyTranscriptEpoch === undefined ? {} : { legacyTranscriptEpoch }),
@@ -80,6 +83,7 @@ async function runLegacyWriteback(input, {
   sessionId,
   readTranscript,
 }) {
+  const taskType = config.dream?.taskType ?? "memory";
   const { cursor, legacyTranscriptEpoch } = recoverLegacySessionReset(dir, sessionId);
   let jsonl = "";
   try { jsonl = readTranscript(input.transcript_path); }
@@ -94,7 +98,7 @@ async function runLegacyWriteback(input, {
   const { messages, messageCursors, newCursor, reset } = readNewCompletedTurns(jsonl, cursor, turnOptions);
   if (reset) {
     const rebased = rebaseLegacySessionDreamProgress(dir, sessionId, {
-      taskType: "memory",
+      taskType,
       completedTurns: countCompletedTurns(jsonl, turnOptions),
       expectedLegacyTranscriptEpoch: legacyTranscriptEpoch,
       expectedCursor: cursor,
@@ -125,7 +129,7 @@ async function runLegacyWriteback(input, {
     completedTurns,
   });
   if (committed.status !== "updated") return;
-  const sessionState = committed.state;
+  const sessionState = getSessionState(dir, sessionId, taskType);
   if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
 
   await queueAutomaticDream({
@@ -295,6 +299,7 @@ async function flushSafeQueue({ client, config, dir, sessionId, scope }) {
 }
 
 async function runSafeWriteback(input, { client, config, logger, dir, sessionId }) {
+  const taskType = config.dream?.taskType ?? "memory";
   const session = getCaptureSession(dir, sessionId);
   const finalOutput = String(input.last_assistant_message ?? "");
   if (!finalOutput.trim()) {
@@ -389,7 +394,12 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
     }
   }
 
-  const sessionState = advanceSessionCompletedTurns(dir, sessionId, uploadedRecords);
+  const sessionState = advanceSessionCompletedTurns(
+    dir,
+    sessionId,
+    uploadedRecords,
+    taskType,
+  );
   if (!config.dream?.enabled
     || !shouldRunTurnDream(sessionState.lastDreamTurn, sessionState.completedTurns)) return;
 

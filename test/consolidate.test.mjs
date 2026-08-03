@@ -32,6 +32,47 @@ test("SessionEnd consolidates only the current session tail", async () => {
   assert.equal(getSessionState(dir, "s1").dreamId, "d1");
 });
 
+test("SessionEnd consolidates the configured skill tail without memory-only request fields", async () => {
+  const dir = tmp();
+  updateSessionState(dir, "s1", { completedTurns: 25, lastDreamTurn: 20 }, "skill");
+  const skillConfig = {
+    ...config,
+    dream: {
+      ...config.dream,
+      taskType: "skill",
+      instructions: "提取诊断步骤",
+    },
+  };
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    createMemoryDreamTask: { dreamId: "skill-25", status: "queued" },
+  });
+
+  await runConsolidate(
+    { session_id: "s1" },
+    { client, config: skillConfig, stateDir: dir },
+  );
+
+  assert.deepEqual(
+    client.calls.find((call) => call.name === "createMemoryDreamTask").body,
+    {
+      memoryStoreName: "s",
+      scopes: [{ appId: "a", tenantId: "t", agentId: "g", runId: "s1" }],
+      taskType: "skill",
+      instructions: "提取诊断步骤",
+      incremental: true,
+    },
+  );
+  assert.deepEqual(getSessionState(dir, "s1", "skill"), {
+    completedTurns: 25,
+    lastDreamTurn: 25,
+    dreamId: "skill-25",
+    dreamStatus: "queued",
+    dreamLastError: "",
+  });
+  assert.equal(getSessionState(dir, "s1", "memory").lastDreamTurn, 0);
+});
+
 test("SessionEnd skips a session with no unprocessed tail", async () => {
   const dir = tmp();
   updateSessionState(dir, "s1", { completedTurns: 20, lastDreamTurn: 20 });

@@ -95,6 +95,242 @@ test("session Dream progress defaults and merges atomically", () => {
   });
 });
 
+test("session Dream progress is isolated per task type over shared completed turns", () => {
+  const dir = tmp();
+  updateSessionState(dir, "s1", {
+    completedTurns: 20,
+    lastDreamTurn: 20,
+    dreamId: "m1",
+    dreamStatus: "queued",
+    dreamLastError: "",
+  }, "memory");
+  updateSessionState(dir, "s1", {
+    lastDreamTurn: 10,
+    dreamId: "s1",
+    dreamStatus: "failed",
+    dreamLastError: "skill failed",
+  }, "skill");
+
+  assert.deepEqual(getSessionState(dir, "s1", "memory"), {
+    completedTurns: 20,
+    lastDreamTurn: 20,
+    dreamId: "m1",
+    dreamStatus: "queued",
+    dreamLastError: "",
+  });
+  assert.deepEqual(getSessionState(dir, "s1", "skill"), {
+    completedTurns: 20,
+    lastDreamTurn: 10,
+    dreamId: "s1",
+    dreamStatus: "failed",
+    dreamLastError: "skill failed",
+  });
+  assert.deepEqual(getSessionState(dir, "s1", "profile"), {
+    completedTurns: 20,
+    lastDreamTurn: 0,
+  });
+});
+
+test("different Dream task types hold independent leases and continuations", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  updateSessionState(dir, "s1", { completedTurns: 30 });
+
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "memory-owner",
+    targetTurn: 20,
+    now: 1000,
+    leaseTtlMs: 100,
+  }), { status: "claimed", targetTurn: 20 });
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "profile",
+    ownerId: "profile-owner",
+    targetTurn: 25,
+    now: 1000,
+    leaseTtlMs: 100,
+  }), { status: "claimed", targetTurn: 25 });
+  assert.equal(getSessionState(dir, "s1", "memory").dreamLease.ownerId, "memory-owner");
+  assert.equal(getSessionState(dir, "s1", "profile").dreamLease.ownerId, "profile-owner");
+
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "profile",
+    ownerId: "blocked-profile",
+    targetTurn: 30,
+    now: 1010,
+    leaseTtlMs: 100,
+  }), { status: "blocked", targetTurn: 25, pendingTarget: 30 });
+  assert.deepEqual(stateModule.completeSessionDream(dir, "s1", {
+    taskType: "profile",
+    ownerId: "profile-owner",
+    targetTurn: 25,
+    dreamId: "p25",
+    dreamStatus: "queued",
+    dreamLastError: "",
+    now: 1020,
+  }), { status: "continued", lastDreamTurn: 25, targetTurn: 30 });
+  assert.equal(getSessionState(dir, "s1", "profile").dreamLease.targetTurn, 30);
+  assert.equal(getSessionState(dir, "s1", "memory").dreamLease.targetTurn, 20);
+});
+
+test("legacy flat session state migrates losslessly to dreams.memory on the next write", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "session-state.json");
+  const epoch = "00000000-0000-4000-8000-000000000001";
+  fs.writeFileSync(file, JSON.stringify({
+    s1: {
+      completedTurns: 20,
+      lastDreamTurn: 10,
+      dreamId: "legacy-memory",
+      dreamStatus: "running",
+      dreamLastError: "",
+      dreamLease: {
+        taskType: "memory",
+        ownerId: "legacy-owner",
+        targetTurn: 15,
+        claimedAt: 1000,
+      },
+      dreamPendingTargets: { memory: 20 },
+      legacyTranscriptEpoch: epoch,
+      pendingLegacyReset: { legacyTranscriptEpoch: epoch, cursor: 40 },
+    },
+  }));
+
+  assert.equal(getSessionState(dir, "s1").dreamId, "legacy-memory");
+  assert.deepEqual(getSessionState(dir, "s1").dreamPendingTargets, { memory: 20 });
+  updateSessionState(dir, "s1", {
+    lastDreamTurn: 5,
+    dreamId: "skill-5",
+  }, "skill");
+
+  const persisted = JSON.parse(fs.readFileSync(file, "utf8")).s1;
+  assert.equal(Object.hasOwn(persisted, "lastDreamTurn"), false);
+  assert.equal(persisted.legacyTranscriptEpoch, epoch);
+  assert.deepEqual(persisted.pendingLegacyReset, { legacyTranscriptEpoch: epoch, cursor: 40 });
+  assert.deepEqual(persisted.dreams.memory, {
+    lastDreamTurn: 10,
+    dreamId: "legacy-memory",
+    dreamStatus: "running",
+    dreamLastError: "",
+    dreamLease: {
+      taskType: "memory",
+      ownerId: "legacy-owner",
+      targetTurn: 15,
+      claimedAt: 1000,
+    },
+    pendingTarget: 20,
+  });
+  assert.deepEqual(persisted.dreams.skill, {
+    lastDreamTurn: 5,
+    dreamId: "skill-5",
+  });
+});
+
+test("legacy transcript rebases invalidate and clear every Dream task type", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  setCursor(dir, "s1", 60);
+  updateSessionState(dir, "s1", { completedTurns: 30, lastDreamTurn: 20 }, "memory");
+  updateSessionState(dir, "s1", { lastDreamTurn: 10, dreamId: "skill-old" }, "skill");
+  assert.equal(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "profile",
+    ownerId: "profile-old",
+    targetTurn: 30,
+    now: 1000,
+    leaseTtlMs: 100,
+  }).status, "claimed");
+  const snapshot = stateModule.getLegacyWritebackSnapshot(dir, "s1");
+  const reset = stateModule.rebaseLegacySessionDreamProgress(dir, "s1", {
+    taskType: "skill",
+    completedTurns: 2,
+    expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
+    expectedCursor: snapshot.cursor,
+    resetCursor: 4,
+  });
+
+  assert.equal(reset.status, "rebased");
+  for (const taskType of ["memory", "profile", "skill"]) {
+    assert.deepEqual(getSessionState(dir, "s1", taskType), {
+      completedTurns: 2,
+      lastDreamTurn: 0,
+    });
+  }
+  assert.deepEqual(stateModule.completeSessionDream(dir, "s1", {
+    taskType: "profile",
+    ownerId: "profile-old",
+    targetTurn: 30,
+    dreamId: "late-profile",
+    now: 1010,
+  }), { status: "lost" });
+});
+
+test("per-type Dream state rejects unknown keys and accessor patches fail closed", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "session-state.json");
+  fs.writeFileSync(file, '{"s1":{"completedTurns":20,"dreams":{"__proto__":{"lastDreamTurn":1}}}}');
+  assert.throws(() => getSessionState(dir, "s1"), /Dream task type|dreams/i);
+
+  fs.writeFileSync(file, JSON.stringify({ s1: { completedTurns: 20, dreams: {} } }));
+  let accessed = false;
+  const patch = { lastDreamTurn: 10 };
+  Object.defineProperty(patch, "dreamStatus", {
+    enumerable: true,
+    get() {
+      accessed = true;
+      return "queued";
+    },
+  });
+  assert.throws(
+    () => updateSessionState(dir, "s1", patch, "skill"),
+    /data property/i,
+  );
+  assert.equal(accessed, false);
+  assert.throws(() => getSessionState(dir, "s1", "__proto__"), /Dream task type/i);
+});
+
+test("Dream status and error fields are strict, bounded, and owner-committed", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  updateSessionState(dir, "s1", { completedTurns: 20 });
+  const file = path.join(dir, "session-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  assert.throws(
+    () => updateSessionState(dir, "s1", { dreamStatus: "unknown" }),
+    /Dream status/i,
+  );
+  assert.throws(
+    () => updateSessionState(dir, "s1", { dreamLastError: "中".repeat(700) }),
+    /Dream last error.*bounded/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+
+  stateModule.claimSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-new",
+    targetTurn: 20,
+    now: 1000,
+    leaseTtlMs: 100,
+  });
+  assert.deepEqual(stateModule.failSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-stale",
+    targetTurn: 20,
+    dreamLastError: "stale failure",
+  }), { status: "lost" });
+  assert.equal(getSessionState(dir, "s1").dreamStatus, undefined);
+  assert.deepEqual(stateModule.failSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-new",
+    targetTurn: 20,
+    dreamLastError: "dream unavailable",
+  }), { status: "failed", pendingTarget: 20 });
+  assert.equal(getSessionState(dir, "s1").dreamStatus, "failed");
+  assert.equal(getSessionState(dir, "s1").dreamLastError, "dream unavailable");
+  assert.equal(getSessionState(dir, "s1").lastDreamTurn, 0);
+});
+
 test("safe completed-turn advances are atomic, monotonic, and reject invalid snapshots", (t) => {
   const dir = tmp();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -271,7 +507,7 @@ test("Dream progress rebases preserve special session keys and reject invalid co
   }
   assert.throws(
     () => rebase(dir, "__proto__", {
-      taskType: "profile",
+      taskType: "unknown",
       completedTurns: 1,
       expectedLegacyTranscriptEpoch: current.legacyTranscriptEpoch,
       expectedCursor: current.cursor,
@@ -694,7 +930,7 @@ test("session Dream lease arguments and persisted schema are strict and atomic",
   const file = path.join(dir, "session-state.json");
   const before = fs.readFileSync(file, "utf8");
   for (const options of [
-    { taskType: "profile", ownerId: "owner", targetTurn: 20, now: 1, leaseTtlMs: 10 },
+    { taskType: "unknown", ownerId: "owner", targetTurn: 20, now: 1, leaseTtlMs: 10 },
     { taskType: "memory", ownerId: "", targetTurn: 20, now: 1, leaseTtlMs: 10 },
     { taskType: "memory", ownerId: "owner", targetTurn: 21, now: 1, leaseTtlMs: 10 },
     { taskType: "memory", ownerId: "owner", targetTurn: 20.5, now: 1, leaseTtlMs: 10 },
@@ -706,12 +942,15 @@ test("session Dream lease arguments and persisted schema are strict and atomic",
   }
 
   const persisted = JSON.parse(before);
-  persisted.s1.dreamLease = {
-    taskType: "memory",
-    ownerId: "owner",
-    targetTurn: 20,
-    claimedAt: 1,
-    extra: true,
+  persisted.s1.dreams.memory = {
+    lastDreamTurn: 0,
+    dreamLease: {
+      taskType: "memory",
+      ownerId: "owner",
+      targetTurn: 20,
+      claimedAt: 1,
+      extra: true,
+    },
   };
   fs.writeFileSync(file, JSON.stringify(persisted));
   assert.throws(() => getSessionState(dir, "s1"), /Dream lease/i);

@@ -435,6 +435,95 @@ test("queues exact-session Dream at 20 and 40 completed turns", async (t) => {
   assert.equal(getSessionState(dir, "claude-s1").lastDreamTurn, 40);
 });
 
+test("assistant_output queues the configured skill Dream at 20 uploaded records", async (t) => {
+  const dir = tmp(t);
+  const cfg = {
+    ...safeConfig("assistant_output"),
+    dream: {
+      enabled: true,
+      taskType: "skill",
+      instructions: "提取诊断步骤",
+      applyMode: "safe_auto",
+      confidence: 0.9,
+    },
+  };
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: {},
+    createMemoryDreamTask: { dreamId: "skill-20", status: "queued" },
+  });
+
+  for (let turn = 1; turn <= 20; turn += 1) {
+    registerPrompt(dir, "s1", `u${turn}`);
+    await runWriteback(
+      { session_id: "s1", last_assistant_message: `a${turn}` },
+      { client, config: cfg, stateDir: dir },
+    );
+  }
+
+  assert.deepEqual(
+    client.calls.find((call) => call.name === "createMemoryDreamTask").body,
+    {
+      memoryStoreName: "s",
+      scopes: [{ appId: "a", tenantId: "t", agentId: "g", runId: "s1" }],
+      taskType: "skill",
+      instructions: "提取诊断步骤",
+      incremental: true,
+    },
+  );
+  assert.deepEqual(getSessionState(dir, "s1", "skill"), {
+    completedTurns: 20,
+    lastDreamTurn: 20,
+    dreamId: "skill-20",
+    dreamStatus: "queued",
+    dreamLastError: "",
+  });
+  assert.equal(getSessionState(dir, "s1", "memory").lastDreamTurn, 0);
+});
+
+test("switching configured Dream types uses independent periodic watermarks", async (t) => {
+  const dir = tmp(t);
+  const base = safeConfig("assistant_output");
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: {},
+    createMemoryDreamTask: (body) => ({
+      dreamId: `${body.taskType}-${client.calls.filter(
+        (call) => call.name === "createMemoryDreamTask",
+      ).length}`,
+      status: "queued",
+    }),
+  });
+  const configured = (taskType) => ({
+    ...base,
+    dream: {
+      enabled: true,
+      taskType,
+      instructions: "",
+      applyMode: "safe_auto",
+      confidence: 0.9,
+    },
+  });
+
+  for (let turn = 1; turn <= 22; turn += 1) {
+    const taskType = turn <= 20 ? "memory" : (turn === 21 ? "skill" : "profile");
+    registerPrompt(dir, "s1", `u${turn}`);
+    await runWriteback(
+      { session_id: "s1", last_assistant_message: `a${turn}` },
+      { client, config: configured(taskType), stateDir: dir },
+    );
+  }
+
+  assert.deepEqual(
+    client.calls.filter((call) => call.name === "createMemoryDreamTask")
+      .map((call) => call.body.taskType),
+    ["memory", "skill", "profile"],
+  );
+  assert.equal(getSessionState(dir, "s1", "memory").lastDreamTurn, 20);
+  assert.equal(getSessionState(dir, "s1", "skill").lastDreamTurn, 21);
+  assert.equal(getSessionState(dir, "s1", "profile").lastDreamTurn, 22);
+});
+
 test("does not queue periodic Dream when automatic Dream is disabled", async (t) => {
   const dir = tmp(t);
   const tp = path.join(dir, "t.jsonl");
@@ -468,6 +557,8 @@ test("failed periodic Dream keeps its watermark retryable", async (t) => {
   ), /dream unavailable/);
   assert.equal(getSessionState(dir, "claude-s1").completedTurns, 20);
   assert.equal(getSessionState(dir, "claude-s1").lastDreamTurn, 0);
+  assert.equal(getSessionState(dir, "claude-s1").dreamStatus, "failed");
+  assert.match(getSessionState(dir, "claude-s1").dreamLastError, /dream unavailable/);
 
   fs.writeFileSync(tp, pairs(21));
   const retry = makeFakeClient({
@@ -482,6 +573,41 @@ test("failed periodic Dream keeps its watermark retryable", async (t) => {
   const dream = retry.calls.find((c) => c.name === "createMemoryDreamTask");
   assert.deepEqual(dream.body.scopes, [{ appId: "a", tenantId: "t", agentId: "g", runId: "claude-s1" }]);
   assert.equal(getSessionState(dir, "claude-s1").lastDreamTurn, 21);
+});
+
+test("failed Dream state bounds a multibyte remote error without advancing", async (t) => {
+  const dir = tmp(t);
+  advanceSessionCompletedTurns(dir, "s1", 20);
+  const remoteError = new Error("中".repeat(2000));
+  const cfg = {
+    ...safeConfig("assistant_output"),
+    dream: {
+      enabled: true,
+      taskType: "skill",
+      instructions: "",
+      applyMode: "safe_auto",
+      confidence: 0.9,
+    },
+  };
+  const client = makeFakeClient({ createMemoryDreamTask: remoteError });
+
+  await assert.rejects(() => runSessionDreams({
+    client,
+    config: cfg,
+    logger: recordingLogger(),
+    dir,
+    sessionId: "s1",
+    scope: { appId: "a", tenantId: "t", agentId: "g", runId: "s1" },
+    taskType: "skill",
+    targetTurn: 20,
+    leaseTtlMs: cfg.writeback.claimTtlMs,
+  }), (error) => error === remoteError);
+
+  const state = getSessionState(dir, "s1", "skill");
+  assert.equal(state.lastDreamTurn, 0);
+  assert.equal(state.dreamStatus, "failed");
+  assert.ok(Buffer.byteLength(state.dreamLastError, "utf8") <= 2000);
+  assert.doesNotMatch(state.dreamLastError, /\uFFFD/);
 });
 
 test("legacy transcript reset rebases failed Dream progress before accepting new turns", async (t) => {
@@ -550,6 +676,8 @@ test("legacy transcript reset rebases failed Dream progress before accepting new
     completedTurns: 20,
     lastDreamTurn: 20,
     dreamId: "rebased-dream",
+    dreamStatus: "queued",
+    dreamLastError: "",
   });
 });
 
@@ -1101,6 +1229,8 @@ test("the Dream continuation budget leaves a higher target durable and unclaimed
     completedTurns: 5,
     lastDreamTurn: 4,
     dreamId: "dream-4",
+    dreamStatus: "queued",
+    dreamLastError: "",
     dreamPendingTargets: { memory: 5 },
   });
 });

@@ -18,6 +18,16 @@ const PROCESS_IDENTITY_TIMEOUT_MS = 1000;
 const PROCESS_IDENTITY_FALLBACK_GRACE_MS = 5 * 60 * 1000;
 const MAX_DREAM_OWNER_BYTES = 128;
 const MAX_DREAM_ID_BYTES = 512;
+const MAX_DREAM_ERROR_BYTES = 2000;
+const DREAM_TASK_TYPES = new Set(["memory", "profile", "skill"]);
+const DREAM_STATUSES = new Set([
+  "queued",
+  "running",
+  "completed",
+  "completed_with_failures",
+  "failed",
+  "cancelled",
+]);
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const WAITER = new Int32Array(new SharedArrayBuffer(4));
 
@@ -417,7 +427,32 @@ function ownDataObject(source, expectedKeys, location) {
 }
 
 function dreamTaskType(value) {
-  if (value !== "memory") throw new TypeError("Dream task type must be memory");
+  if (!DREAM_TASK_TYPES.has(value)) {
+    throw new TypeError("Dream task type must be memory, profile, or skill");
+  }
+  return value;
+}
+
+function dreamId(value) {
+  if (typeof value !== "string" || value.length === 0
+    || Buffer.byteLength(value, "utf8") > MAX_DREAM_ID_BYTES) {
+    throw new TypeError("Dream ID must be a bounded non-empty string");
+  }
+  return value;
+}
+
+function dreamStatus(value) {
+  if (!DREAM_STATUSES.has(value)) {
+    throw new TypeError("Dream status is invalid");
+  }
+  return value;
+}
+
+function dreamLastError(value) {
+  if (typeof value !== "string"
+    || Buffer.byteLength(value, "utf8") > MAX_DREAM_ERROR_BYTES) {
+    throw new TypeError("Dream last error must be a bounded string");
+  }
   return value;
 }
 
@@ -464,20 +499,20 @@ function normalizeDreamLease(value, location = "Dream lease") {
   };
 }
 
-function normalizeDreamPendingTargets(value) {
+function normalizeDreamPendingTargets(value, taskType = "memory") {
   if (value == null || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError("Dream pending targets must be an object");
   }
   const keys = Reflect.ownKeys(value);
-  if (keys.length > 1 || keys.some((key) => key !== "memory")) {
+  if (keys.length > 1 || keys.some((key) => key !== taskType)) {
     throw new TypeError("Dream pending targets have invalid task types");
   }
   if (!keys.length) return undefined;
-  const descriptor = Object.getOwnPropertyDescriptor(value, "memory");
+  const descriptor = Object.getOwnPropertyDescriptor(value, taskType);
   if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
     throw new TypeError("Dream pending target must be an enumerable data property");
   }
-  return { memory: dreamTargetTurn(descriptor.value) };
+  return { [taskType]: dreamTargetTurn(descriptor.value) };
 }
 
 function canonicalDreamClaimOptions(options) {
@@ -496,27 +531,59 @@ function canonicalDreamClaimOptions(options) {
 }
 
 function canonicalDreamOwnerOptions(options, { completion = false, renewal = false } = {}) {
-  const keys = completion
+  const requiredKeys = completion
     ? ["taskType", "ownerId", "targetTurn", "dreamId", "now"]
     : (renewal
       ? ["taskType", "ownerId", "targetTurn", "now"]
       : ["taskType", "ownerId", "targetTurn"]);
-  const source = ownDataObject(options, keys, "Dream lease options");
+  const optionalKeys = completion ? ["dreamStatus", "dreamLastError"] : [];
+  if (options == null || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("Dream lease options must be an object");
+  }
+  const allowed = new Set([...requiredKeys, ...optionalKeys]);
+  const keys = Reflect.ownKeys(options);
+  if (requiredKeys.some((key) => !keys.includes(key))
+    || keys.some((key) => typeof key !== "string" || !allowed.has(key))) {
+    throw new TypeError("Dream lease options have invalid fields");
+  }
+  const source = Object.create(null);
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`Dream lease options.${key} must be an enumerable data property`);
+    }
+    source[key] = descriptor.value;
+  }
   const canonical = {
     taskType: dreamTaskType(source.taskType),
     ownerId: dreamOwnerId(source.ownerId),
     targetTurn: dreamTargetTurn(source.targetTurn),
   };
   if (completion) {
-    if (source.dreamId != null
-      && (typeof source.dreamId !== "string" || source.dreamId.length === 0
-        || Buffer.byteLength(source.dreamId, "utf8") > MAX_DREAM_ID_BYTES)) {
-      throw new TypeError("Dream ID must be a bounded non-empty string");
+    if (source.dreamId != null) canonical.dreamId = dreamId(source.dreamId);
+    if (Object.hasOwn(source, "dreamStatus")) {
+      canonical.dreamStatus = dreamStatus(source.dreamStatus);
     }
-    canonical.dreamId = source.dreamId;
+    if (Object.hasOwn(source, "dreamLastError")) {
+      canonical.dreamLastError = dreamLastError(source.dreamLastError);
+    }
   }
   if (completion || renewal) canonical.now = dreamClaimedAt(source.now);
   return canonical;
+}
+
+function canonicalDreamFailureOptions(options) {
+  const source = ownDataObject(
+    options,
+    ["taskType", "ownerId", "targetTurn", "dreamLastError"],
+    "Dream failure options",
+  );
+  return {
+    taskType: dreamTaskType(source.taskType),
+    ownerId: dreamOwnerId(source.ownerId),
+    targetTurn: dreamTargetTurn(source.targetTurn),
+    dreamLastError: dreamLastError(source.dreamLastError),
+  };
 }
 
 function canonicalLegacyDreamRebaseOptions(options) {
@@ -643,25 +710,131 @@ function canonicalLegacyDreamClaimOptions(options) {
   };
 }
 
-function normalizeSessionState(value = {}) {
-  const source = value != null && typeof value === "object" && !Array.isArray(value)
-    ? value
-    : {};
+function ownDataSubset(value, allowedKeys, location, { missing = false } = {}) {
+  if (value === undefined && missing) return Object.create(null);
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError(`${location} must be an object`);
+  }
+  const allowed = new Set(allowedKeys);
+  const output = Object.create(null);
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || !allowed.has(key)) {
+      throw new TypeError(`${location} has invalid fields`);
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${String(key)} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+
+function nonNegativeSafeInteger(value, location) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError(`${location} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
+function normalizeDreamState(value, taskType) {
+  const source = ownDataSubset(value, [
+    "lastDreamTurn",
+    "dreamId",
+    "dreamStatus",
+    "dreamLastError",
+    "dreamLease",
+    "pendingTarget",
+  ], `Dream state for ${taskType}`);
   const state = {
-    completedTurns: Number.isSafeInteger(source.completedTurns) && source.completedTurns >= 0
-      ? source.completedTurns
-      : 0,
-    lastDreamTurn: Number.isSafeInteger(source.lastDreamTurn) && source.lastDreamTurn >= 0
-      ? source.lastDreamTurn
+    lastDreamTurn: Object.hasOwn(source, "lastDreamTurn")
+      ? nonNegativeSafeInteger(source.lastDreamTurn, "last Dream turn")
       : 0,
   };
-  if (typeof source.dreamId === "string" && source.dreamId) state.dreamId = source.dreamId;
+  if (Object.hasOwn(source, "dreamId")) state.dreamId = dreamId(source.dreamId);
+  if (Object.hasOwn(source, "dreamStatus")) {
+    state.dreamStatus = dreamStatus(source.dreamStatus);
+  }
+  if (Object.hasOwn(source, "dreamLastError")) {
+    state.dreamLastError = dreamLastError(source.dreamLastError);
+  }
   if (Object.hasOwn(source, "dreamLease")) {
     state.dreamLease = normalizeDreamLease(source.dreamLease);
+    if (state.dreamLease.taskType !== taskType) {
+      throw new TypeError("Dream lease task type must match its Dream state");
+    }
   }
-  if (Object.hasOwn(source, "dreamPendingTargets")) {
-    const pending = normalizeDreamPendingTargets(source.dreamPendingTargets);
-    if (pending) state.dreamPendingTargets = pending;
+  if (Object.hasOwn(source, "pendingTarget")) {
+    state.pendingTarget = dreamTargetTurn(source.pendingTarget);
+  }
+  return state;
+}
+
+function normalizeDreams(value) {
+  const source = ownDataSubset(
+    value,
+    [...DREAM_TASK_TYPES],
+    "session dreams",
+    { missing: true },
+  );
+  const dreams = Object.create(null);
+  for (const taskType of Object.keys(source)) {
+    setStateMapValue(dreams, taskType, normalizeDreamState(source[taskType], taskType));
+  }
+  return dreams;
+}
+
+const LEGACY_DREAM_FIELDS = [
+  "lastDreamTurn",
+  "dreamId",
+  "dreamStatus",
+  "dreamLastError",
+  "dreamLease",
+  "dreamPendingTargets",
+];
+const SESSION_STATE_FIELDS = [
+  "completedTurns",
+  "dreams",
+  "legacyTranscriptEpoch",
+  "pendingLegacyReset",
+  ...LEGACY_DREAM_FIELDS,
+];
+
+function normalizeSessionState(value) {
+  const source = ownDataSubset(
+    value,
+    SESSION_STATE_FIELDS,
+    "session state",
+    { missing: true },
+  );
+  const completedTurns = Object.hasOwn(source, "completedTurns")
+    ? nonNegativeSafeInteger(source.completedTurns, "completed turns")
+    : 0;
+  const hasLegacyDream = LEGACY_DREAM_FIELDS.some((key) => Object.hasOwn(source, key));
+  if (Object.hasOwn(source, "dreams") && hasLegacyDream) {
+    throw new TypeError("session state cannot mix legacy Dream fields with dreams");
+  }
+  const state = {
+    completedTurns,
+    dreams: normalizeDreams(source.dreams),
+  };
+  if (hasLegacyDream) {
+    const memory = {
+      lastDreamTurn: Object.hasOwn(source, "lastDreamTurn")
+        ? source.lastDreamTurn
+        : 0,
+      ...(Object.hasOwn(source, "dreamId") ? { dreamId: source.dreamId } : {}),
+      ...(Object.hasOwn(source, "dreamStatus") ? { dreamStatus: source.dreamStatus } : {}),
+      ...(Object.hasOwn(source, "dreamLastError")
+        ? { dreamLastError: source.dreamLastError }
+        : {}),
+      ...(Object.hasOwn(source, "dreamLease") ? { dreamLease: source.dreamLease } : {}),
+    };
+    if (Object.hasOwn(source, "dreamPendingTargets")) {
+      const pending = normalizeDreamPendingTargets(source.dreamPendingTargets, "memory");
+      if (pending) memory.pendingTarget = pending.memory;
+    }
+    setStateMapValue(state.dreams, "memory", normalizeDreamState(memory, "memory"));
   }
   if (Object.hasOwn(source, "legacyTranscriptEpoch")) {
     state.legacyTranscriptEpoch = normalizeLegacyTranscriptEpoch(source.legacyTranscriptEpoch);
@@ -674,18 +847,38 @@ function normalizeSessionState(value = {}) {
       );
     }
   }
-  if (state.dreamLease?.targetTurn > state.completedTurns
-    || state.dreamPendingTargets?.memory > state.completedTurns) {
-    throw new TypeError("Dream lease targets cannot exceed completed turns");
+  for (const taskType of Object.keys(state.dreams)) {
+    const dream = state.dreams[taskType];
+    if (dream.dreamLease?.targetTurn > state.completedTurns
+      || dream.pendingTarget > state.completedTurns) {
+      throw new TypeError("Dream lease targets cannot exceed completed turns");
+    }
   }
   return state;
 }
 
-function publicSessionState(state) {
-  const output = { ...state };
-  delete output.legacyTranscriptEpoch;
-  delete output.pendingLegacyReset;
-  return output;
+function sessionDreamState(state, taskType, { create = false } = {}) {
+  const existing = stateMapValue(state.dreams, taskType);
+  if (existing) return existing;
+  const empty = { lastDreamTurn: 0 };
+  if (create) setStateMapValue(state.dreams, taskType, empty);
+  return empty;
+}
+
+function publicSessionState(state, taskType = "memory") {
+  dreamTaskType(taskType);
+  const dream = sessionDreamState(state, taskType);
+  return {
+    completedTurns: state.completedTurns,
+    lastDreamTurn: dream.lastDreamTurn,
+    ...(Object.hasOwn(dream, "dreamId") ? { dreamId: dream.dreamId } : {}),
+    ...(Object.hasOwn(dream, "dreamStatus") ? { dreamStatus: dream.dreamStatus } : {}),
+    ...(Object.hasOwn(dream, "dreamLastError")
+      ? { dreamLastError: dream.dreamLastError }
+      : {}),
+    ...(dream.dreamLease ? { dreamLease: { ...dream.dreamLease } } : {}),
+    ...(dream.pendingTarget ? { dreamPendingTargets: { [taskType]: dream.pendingTarget } } : {}),
+  };
 }
 
 function currentLegacyTranscriptEpoch(state) {
@@ -713,38 +906,77 @@ export function setDreamWatermark(dir, key, value) {
     writeJson(dreamFile(dir), all);
   });
 }
-export function getSessionState(dir, sessionId) {
+export function getSessionState(dir, sessionId, taskType = "memory") {
+  dreamTaskType(taskType);
   return publicSessionState(
     normalizeSessionState(stateMapValue(readStateMap(sessionsFile(dir)), sessionId)),
+    taskType,
   );
 }
-export function updateSessionState(dir, sessionId, patch) {
+export function updateSessionState(dir, sessionId, patch, taskType = "memory") {
+  dreamTaskType(taskType);
+  const change = ownDataSubset(patch, [
+    "completedTurns",
+    "lastDreamTurn",
+    "dreamId",
+    "dreamStatus",
+    "dreamLastError",
+    "dreamLease",
+    "dreamPendingTargets",
+  ], "session state patch");
   return withStateLock(dir, () => {
     const all = readStateMap(sessionsFile(dir));
-    const next = normalizeSessionState({
-      ...normalizeSessionState(stateMapValue(all, sessionId)),
-      ...patch,
-    });
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    if (Object.hasOwn(change, "completedTurns")) {
+      current.completedTurns = nonNegativeSafeInteger(change.completedTurns, "completed turns");
+    }
+    const dream = sessionDreamState(current, taskType, { create: true });
+    if (Object.hasOwn(change, "lastDreamTurn")) {
+      dream.lastDreamTurn = nonNegativeSafeInteger(change.lastDreamTurn, "last Dream turn");
+    }
+    if (Object.hasOwn(change, "dreamId")) dream.dreamId = dreamId(change.dreamId);
+    if (Object.hasOwn(change, "dreamStatus")) {
+      dream.dreamStatus = dreamStatus(change.dreamStatus);
+    }
+    if (Object.hasOwn(change, "dreamLastError")) {
+      dream.dreamLastError = dreamLastError(change.dreamLastError);
+    }
+    if (Object.hasOwn(change, "dreamLease")) {
+      dream.dreamLease = normalizeDreamLease(change.dreamLease);
+      if (dream.dreamLease.taskType !== taskType) {
+        throw new TypeError("Dream lease task type must match its Dream state");
+      }
+    }
+    if (Object.hasOwn(change, "dreamPendingTargets")) {
+      const pending = normalizeDreamPendingTargets(change.dreamPendingTargets, taskType);
+      if (pending) dream.pendingTarget = pending[taskType];
+      else delete dream.pendingTarget;
+    }
+    const next = normalizeSessionState(current);
     setStateMapValue(all, sessionId, next);
     writeJson(sessionsFile(dir), all);
-    return publicSessionState(next);
+    return publicSessionState(next, taskType);
   });
 }
 
-export function advanceSessionCompletedTurns(dir, sessionId, completedTurns) {
+export function advanceSessionCompletedTurns(
+  dir,
+  sessionId,
+  completedTurns,
+  taskType = "memory",
+) {
+  dreamTaskType(taskType);
   if (!Number.isSafeInteger(completedTurns) || completedTurns < 0) {
     throw new TypeError("completed turns must be a non-negative safe integer");
   }
   return withStateLock(dir, () => {
     const all = readStateMap(sessionsFile(dir));
     const current = normalizeSessionState(stateMapValue(all, sessionId));
-    const next = normalizeSessionState({
-      ...current,
-      completedTurns: Math.max(current.completedTurns, completedTurns),
-    });
+    current.completedTurns = Math.max(current.completedTurns, completedTurns);
+    const next = normalizeSessionState(current);
     setStateMapValue(all, sessionId, next);
     writeJson(sessionsFile(dir), all);
-    return publicSessionState(next);
+    return publicSessionState(next, taskType);
   });
 }
 
@@ -812,7 +1044,7 @@ export function rebaseLegacySessionDreamProgress(dir, sessionId, options) {
     const legacyTranscriptEpoch = randomUUID();
     const next = {
       completedTurns: rebase.completedTurns,
-      lastDreamTurn: 0,
+      dreams: Object.create(null),
       legacyTranscriptEpoch,
       pendingLegacyReset: {
         legacyTranscriptEpoch,
@@ -900,13 +1132,13 @@ function sameDreamLease(lease, options) {
     && lease?.targetTurn === options.targetTurn;
 }
 
-function memoryPendingTarget(state) {
-  return state.dreamPendingTargets?.memory ?? 0;
+function pendingDreamTarget(dream) {
+  return dream.pendingTarget ?? 0;
 }
 
-function setMemoryPendingTarget(state, targetTurn) {
-  if (targetTurn > state.lastDreamTurn) state.dreamPendingTargets = { memory: targetTurn };
-  else delete state.dreamPendingTargets;
+function setPendingDreamTarget(dream, targetTurn) {
+  if (targetTurn > dream.lastDreamTurn) dream.pendingTarget = targetTurn;
+  else delete dream.pendingTarget;
 }
 
 function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch) {
@@ -921,42 +1153,43 @@ function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch
     if (claim.targetTurn > current.completedTurns) {
       throw new RangeError("Dream target turn cannot exceed completed turns");
     }
-    const liveLease = current.dreamLease
-      && claim.now - current.dreamLease.claimedAt < claim.leaseTtlMs;
+    const dream = sessionDreamState(current, claim.taskType, { create: true });
+    const liveLease = dream.dreamLease
+      && claim.now - dream.dreamLease.claimedAt < claim.leaseTtlMs;
     if (liveLease) {
-      const pendingTarget = Math.max(memoryPendingTarget(current), claim.targetTurn);
-      if (pendingTarget > current.dreamLease.targetTurn) {
-        setMemoryPendingTarget(current, pendingTarget);
+      const pendingTarget = Math.max(pendingDreamTarget(dream), claim.targetTurn);
+      if (pendingTarget > dream.dreamLease.targetTurn) {
+        setPendingDreamTarget(dream, pendingTarget);
         setStateMapValue(all, sessionId, current);
         writeJson(sessionsFile(dir), all);
       }
       return {
         status: "blocked",
-        targetTurn: current.dreamLease.targetTurn,
-        ...(memoryPendingTarget(current) > current.dreamLease.targetTurn
-          ? { pendingTarget: memoryPendingTarget(current) }
+        targetTurn: dream.dreamLease.targetTurn,
+        ...(pendingDreamTarget(dream) > dream.dreamLease.targetTurn
+          ? { pendingTarget: pendingDreamTarget(dream) }
           : {}),
       };
     }
     const targetTurn = Math.max(
       claim.targetTurn,
-      current.dreamLease?.targetTurn ?? 0,
-      memoryPendingTarget(current),
+      dream.dreamLease?.targetTurn ?? 0,
+      pendingDreamTarget(dream),
     );
-    if (current.lastDreamTurn >= targetTurn) {
-      delete current.dreamLease;
-      delete current.dreamPendingTargets;
+    if (dream.lastDreamTurn >= targetTurn) {
+      delete dream.dreamLease;
+      delete dream.pendingTarget;
       setStateMapValue(all, sessionId, current);
       writeJson(sessionsFile(dir), all);
       return { status: "complete", targetTurn };
     }
-    current.dreamLease = {
+    dream.dreamLease = {
       taskType: claim.taskType,
       ownerId: claim.ownerId,
       targetTurn,
       claimedAt: claim.now,
     };
-    delete current.dreamPendingTargets;
+    delete dream.pendingTarget;
     setStateMapValue(all, sessionId, current);
     writeJson(sessionsFile(dir), all);
     return { status: "claimed", targetTurn };
@@ -987,8 +1220,9 @@ export function renewSessionDream(dir, sessionId, options) {
   return withStateLock(dir, () => {
     const all = readStateMap(sessionsFile(dir));
     const current = normalizeSessionState(stateMapValue(all, sessionId));
-    if (!sameDreamLease(current.dreamLease, owner)) return { status: "lost" };
-    current.dreamLease.claimedAt = owner.now;
+    const dream = sessionDreamState(current, owner.taskType);
+    if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
+    dream.dreamLease.claimedAt = owner.now;
     setStateMapValue(all, sessionId, current);
     writeJson(sessionsFile(dir), all);
     return { status: "renewed" };
@@ -1000,10 +1234,11 @@ export function releaseSessionDream(dir, sessionId, options) {
   return withStateLock(dir, () => {
     const all = readStateMap(sessionsFile(dir));
     const current = normalizeSessionState(stateMapValue(all, sessionId));
-    if (!sameDreamLease(current.dreamLease, owner)) return { status: "lost" };
-    const pendingTarget = Math.max(memoryPendingTarget(current), owner.targetTurn);
-    setMemoryPendingTarget(current, pendingTarget);
-    delete current.dreamLease;
+    const dream = sessionDreamState(current, owner.taskType);
+    if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
+    const pendingTarget = Math.max(pendingDreamTarget(dream), owner.targetTurn);
+    setPendingDreamTarget(dream, pendingTarget);
+    delete dream.dreamLease;
     setStateMapValue(all, sessionId, current);
     writeJson(sessionsFile(dir), all);
     return { status: "released", pendingTarget };
@@ -1015,30 +1250,53 @@ export function completeSessionDream(dir, sessionId, options) {
   return withStateLock(dir, () => {
     const all = readStateMap(sessionsFile(dir));
     const current = normalizeSessionState(stateMapValue(all, sessionId));
-    if (!sameDreamLease(current.dreamLease, owner)) return { status: "lost" };
-    current.lastDreamTurn = Math.max(current.lastDreamTurn, owner.targetTurn);
-    if (owner.dreamId != null) current.dreamId = owner.dreamId;
-    const pendingTarget = memoryPendingTarget(current);
-    if (pendingTarget > current.lastDreamTurn) {
-      current.dreamLease = {
+    const dream = sessionDreamState(current, owner.taskType);
+    if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
+    dream.lastDreamTurn = Math.max(dream.lastDreamTurn, owner.targetTurn);
+    if (owner.dreamId != null) dream.dreamId = owner.dreamId;
+    if (Object.hasOwn(owner, "dreamStatus")) dream.dreamStatus = owner.dreamStatus;
+    if (Object.hasOwn(owner, "dreamLastError")) {
+      dream.dreamLastError = owner.dreamLastError;
+    }
+    const pendingTarget = pendingDreamTarget(dream);
+    if (pendingTarget > dream.lastDreamTurn) {
+      dream.dreamLease = {
         taskType: owner.taskType,
         ownerId: owner.ownerId,
         targetTurn: pendingTarget,
         claimedAt: owner.now,
       };
-      delete current.dreamPendingTargets;
+      delete dream.pendingTarget;
       setStateMapValue(all, sessionId, current);
       writeJson(sessionsFile(dir), all);
       return {
         status: "continued",
-        lastDreamTurn: current.lastDreamTurn,
+        lastDreamTurn: dream.lastDreamTurn,
         targetTurn: pendingTarget,
       };
     }
-    delete current.dreamLease;
-    delete current.dreamPendingTargets;
+    delete dream.dreamLease;
+    delete dream.pendingTarget;
     setStateMapValue(all, sessionId, current);
     writeJson(sessionsFile(dir), all);
-    return { status: "committed", lastDreamTurn: current.lastDreamTurn };
+    return { status: "committed", lastDreamTurn: dream.lastDreamTurn };
+  });
+}
+
+export function failSessionDream(dir, sessionId, options) {
+  const failure = canonicalDreamFailureOptions(options);
+  return withStateLock(dir, () => {
+    const all = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    const dream = sessionDreamState(current, failure.taskType);
+    if (!sameDreamLease(dream.dreamLease, failure)) return { status: "lost" };
+    const pendingTarget = Math.max(pendingDreamTarget(dream), failure.targetTurn);
+    setPendingDreamTarget(dream, pendingTarget);
+    delete dream.dreamLease;
+    dream.dreamStatus = "failed";
+    dream.dreamLastError = failure.dreamLastError;
+    setStateMapValue(all, sessionId, current);
+    writeJson(sessionsFile(dir), all);
+    return { status: "failed", pendingTarget };
   });
 }

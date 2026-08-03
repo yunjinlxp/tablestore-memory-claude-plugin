@@ -29,7 +29,7 @@ test("runDream builds memory task with safe_auto thresholds", async () => {
   const c = makeFakeClient({ createMemoryDreamTask: { dreamId: "d1", status: "queued" } });
   const scope = { appId: "a", tenantId: "t" };
   const r = await runDream(c, { storeName: "s", dream: { applyMode: "safe_auto", confidence: 0.9 } },
-    { scopes: [scope], wait: false });
+    { scopes: [scope], incremental: true, wait: false });
   const b = c.calls[0].body;
   assert.equal(b.memoryStoreName, "s");
   assert.deepEqual(b.scopes, [scope]);
@@ -38,6 +38,120 @@ test("runDream builds memory task with safe_auto thresholds", async () => {
   assert.equal(b.incremental, true);
   assert.deepEqual(b.confidenceThresholds, { add: 0.9, update: 0.9, merge: 0.9 });
   assert.equal(r.dreamId, "d1");
+});
+
+test("runDream builds configured skill tasks without memory-only fields", async () => {
+  const c = makeFakeClient({ createMemoryDreamTask: { dreamId: "skill-1", status: "queued" } });
+  const scope = { appId: "a", tenantId: "t" };
+  await runDream(c, {
+    storeName: "s",
+    dream: {
+      taskType: "skill",
+      instructions: "提取诊断步骤",
+      applyMode: "safe_auto",
+      confidence: 0.9,
+    },
+  }, { scopes: [scope], incremental: true, wait: false });
+
+  assert.deepEqual(c.calls[0].body, {
+    memoryStoreName: "s",
+    scopes: [scope],
+    taskType: "skill",
+    instructions: "提取诊断步骤",
+    incremental: true,
+  });
+});
+
+test("runDream one-call profile override omits memory fields and implicit incremental", async () => {
+  const c = makeFakeClient({ createMemoryDreamTask: { dreamId: "profile-1", status: "queued" } });
+  const scope = { appId: "a", tenantId: "t" };
+  await runDream(c, {
+    storeName: "s",
+    dream: {
+      taskType: "memory",
+      instructions: "",
+      applyMode: "safe_auto",
+      confidence: 0.9,
+    },
+  }, {
+    scopes: [scope],
+    taskType: "profile",
+    instructions: "生成稳定画像",
+    wait: false,
+  });
+
+  assert.deepEqual(c.calls[0].body, {
+    memoryStoreName: "s",
+    scopes: [scope],
+    taskType: "profile",
+    instructions: "生成稳定画像",
+  });
+});
+
+test("runDream validates task type and UTF-8 instructions before SDK calls", async () => {
+  for (const options of [
+    { scopes: [], taskType: "unknown" },
+    { scopes: [], taskType: "skill", instructions: 42 },
+    { scopes: [], taskType: "skill", instructions: null },
+    { scopes: [], taskType: "skill", instructions: "中".repeat(1400) },
+  ]) {
+    const c = makeFakeClient({ createMemoryDreamTask: { dreamId: "unexpected" } });
+    await assert.rejects(
+      () => runDream(c, { storeName: "s", dream: {} }, options),
+      options.taskType === "unknown"
+        ? /Dream task type/i
+        : (typeof options.instructions !== "string" ? /instructions.*string/i : /4000 UTF-8 bytes/i),
+    );
+    assert.equal(c.calls.length, 0);
+  }
+});
+
+test("runDream accepts exactly 4000 UTF-8 instruction bytes", async () => {
+  const c = makeFakeClient({ createMemoryDreamTask: { dreamId: "skill-4000" } });
+  await runDream(c, { storeName: "s", dream: {} }, {
+    scopes: [],
+    taskType: "skill",
+    instructions: "a".repeat(4000),
+  });
+  assert.equal(c.calls[0].body.instructions.length, 4000);
+});
+
+test("runDream rejects accessor options without invoking them or the SDK", async () => {
+  let accessed = false;
+  const options = { scopes: [] };
+  Object.defineProperty(options, "taskType", {
+    enumerable: true,
+    get() {
+      accessed = true;
+      return "skill";
+    },
+  });
+  const c = makeFakeClient({ createMemoryDreamTask: { dreamId: "unexpected" } });
+  await assert.rejects(
+    () => runDream(c, { storeName: "s", dream: {} }, options),
+    /data property/i,
+  );
+  assert.equal(accessed, false);
+  assert.equal(c.calls.length, 0);
+});
+
+test("runDream rejects accessor configuration without invoking it or the SDK", async () => {
+  let accessed = false;
+  const dream = {};
+  Object.defineProperty(dream, "instructions", {
+    enumerable: true,
+    get() {
+      accessed = true;
+      return "hidden";
+    },
+  });
+  const c = makeFakeClient({ createMemoryDreamTask: { dreamId: "unexpected" } });
+  await assert.rejects(
+    () => runDream(c, { storeName: "s", dream }, { scopes: [] }),
+    /data property/i,
+  );
+  assert.equal(accessed, false);
+  assert.equal(c.calls.length, 0);
 });
 
 test("runDream wait polls until terminal", async () => {

@@ -6,10 +6,23 @@ import {
   renewSessionDream,
   releaseSessionDream,
   completeSessionDream,
+  failSessionDream,
 } from "./state.mjs";
 
 const MAX_DREAM_DRAIN_TASKS = 4;
 const MAX_DREAM_DRAIN_ADMISSION_MS = 20000;
+const MAX_DREAM_ERROR_BYTES = 2000;
+
+function boundedDreamError(error) {
+  let message;
+  try { message = String(error?.message ?? error); }
+  catch { message = "Dream request failed"; }
+  const bytes = Buffer.from(message, "utf8");
+  if (bytes.length <= MAX_DREAM_ERROR_BYTES) return message;
+  let end = MAX_DREAM_ERROR_BYTES;
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end -= 1;
+  return bytes.subarray(0, end).toString("utf8");
+}
 
 function renewOwnedDream(dir, sessionId, owner) {
   try {
@@ -30,6 +43,8 @@ async function createOwnedDream({
   scope,
   owner,
   leaseTtlMs,
+  taskType,
+  instructions,
 }) {
   if (!renewOwnedDream(dir, sessionId, owner)) return { status: "lost" };
   let ownershipLost = false;
@@ -40,7 +55,13 @@ async function createOwnedDream({
   heartbeat.unref?.();
   let result;
   try {
-    result = await runDream(client, config, { scopes: [scope], wait: false });
+    result = await runDream(client, config, {
+      scopes: [scope],
+      taskType,
+      instructions,
+      incremental: true,
+      wait: false,
+    });
   } finally {
     clearInterval(heartbeat);
   }
@@ -60,8 +81,11 @@ export async function runSessionDreams({
   targetTurn,
   leaseTtlMs,
   legacyTranscriptEpoch,
+  taskType: requestedTaskType,
+  instructions: requestedInstructions,
 }) {
-  const taskType = "memory";
+  const taskType = requestedTaskType ?? config.dream?.taskType ?? "memory";
+  const instructions = requestedInstructions ?? config.dream?.instructions ?? "";
   const ownerId = randomUUID();
   const claim = legacyTranscriptEpoch === undefined
     ? claimSessionDream
@@ -95,9 +119,16 @@ export async function runSessionDreams({
         scope,
         owner,
         leaseTtlMs,
+        taskType,
+        instructions,
       });
     } catch (error) {
-      try { releaseSessionDream(dir, sessionId, owner); } catch { /* Preserve remote error. */ }
+      try {
+        failSessionDream(dir, sessionId, {
+          ...owner,
+          dreamLastError: boundedDreamError(error),
+        });
+      } catch { /* Preserve remote error. */ }
       throw error;
     }
     if (created.status === "lost") return created;
@@ -105,6 +136,8 @@ export async function runSessionDreams({
     const committed = completeSessionDream(dir, sessionId, {
       ...owner,
       dreamId: created.result?.dreamId,
+      dreamStatus: created.result?.status ?? "queued",
+      dreamLastError: "",
       now: Date.now(),
     });
     if (committed.status === "lost") return committed;

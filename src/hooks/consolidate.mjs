@@ -16,7 +16,8 @@ export async function runConsolidate(input, { client, config, logger = makeLogge
   if (!config.dream.enabled) return;
   const dir = stateDir ?? defaultStateDir();
   const sessionId = String(input.session_id ?? "").trim() || "__default__";
-  const sessionState = getSessionState(dir, sessionId);
+  const taskType = config.dream?.taskType ?? "memory";
+  const sessionState = getSessionState(dir, sessionId, taskType);
   if (sessionState.completedTurns <= sessionState.lastDreamTurn) {
     logger.debug(`session dream has no unprocessed tail session=${sessionId}`);
     return;
@@ -30,6 +31,7 @@ export async function runConsolidate(input, { client, config, logger = makeLogge
     dir,
     sessionId,
     scope,
+    taskType,
     targetTurn: sessionState.completedTurns,
     leaseTtlMs: config.writeback?.claimTtlMs ?? DEFAULT_DREAM_LEASE_TTL_MS,
   });
