@@ -31,6 +31,14 @@ function tmp(t) {
   return dir;
 }
 
+function loggerFor(warnings) {
+  return {
+    debug() {},
+    warn(message) { warnings.push(message); },
+    error() {},
+  };
+}
+
 test("returns additionalContext on hits", async () => {
   const client = makeFakeClient({
     getMemoryStore: { memoryStoreName: "s" },
@@ -145,7 +153,7 @@ test("transcript fallback is used for retrieval but never safe capture", async (
 
   const out = await runRetrieve(
     { session_id: "s1", transcript_path: transcript },
-    { client, stateDir: dir, config: safeConfig() },
+    { client, stateDir: dir, config: safeConfig(), logger: loggerFor([]) },
   );
 
   assert.match(out.hookSpecificOutput.additionalContext, /retrieved only/);
@@ -198,6 +206,7 @@ test("non-string prompt objects are not captured", async (t) => {
       client: makeFakeClient({}),
       stateDir: dir,
       config: safeConfig({ retrievalEnabled: false }),
+      logger: loggerFor([]),
     },
   );
 
@@ -267,4 +276,91 @@ test("metadata instructions precede retrieved memories with a blank line", async
   assert.match(context, /^Memory metadata coordination/);
   assert.match(context, /Unresolved configured fields:[\s\S]*\n\nRelevant long-term memories/);
   assert.ok(context.indexOf("set_memory_metadata") < context.indexOf("likes tea"));
+});
+
+test("capture state failure logs safely and does not block retrieval", async (t) => {
+  const dir = tmp(t);
+  fs.writeFileSync(path.join(dir, "capture-state.json"), "secret-capture-content");
+  const warnings = [];
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [{ unit: { text: "retrieval survives" }, score: 1 }] },
+  });
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "diagnose cluster alpha" },
+    { client, config: safeConfig(), logger: loggerFor(warnings), stateDir: dir },
+  );
+
+  assert.match(out.hookSpecificOutput.additionalContext, /retrieval survives/);
+  assert.deepEqual(warnings, ["safe writeback prompt capture failed"]);
+  assert.doesNotMatch(warnings.join("\n"), /secret|diagnose|cluster alpha/);
+});
+
+test("retrieval failure logs safely and preserves metadata instructions", async (t) => {
+  const dir = tmp(t);
+  const warnings = [];
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: new Error("secret-retrieval-detail"),
+  });
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "diagnose cluster alpha" },
+    { client, config: safeConfig(), logger: loggerFor(warnings), stateDir: dir },
+  );
+
+  assert.match(out.hookSpecificOutput.additionalContext, /set_memory_metadata/);
+  assert.deepEqual(warnings, ["automatic memory retrieval failed"]);
+  assert.doesNotMatch(warnings.join("\n"), /secret|diagnose|cluster alpha/);
+});
+
+test("safe mode warns without content when no trusted prompt is available", async (t) => {
+  const dir = tmp(t);
+  const warnings = [];
+
+  const out = await runRetrieve(
+    { session_id: "s1", transcript_path: "/content-must-not-appear" },
+    {
+      client: makeFakeClient({}),
+      config: safeConfig({ retrievalEnabled: false }),
+      logger: loggerFor(warnings),
+      stateDir: dir,
+    },
+  );
+
+  assert.equal(out, null);
+  assert.deepEqual(warnings, ["safe writeback skipped prompt capture: missing trusted prompt"]);
+  assert.doesNotMatch(warnings[0], /content-must-not-appear/);
+});
+
+test("oversized metadata instructions fail closed without blocking retrieval", async (t) => {
+  const dir = tmp(t);
+  const warnings = [];
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [{ unit: { text: "retrieval survives limit" }, score: 1 }] },
+  });
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "diagnose cluster alpha" },
+    {
+      client,
+      logger: loggerFor(warnings),
+      stateDir: dir,
+      config: safeConfig({
+        writeback: {
+          mode: "conversation",
+          dynamicMetadata: {
+            cluster: { description: "secret-description".repeat(1000), required: true },
+          },
+        },
+      }),
+    },
+  );
+
+  assert.match(out.hookSpecificOutput.additionalContext, /retrieval survives limit/);
+  assert.doesNotMatch(out.hookSpecificOutput.additionalContext, /Memory metadata coordination/);
+  assert.deepEqual(warnings, ["safe writeback prompt capture failed"]);
+  assert.doesNotMatch(warnings[0], /secret-description/);
 });

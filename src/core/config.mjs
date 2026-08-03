@@ -8,6 +8,7 @@ const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; 
 const str = (v) => { const s = v == null ? "" : String(v).trim(); return s || undefined; };
 const boundedInt = (v, d, min, max) => Math.max(min, Math.min(max, Math.trunc(num(v, d))));
 const utf8Bytes = (v) => Buffer.byteLength(String(v ?? ""), "utf8");
+const MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES = 512;
 
 function parseJsonObject(value, label) {
   if (value == null || value === "") return {};
@@ -36,6 +37,11 @@ function parseDynamicMetadata(value) {
     }
     const description = str(rawSpec.description);
     if (!description) throw new Error(`dynamic metadata ${key}.description is required`);
+    if (utf8Bytes(description) > MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES) {
+      throw new Error(
+        `dynamic metadata ${key}.description exceeds ${MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES} UTF-8 bytes`,
+      );
+    }
     const hasRequired = Object.hasOwn(rawSpec, "required");
     if (hasRequired && typeof rawSpec.required !== "boolean") {
       throw new Error(`dynamic metadata ${key}.required must be a boolean`);

@@ -93,6 +93,38 @@ test("tokens stay isolated while each session reuses its token and prompt sequen
   }
 });
 
+test("prompt state hardens its directory and files against a permissive umask", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const temporary = `${file}.tmp.${process.pid}`;
+  fs.chmodSync(dir, 0o777);
+  fs.writeFileSync(temporary, "{}", { mode: 0o666 });
+  fs.chmodSync(temporary, 0o666);
+
+  let modeAtSecretWrite;
+  const originalWriteFileSync = fs.writeFileSync;
+  fs.writeFileSync = function observePrivateWrite(target, ...args) {
+    modeAtSecretWrite = (typeof target === "number"
+      ? fs.fstatSync(target).mode
+      : fs.statSync(target).mode) & 0o777;
+    return Reflect.apply(originalWriteFileSync, this, [target, ...args]);
+  };
+  const previousUmask = process.umask(0);
+  try {
+    registerPrompt(dir, "s1", "secret prompt", { tokenFactory: () => "token" });
+  } finally {
+    process.umask(previousUmask);
+    fs.writeFileSync = originalWriteFileSync;
+  }
+
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(modeAtSecretWrite, 0o600);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, "secret prompt");
+});
+
 test("a token factory collision cannot cross-wire two sessions", (t) => {
   const dir = tmp(t);
   registerPrompt(dir, "s1", "one", { tokenFactory: () => "shared" });

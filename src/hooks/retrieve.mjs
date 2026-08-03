@@ -33,35 +33,47 @@ export async function runRetrieve(input, {
   const trustedPrompt = trustedPromptOf(input);
   const mode = config.writeback?.mode ?? "legacy_transcript";
   const safeMode = mode === "conversation" || mode === "assistant_output";
-  if (config.writebackEnabled !== false && safeMode && trustedPrompt.trim()) {
-    const sessionId = typeof input.session_id === "string" ? input.session_id.trim() : "";
-    if (sessionId) {
-      const registered = registerPrompt(
-        stateDir ?? defaultStateDir(),
-        sessionId,
-        trustedPrompt,
-      );
-      const instruction = metadataInstruction({
-        sessionToken: registered.token,
-        schema: config.writeback?.dynamicMetadata ?? {},
-        resolved: registered.metadata,
-      });
-      if (instruction) contexts.push(instruction);
+  if (config.writebackEnabled !== false && safeMode) {
+    if (!trustedPrompt.trim()) {
+      logger.warn("safe writeback skipped prompt capture: missing trusted prompt");
     } else {
-      logger.warn("safe writeback skipped prompt capture: missing session_id");
+      const sessionId = typeof input.session_id === "string" ? input.session_id.trim() : "";
+      if (!sessionId) {
+        logger.warn("safe writeback skipped prompt capture: missing session_id");
+      } else {
+        try {
+          const registered = registerPrompt(
+            stateDir ?? defaultStateDir(),
+            sessionId,
+            trustedPrompt,
+          );
+          const instruction = metadataInstruction({
+            sessionToken: registered.token,
+            schema: config.writeback?.dynamicMetadata ?? {},
+            resolved: registered.metadata,
+          });
+          if (instruction) contexts.push(instruction);
+        } catch {
+          logger.warn("safe writeback prompt capture failed");
+        }
+      }
     }
   }
 
   if (config.retrievalEnabled !== false) {
-    const query = queryOf(input);
-    if (query && query.length >= config.minQueryLength) {
-      await ensureMemoryStore(client, config);
-      const scope = readScope(config, {});
-      const { results } = await searchMemories(client, config, { query, scope });
-      if (results.length) {
-        logger.debug(`retrieved ${results.length} memories`);
-        contexts.push(formatResults(results, { includeScores: config.includeScores }));
+    try {
+      const query = queryOf(input);
+      if (query && query.length >= config.minQueryLength) {
+        await ensureMemoryStore(client, config);
+        const scope = readScope(config, {});
+        const { results } = await searchMemories(client, config, { query, scope });
+        if (results.length) {
+          logger.debug(`retrieved ${results.length} memories`);
+          contexts.push(formatResults(results, { includeScores: config.includeScores }));
+        }
       }
+    } catch {
+      logger.warn("automatic memory retrieval failed");
     }
   }
 

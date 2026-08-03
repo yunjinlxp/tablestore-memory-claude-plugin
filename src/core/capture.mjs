@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 export const MAX_ADD_MESSAGES = 20;
 export const MAX_ADD_BYTES = 32000;
+export const MAX_METADATA_INSTRUCTION_BYTES = 12 * 1024;
 
 const RESERVED_CHUNK_METADATA = ["chunk_group_id", "chunk_index", "chunk_count"];
 
@@ -215,7 +216,7 @@ export function metadataInstruction({ sessionToken, schema = {}, resolved = {} }
   const fields = missing.map(([key, spec]) =>
     `- ${key} (${spec?.required ? "required" : "optional"}): ${spec?.description ?? ""}`
   ).join("\n");
-  return [
+  const instruction = [
     "Memory metadata coordination (hidden operational context):",
     `Session token: ${sessionToken}`,
     "Call set_memory_metadata only when a value is supported by this conversation.",
@@ -223,4 +224,10 @@ export function metadataInstruction({ sessionToken, schema = {}, resolved = {} }
     "Unresolved configured fields:",
     fields,
   ].join("\n");
+  if (bytes(instruction) > MAX_METADATA_INSTRUCTION_BYTES) {
+    throw new RangeError(
+      `metadata instruction exceeds ${MAX_METADATA_INSTRUCTION_BYTES} UTF-8 bytes`,
+    );
+  }
+  return instruction;
 }

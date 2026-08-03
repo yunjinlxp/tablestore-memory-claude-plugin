@@ -277,3 +277,20 @@ test("metadata instruction treats prototype-named schema fields as unresolved", 
 
   assert.match(text, /__proto__.*literal special key/);
 });
+
+test("metadata instruction enforces a 12 KiB aggregate UTF-8 limit without truncation", () => {
+  const maxBytes = 12 * 1024;
+  const instructionFor = (description) => metadataInstruction({
+    sessionToken: "opaque",
+    schema: { cluster: { description, required: true } },
+    resolved: {},
+  });
+  const fixedBytes = Buffer.byteLength(instructionFor(""), "utf8");
+  const exact = instructionFor("x".repeat(maxBytes - fixedBytes));
+
+  assert.equal(Buffer.byteLength(exact, "utf8"), maxBytes);
+  assert.throws(
+    () => instructionFor("x".repeat(maxBytes - fixedBytes + 1)),
+    /metadata instruction exceeds 12288 UTF-8 bytes/i,
+  );
+});

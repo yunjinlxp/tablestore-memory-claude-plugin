@@ -177,6 +177,30 @@ test("validates dynamic metadata schemas and UTF-8 key limits", () => {
   assert.match(invalidJson.error, /valid JSON/i);
 });
 
+test("dynamic metadata descriptions are limited to 512 UTF-8 bytes", () => {
+  const exactDescription = `${"中".repeat(170)}ab`;
+  const accepted = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON: JSON.stringify({
+      cluster: { description: exactDescription },
+    }),
+  });
+  assert.equal(Buffer.byteLength(exactDescription, "utf8"), 512);
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.config.writeback.dynamicMetadata.cluster.description, exactDescription);
+
+  const rejected = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON: JSON.stringify({
+      cluster: { description: `${exactDescription}x` },
+    }),
+  });
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.error, /dynamic metadata cluster\.description.*512 UTF-8 bytes/i);
+});
+
 test("rejects duplicate normalized dynamic metadata keys", () => {
   const r = resolveConfig({
     ...base,
