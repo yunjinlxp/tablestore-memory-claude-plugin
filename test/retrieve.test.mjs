@@ -1,11 +1,35 @@
 // test/retrieve.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { runRetrieve } from "../src/hooks/retrieve.mjs";
+import { getCaptureSession } from "../src/core/capture-state.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 
 const config = { storeName: "s", appId: "a", tenantId: "t", agentId: "g",
-  searchTopK: 5, enableRerank: true, includeScores: true, minQueryLength: 6, autoCreateStore: true };
+  searchTopK: 5, enableRerank: true, includeScores: true, minQueryLength: 6,
+  autoCreateStore: true, writebackEnabled: false };
+
+const dynamicMetadata = {
+  cluster: { description: "current cluster", required: true },
+};
+
+function safeConfig(overrides = {}) {
+  return {
+    ...config,
+    writebackEnabled: true,
+    writeback: { mode: "conversation", dynamicMetadata },
+    ...overrides,
+  };
+}
+
+function tmp(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-ret-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
 
 test("returns additionalContext on hits", async () => {
   const client = makeFakeClient({
@@ -49,4 +73,198 @@ test("reads user_prompt fallback field", async () => {
   const client = makeFakeClient({ getMemoryStore: {}, searchMemories: { results: [{ unit: { text: "x" }, score: 1 }] } });
   const out = await runRetrieve({ user_prompt: "longer query here" }, { client, config });
   assert.ok(out.hookSpecificOutput.additionalContext);
+});
+
+test("safe mode records the exact trusted prompt and names unresolved metadata", async (t) => {
+  const dir = tmp(t);
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [] },
+  });
+  const prompt = "  diagnose cluster alpha\n";
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt },
+    {
+      client,
+      stateDir: dir,
+      config: safeConfig({
+        writeback: { mode: "assistant_output", dynamicMetadata },
+      }),
+    },
+  );
+
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, prompt);
+  assert.match(out.hookSpecificOutput.additionalContext, /set_memory_metadata/);
+  assert.match(out.hookSpecificOutput.additionalContext, /cluster.*required.*current cluster/);
+});
+
+test("eligible retrieval still searches without dynamic metadata in its request", async (t) => {
+  const dir = tmp(t);
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [{ unit: { text: "stored memory" }, score: 1 }] },
+  });
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "diagnose cluster alpha" },
+    { client, stateDir: dir, config: safeConfig() },
+  );
+
+  assert.match(out.hookSpecificOutput.additionalContext, /stored memory/);
+  const search = client.calls.find((call) => call.name === "searchMemories");
+  assert.ok(search);
+  assert.equal(Object.hasOwn(search.body, "metadata"), false);
+});
+
+test("short trusted prompts are captured and instructed without retrieval", async (t) => {
+  const dir = tmp(t);
+  const client = makeFakeClient({});
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "hi" },
+    { client, stateDir: dir, config: safeConfig() },
+  );
+
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, "hi");
+  assert.match(out.hookSpecificOutput.additionalContext, /set_memory_metadata/);
+  assert.equal(client.calls.length, 0);
+});
+
+test("transcript fallback is used for retrieval but never safe capture", async (t) => {
+  const dir = tmp(t);
+  const transcript = path.join(dir, "transcript.jsonl");
+  fs.writeFileSync(transcript, JSON.stringify({
+    type: "user",
+    message: { role: "user", content: "expanded Skill source from the transcript" },
+  }));
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [{ unit: { text: "retrieved only" }, score: 1 }] },
+  });
+
+  const out = await runRetrieve(
+    { session_id: "s1", transcript_path: transcript },
+    { client, stateDir: dir, config: safeConfig() },
+  );
+
+  assert.match(out.hookSpecificOutput.additionalContext, /retrieved only/);
+  assert.equal(getCaptureSession(dir, "s1").prompt, null);
+  const search = client.calls.find((call) => call.name === "searchMemories");
+  assert.equal(search.body.query, "expanded Skill source from the transcript");
+});
+
+test("disabled retrieval keeps metadata instructions without reading the transcript", async (t) => {
+  const dir = tmp(t);
+  const client = makeFakeClient({});
+  const input = { session_id: "s1", prompt: "diagnose cluster alpha" };
+  Object.defineProperty(input, "transcript_path", {
+    get() { throw new Error("transcript_path must not be read"); },
+  });
+
+  const out = await runRetrieve(input, {
+    client,
+    stateDir: dir,
+    config: safeConfig({ retrievalEnabled: false }),
+  });
+
+  assert.match(out.hookSpecificOutput.additionalContext, /set_memory_metadata/);
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, "diagnose cluster alpha");
+  assert.equal(client.calls.length, 0);
+});
+
+test("user_prompt is a trusted capture source", async (t) => {
+  const dir = tmp(t);
+
+  await runRetrieve(
+    { session_id: "s1", user_prompt: "trusted fallback prompt" },
+    {
+      client: makeFakeClient({}),
+      stateDir: dir,
+      config: safeConfig({ retrievalEnabled: false }),
+    },
+  );
+
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, "trusted fallback prompt");
+});
+
+test("non-string prompt objects are not captured", async (t) => {
+  const dir = tmp(t);
+  const prompt = { toString() { throw new Error("prompt must not be coerced"); } };
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt },
+    {
+      client: makeFakeClient({}),
+      stateDir: dir,
+      config: safeConfig({ retrievalEnabled: false }),
+    },
+  );
+
+  assert.equal(out, null);
+  assert.equal(getCaptureSession(dir, "s1").prompt, null);
+});
+
+test("missing session_id warns and skips capture without blocking retrieval", async (t) => {
+  const dir = tmp(t);
+  const warnings = [];
+  const logger = {
+    debug() {},
+    warn(message) { warnings.push(message); },
+    error() {},
+  };
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [{ unit: { text: "retrieved despite missing session" }, score: 1 }] },
+  });
+
+  const out = await runRetrieve(
+    { prompt: "diagnose cluster alpha" },
+    { client, config: safeConfig(), logger, stateDir: dir },
+  );
+
+  assert.match(out.hookSpecificOutput.additionalContext, /retrieved despite missing session/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /missing session_id/);
+  assert.equal(fs.existsSync(path.join(dir, "capture-state.json")), false);
+});
+
+test("empty dynamic metadata still records prompts and returns null without hits", async (t) => {
+  const dir = tmp(t);
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [] },
+  });
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "diagnose cluster alpha" },
+    {
+      client,
+      stateDir: dir,
+      config: safeConfig({
+        writeback: { mode: "conversation", dynamicMetadata: {} },
+      }),
+    },
+  );
+
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, "diagnose cluster alpha");
+  assert.equal(out, null);
+});
+
+test("metadata instructions precede retrieved memories with a blank line", async (t) => {
+  const dir = tmp(t);
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    searchMemories: { results: [{ unit: { text: "likes tea" }, score: 0.9 }] },
+  });
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "what do I like to drink" },
+    { client, stateDir: dir, config: safeConfig() },
+  );
+  const context = out.hookSpecificOutput.additionalContext;
+
+  assert.match(context, /^Memory metadata coordination/);
+  assert.match(context, /Unresolved configured fields:[\s\S]*\n\nRelevant long-term memories/);
+  assert.ok(context.indexOf("set_memory_metadata") < context.indexOf("likes tea"));
 });

@@ -7,29 +7,71 @@ import { readScope } from "../core/scope.mjs";
 import { ensureMemoryStore } from "../core/store.mjs";
 import { searchMemories, formatResults } from "../core/search.mjs";
 import { latestUserPrompt } from "../core/transcript.mjs";
+import { metadataInstruction } from "../core/capture.mjs";
+import { registerPrompt } from "../core/capture-state.mjs";
+import { stateDir as defaultStateDir } from "../core/state.mjs";
 
 function queryOf(input) {
-  let q = (input.prompt ?? input.user_prompt ?? "").trim();
+  let q = typeof input.prompt === "string"
+    ? input.prompt.trim()
+    : typeof input.user_prompt === "string" ? input.user_prompt.trim() : "";
   if (!q && input.transcript_path) {
     try { q = latestUserPrompt(fs.readFileSync(input.transcript_path, "utf8")); } catch { /* ignore */ }
   }
   return q;
 }
 
+function trustedPromptOf(input) {
+  if (typeof input.prompt === "string") return input.prompt;
+  if (typeof input.user_prompt === "string") return input.user_prompt;
+  return "";
+}
+
 // 纯逻辑：注入 client/config，返回钩子输出对象或 null。
-export async function runRetrieve(input, { client, config, logger = makeLogger() }) {
-  if (config.retrievalEnabled === false) return null;
-  const query = queryOf(input);
-  if (!query || query.length < config.minQueryLength) return null;
-  await ensureMemoryStore(client, config);
-  const scope = readScope(config, {});
-  const { results } = await searchMemories(client, config, { query, scope });
-  if (!results.length) return null;
-  logger.debug(`retrieved ${results.length} memories`);
+export async function runRetrieve(input, {
+  client, config, logger = makeLogger(), stateDir,
+}) {
+  const contexts = [];
+  const trustedPrompt = trustedPromptOf(input);
+  const mode = config.writeback?.mode ?? "legacy_transcript";
+  const safeMode = mode === "conversation" || mode === "assistant_output";
+  if (config.writebackEnabled !== false && safeMode && trustedPrompt.trim()) {
+    const sessionId = typeof input.session_id === "string" ? input.session_id.trim() : "";
+    if (sessionId) {
+      const registered = registerPrompt(
+        stateDir ?? defaultStateDir(),
+        sessionId,
+        trustedPrompt,
+      );
+      const instruction = metadataInstruction({
+        sessionToken: registered.token,
+        schema: config.writeback?.dynamicMetadata ?? {},
+        resolved: registered.metadata,
+      });
+      if (instruction) contexts.push(instruction);
+    } else {
+      logger.warn("safe writeback skipped prompt capture: missing session_id");
+    }
+  }
+
+  if (config.retrievalEnabled !== false) {
+    const query = queryOf(input);
+    if (query && query.length >= config.minQueryLength) {
+      await ensureMemoryStore(client, config);
+      const scope = readScope(config, {});
+      const { results } = await searchMemories(client, config, { query, scope });
+      if (results.length) {
+        logger.debug(`retrieved ${results.length} memories`);
+        contexts.push(formatResults(results, { includeScores: config.includeScores }));
+      }
+    }
+  }
+
+  if (!contexts.length) return null;
   return {
     hookSpecificOutput: {
       hookEventName: "UserPromptSubmit",
-      additionalContext: formatResults(results, { includeScores: config.includeScores }),
+      additionalContext: contexts.join("\n\n"),
     },
   };
 }
