@@ -35,7 +35,12 @@ function parseDynamicMetadata(value) {
     }
     const description = str(rawSpec.description);
     if (!description) throw new Error(`dynamic metadata ${key}.description is required`);
-    out[key] = { description, required: bool(rawSpec.required, false) };
+    Object.defineProperty(out, key, {
+      value: { description, required: bool(rawSpec.required, false) },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return out;
 }

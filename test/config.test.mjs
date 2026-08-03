@@ -177,6 +177,34 @@ test("validates dynamic metadata schemas and UTF-8 key limits", () => {
   assert.match(invalidJson.error, /valid JSON/i);
 });
 
+test("preserves __proto__ as an own dynamic metadata key", () => {
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON:
+      '{"__proto__":{"description":"prototype metadata","required":false}}',
+  });
+  assert.equal(r.ok, true);
+  assert.equal(Object.hasOwn(r.config.writeback.dynamicMetadata, "__proto__"), true);
+  assert.equal(Object.getPrototypeOf(r.config.writeback.dynamicMetadata), Object.prototype);
+  assert.deepEqual(r.config.writeback.dynamicMetadata.__proto__, {
+    description: "prototype metadata",
+    required: false,
+  });
+});
+
+test("rejects required __proto__ metadata with legacy transcript mode", () => {
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_WRITEBACK_MODE: "legacy_transcript",
+    TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON:
+      '{"__proto__":{"description":"prototype metadata","required":true}}',
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /required metadata.*legacy_transcript/i);
+});
+
 test("rejects required metadata with legacy transcript mode", () => {
   const r = resolveConfig({
     ...base,
