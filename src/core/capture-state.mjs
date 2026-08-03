@@ -3,8 +3,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { buildCapturedRecord } from "./capture.mjs";
 import {
+  CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES,
   MAX_CAPTURE_DATA_BYTES,
-  MAX_CAPTURE_PRECLAIM_BYTES,
   MAX_CAPTURE_STATE_BYTES,
   MAX_CONFIGURED_PENDING_BYTES,
   MAX_CONFIGURED_PENDING_RECORDS,
@@ -40,6 +40,7 @@ const PERSISTED_SESSION_FIELDS = new Set([
   "nextSequence",
   "prompt",
   "metadata",
+  "requiredMetadataKeys",
   "queue",
   "lastCapturedSequence",
   "uploadedRecords",
@@ -206,6 +207,31 @@ function normalizePersistedSession(
     }
   }
 
+  let requiredMetadataKeys = [];
+  if (Object.hasOwn(source, "requiredMetadataKeys")) {
+    if (!Array.isArray(source.requiredMetadataKeys)
+      || source.requiredMetadataKeys.length > MAX_METADATA_KEYS) {
+      throw invalidState(`${location}.requiredMetadataKeys must be a bounded array`);
+    }
+    const uniqueKeys = new Set();
+    for (let index = 0; index < source.requiredMetadataKeys.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        source.requiredMetadataKeys,
+        String(index),
+      );
+      if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")
+        || typeof descriptor.value !== "string" || !descriptor.value
+        || bytes(descriptor.value) > MAX_METADATA_KEY_BYTES
+        || uniqueKeys.has(descriptor.value)) {
+        throw invalidState(
+          `${location}.requiredMetadataKeys must contain unique bounded strings`,
+        );
+      }
+      uniqueKeys.add(descriptor.value);
+    }
+    requiredMetadataKeys = [...uniqueKeys];
+  }
+
   let queue = [];
   if (Object.hasOwn(source, "queue")) {
     if (!Array.isArray(source.queue)) throw invalidState(`${location}.queue must be an array`);
@@ -271,6 +297,7 @@ function normalizePersistedSession(
     nextSequence,
     prompt,
     metadata,
+    requiredMetadataKeys,
     queue,
     lastCapturedSequence,
     uploadedRecords: optionalCounter(source, "uploadedRecords", location),
@@ -383,20 +410,51 @@ function persistedCaptureRoot(root) {
   };
 }
 
-function writeCaptureRoot(dir, root, maxBytes = MAX_CAPTURE_STATE_BYTES) {
-  writeJson(fileOf(dir), persistedCaptureRoot(root), { maxBytes });
+function pendingRequiredMetadataReserve(root) {
+  let missingFields = 0;
+  const maximumReservableFields = Math.floor(
+    MAX_CAPTURE_DATA_BYTES / CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES,
+  );
+  for (const session of Object.values(root.sessions)) {
+    if (session.queue.length === 0) continue;
+    for (const key of session.requiredMetadataKeys) {
+      if (!Object.hasOwn(session.metadata, key)) {
+        missingFields += 1;
+        if (missingFields > maximumReservableFields) return MAX_CAPTURE_DATA_BYTES + 1;
+      }
+    }
+  }
+  return missingFields * CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES;
+}
+
+function writeCaptureRoot(
+  dir,
+  root,
+  maxBytes = MAX_CAPTURE_STATE_BYTES,
+  reservedBytes = 0,
+) {
+  writeJson(fileOf(dir), persistedCaptureRoot(root), {
+    maxBytes: Math.max(0, maxBytes - reservedBytes),
+  });
 }
 
 function mutate(
   dir,
   operation,
-  { maxBytes = MAX_CAPTURE_STATE_BYTES, onCapacity } = {},
+  {
+    maxBytes = MAX_CAPTURE_STATE_BYTES,
+    reservePendingMetadata = false,
+    onCapacity,
+  } = {},
 ) {
   return withStateLock(dir, () => {
     const root = readCaptureRoot(dir);
     const result = operation(root);
     try {
-      writeCaptureRoot(dir, root, maxBytes);
+      const reservedBytes = reservePendingMetadata
+        ? pendingRequiredMetadataReserve(root)
+        : 0;
+      writeCaptureRoot(dir, root, maxBytes, reservedBytes);
       return result;
     } catch (error) {
       if (!isStateSizeError(error) || typeof onCapacity !== "function") throw error;
@@ -406,6 +464,38 @@ function mutate(
       return capacityResult;
     }
   });
+}
+
+function mutateCaptureData(dir, operation, { onCapacity } = {}) {
+  return mutate(dir, operation, {
+    maxBytes: MAX_CAPTURE_DATA_BYTES,
+    reservePendingMetadata: true,
+    onCapacity,
+  });
+}
+
+function requiredMetadataKeysFromSchema(schema) {
+  if (schema == null || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new TypeError("metadata schema must be a bounded object");
+  }
+  const schemaKeys = Reflect.ownKeys(schema);
+  if (schemaKeys.length > MAX_METADATA_KEYS
+    || schemaKeys.some((key) => typeof key !== "string"
+      || !key || bytes(key) > MAX_METADATA_KEY_BYTES)) {
+    throw new TypeError("metadata schema keys must be bounded");
+  }
+  return schemaKeys.filter((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(schema, key);
+    return descriptor?.enumerable === true
+      && Object.hasOwn(descriptor, "value")
+      && descriptor.value?.required === true;
+  });
+}
+
+function synchronizeRequiredMetadataKeys(session, requiredMetadataKeys) {
+  if (requiredMetadataKeys !== undefined) {
+    session.requiredMetadataKeys = [...requiredMetadataKeys];
+  }
 }
 
 function pauseForGlobalCapacity(root, sessionId) {
@@ -433,6 +523,7 @@ export function registerPrompt(
   {
     tokenFactory = randomUUID,
     pendingMaxBytes = MAX_CONFIGURED_PENDING_BYTES,
+    metadataSchema,
   } = {},
 ) {
   validateSessionId(sessionId);
@@ -441,9 +532,13 @@ export function registerPrompt(
     || pendingMaxBytes > MAX_CONFIGURED_PENDING_BYTES) {
     throw new TypeError("pending prompt limit must be a bounded positive safe integer");
   }
+  const requiredMetadataKeys = metadataSchema === undefined
+    ? undefined
+    : requiredMetadataKeysFromSchema(metadataSchema);
   const content = String(prompt);
-  return mutate(dir, (root) => {
+  return mutateCaptureData(dir, (root) => {
     const session = sessionFrom(root, sessionId);
+    synchronizeRequiredMetadataKeys(session, requiredMetadataKeys);
     if (queueBytes(session.queue) + bytes(content) > pendingMaxBytes) {
       throw new RangeError("pending capture byte limit reached");
     }
@@ -479,7 +574,7 @@ export function registerPrompt(
       sequence: session.nextSequence,
       metadata: cloneJson(session.metadata),
     };
-  }, { maxBytes: MAX_CAPTURE_DATA_BYTES });
+  });
 }
 
 export function enqueueStandaloneOutput(
@@ -487,7 +582,7 @@ export function enqueueStandaloneOutput(
   sessionId,
   finalOutput,
   limits,
-  { capturedAt = Date.now() } = {},
+  { capturedAt = Date.now(), metadataSchema } = {},
 ) {
   validateSessionId(sessionId);
   if (typeof finalOutput !== "string") {
@@ -497,8 +592,12 @@ export function enqueueStandaloneOutput(
     throw new TypeError("standalone output must be a non-empty string");
   }
   const canonicalLimits = canonicalizeLimits(limits);
-  return mutate(dir, (root) => {
+  const requiredMetadataKeys = metadataSchema === undefined
+    ? undefined
+    : requiredMetadataKeysFromSchema(metadataSchema);
+  return mutateCaptureData(dir, (root) => {
     const session = sessionFrom(root, sessionId);
+    synchronizeRequiredMetadataKeys(session, requiredMetadataKeys);
     if (session.queue.length >= canonicalLimits.pendingMaxRecords) {
       session.capturePaused = true;
       root.sessions[sessionId] = session;
@@ -533,23 +632,14 @@ export function enqueueStandaloneOutput(
     root.sessions[sessionId] = session;
     return { ...queued, sequence };
   }, {
-    maxBytes: MAX_CAPTURE_DATA_BYTES,
     onCapacity: (root) => pauseForGlobalCapacity(root, sessionId),
   });
 }
 
 export function setMetadataByToken(dir, token, patch, schema) {
   validateSessionToken(token);
-  if (schema == null || typeof schema !== "object" || Array.isArray(schema)) {
-    throw new TypeError("metadata schema must be a bounded object");
-  }
-  const schemaKeys = Reflect.ownKeys(schema);
-  if (schemaKeys.length > MAX_METADATA_KEYS
-    || schemaKeys.some((key) => typeof key !== "string"
-      || !key || bytes(key) > MAX_METADATA_KEY_BYTES)) {
-    throw new TypeError("metadata schema keys must be bounded");
-  }
-  return mutate(dir, (root) => {
+  const requiredMetadataKeys = requiredMetadataKeysFromSchema(schema);
+  return mutateCaptureData(dir, (root) => {
     if (!Object.hasOwn(root.tokens, token)) {
       throw new Error("unknown or expired session token");
     }
@@ -562,6 +652,7 @@ export function setMetadataByToken(dir, token, patch, schema) {
     }
 
     const session = sessionFrom(root, sessionId);
+    synchronizeRequiredMetadataKeys(session, requiredMetadataKeys);
     const updates = [];
     for (const [key, rawValue] of Object.entries(patch)) {
       if (schema == null || typeof schema !== "object" || !Object.hasOwn(schema, key)) {
@@ -584,7 +675,7 @@ export function setMetadataByToken(dir, token, patch, schema) {
     for (const [key, value] of updates) session.metadata[key] = value;
     root.sessions[sessionId] = session;
     return { sessionId, metadata: cloneJson(session.metadata) };
-  }, { maxBytes: MAX_CAPTURE_PRECLAIM_BYTES });
+  });
 }
 
 function queueBytes(queue) {
@@ -898,12 +989,22 @@ function enqueueCanonicalRecord(session, record, limits) {
   return { accepted: true, duplicate: false };
 }
 
-export function enqueueRecord(dir, sessionId, record, limits) {
+export function enqueueRecord(
+  dir,
+  sessionId,
+  record,
+  limits,
+  { metadataSchema } = {},
+) {
   validateSessionId(sessionId);
   const canonicalRecord = canonicalizeRecord(record);
   const canonicalLimits = canonicalizeLimits(limits);
-  return mutate(dir, (root) => {
+  const requiredMetadataKeys = metadataSchema === undefined
+    ? undefined
+    : requiredMetadataKeysFromSchema(metadataSchema);
+  return mutateCaptureData(dir, (root) => {
     const session = sessionFrom(root, sessionId);
+    synchronizeRequiredMetadataKeys(session, requiredMetadataKeys);
     const queued = enqueueCanonicalRecord(session, canonicalRecord, canonicalLimits);
     if (queued.accepted
       && session.prompt?.sequence === canonicalRecord.sequence) {
@@ -912,7 +1013,6 @@ export function enqueueRecord(dir, sessionId, record, limits) {
     root.sessions[sessionId] = session;
     return queued;
   }, {
-    maxBytes: MAX_CAPTURE_DATA_BYTES,
     onCapacity: (root) => pauseForGlobalCapacity(root, sessionId),
   });
 }

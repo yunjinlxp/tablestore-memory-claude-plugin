@@ -148,22 +148,30 @@ test("capture data and absolute limits reserve proven operational headroom", () 
   assert.equal(MAX_CONFIGURED_PENDING_BYTES, 100 * 1024 * 1024);
   const expectedDataBytes = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
   const expectedHeadroomBytes = 512 * 1024;
-  const expectedPreclaimHeadroomBytes = 128 * 1024;
+  const expectedMetadataFieldReserveBytes = (6 * (64 + 1024)) + 128;
   const worstCaseBase64Bytes = 4 * Math.ceil(MAX_CONFIGURED_PENDING_BYTES / 3);
   const maxClaimGrowth = 100 * ((6 * 512) + 128);
-  const maxMetadataGrowth = 16 * ((6 * (64 + 1024)) + 128);
+  const maxMetadataGrowth = 16 * expectedMetadataFieldReserveBytes;
   const recoveryMarkersAndFormatting = 64 * 1024;
+  const maxKey = "\0".repeat(64);
+  const maxValue = "\0".repeat(1024);
+  const emptyMetadataJson = JSON.stringify({ metadata: {} }, null, 2);
+  const fullMetadataJson = JSON.stringify({ metadata: { [maxKey]: maxValue } }, null, 2);
+  const actualMaxFieldGrowth = Buffer.byteLength(fullMetadataJson, "utf8")
+    - Buffer.byteLength(emptyMetadataJson, "utf8");
 
   assert.equal(captureLimits.MAX_CAPTURE_DATA_BYTES, expectedDataBytes);
   assert.equal(
-    captureLimits.MAX_CAPTURE_PRECLAIM_BYTES,
-    expectedDataBytes + expectedPreclaimHeadroomBytes,
+    captureLimits.CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES,
+    expectedMetadataFieldReserveBytes,
   );
   assert.equal(captureLimits.CAPTURE_OPERATIONAL_HEADROOM_BYTES, expectedHeadroomBytes);
   assert.equal(MAX_CAPTURE_STATE_BYTES, expectedDataBytes + expectedHeadroomBytes);
-  assert.ok(maxMetadataGrowth <= expectedPreclaimHeadroomBytes);
+  assert.equal(Object.hasOwn(captureLimits, "MAX_CAPTURE_PRECLAIM_BYTES"), false);
+  assert.ok(actualMaxFieldGrowth <= expectedMetadataFieldReserveBytes);
+  assert.ok(maxMetadataGrowth <= 64 * 1024 * 1024);
   assert.ok(maxClaimGrowth + recoveryMarkersAndFormatting
-    <= expectedHeadroomBytes - expectedPreclaimHeadroomBytes);
+    <= expectedHeadroomBytes);
   assert.ok(worstCaseBase64Bytes + (64 * 1024 * 1024)
     <= captureLimits.MAX_CAPTURE_DATA_BYTES);
   assert.equal(Number.isSafeInteger(MAX_CAPTURE_STATE_BYTES), true);

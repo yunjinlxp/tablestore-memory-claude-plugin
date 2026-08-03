@@ -102,7 +102,9 @@ test("safe mode records the exact trusted prompt and names unresolved metadata",
     },
   );
 
-  assert.equal(getCaptureSession(dir, "s1").prompt.content, prompt);
+  const session = getCaptureSession(dir, "s1");
+  assert.equal(session.prompt.content, prompt);
+  assert.deepEqual(session.requiredMetadataKeys, ["cluster"]);
   assert.match(out.hookSpecificOutput.additionalContext, /set_memory_metadata/);
   assert.match(out.hookSpecificOutput.additionalContext, /cluster.*required.*current cluster/);
 });

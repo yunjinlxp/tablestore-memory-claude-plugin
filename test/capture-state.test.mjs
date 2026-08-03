@@ -1010,17 +1010,234 @@ test("global state capacity pauses an existing session without dropping its queu
   );
 });
 
+test("prompt and standalone data admissions charge pending required metadata reserve", (t) => {
+  const dataCap = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
+  const fieldReserve = (6 * (64 + 1024)) + 128;
+  const requiredSchema = {
+    cluster: { description: "cluster", required: true },
+  };
+  const metadataOptions = { metadataSchema: requiredSchema };
+  const registerDir = tmp(t);
+  const exactDir = tmp(t);
+  const overflowDir = tmp(t);
+  enqueueRecord(registerDir, "register", record("register:1"), limits, metadataOptions);
+  const registerFile = path.join(registerDir, "capture-state.json");
+  const beforeRegister = fs.readFileSync(registerFile, "utf8");
+  const encodedPrompt = Buffer.from("reserved-prompt", "utf8").toString("base64");
+  const encodedExact = Buffer.from("exact-standalone", "utf8").toString("base64");
+  const encodedOverflow = Buffer.from("overflow-standalone", "utf8").toString("base64");
+  const originalByteLength = Buffer.byteLength;
+  Buffer.byteLength = function forceDataAdmissionBoundaries(value, ...args) {
+    if (typeof value === "string" && value.includes('"version": 2')) {
+      if (value.includes(encodedPrompt)) return dataCap - fieldReserve + 1;
+      if (value.includes(encodedExact)) return dataCap - fieldReserve;
+      if (value.includes(encodedOverflow)) return dataCap - fieldReserve + 1;
+    }
+    return Reflect.apply(originalByteLength, this, [value, ...args]);
+  };
+
+  let exact;
+  let overflow;
+  try {
+    assert.throws(
+      () => registerPrompt(registerDir, "register", "reserved-prompt", {
+        tokenFactory: () => "register-token",
+        ...metadataOptions,
+      }),
+      (error) => error instanceof RangeError
+        && error.message === "local state JSON exceeds its durable size limit",
+    );
+    exact = captureState.enqueueStandaloneOutput(
+      exactDir,
+      "exact",
+      "exact-standalone",
+      limits,
+      metadataOptions,
+    );
+    overflow = captureState.enqueueStandaloneOutput(
+      overflowDir,
+      "overflow",
+      "overflow-standalone",
+      limits,
+      metadataOptions,
+    );
+  } finally {
+    Buffer.byteLength = originalByteLength;
+  }
+
+  assert.equal(fs.readFileSync(registerFile, "utf8"), beforeRegister);
+  assert.equal(getCaptureSession(registerDir, "register").prompt, null);
+  assert.deepEqual(exact, { accepted: true, duplicate: false, sequence: 1 });
+  assert.deepEqual(overflow, {
+    accepted: false,
+    reason: "pending state limit reached",
+  });
+  assert.deepEqual(getCaptureSession(exactDir, "exact").requiredMetadataKeys, ["cluster"]);
+  assert.equal(getCaptureSession(overflowDir, "overflow").queue.length, 0);
+});
+
+test("required metadata reserve follows missing fields across sessions and releases on drain", (t) => {
+  const dir = tmp(t);
+  const dataCap = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
+  const absoluteCap = dataCap + (512 * 1024);
+  const fieldReserve = (6 * (64 + 1024)) + 128;
+  const roomyLimits = { pendingMaxRecords: 200, pendingMaxBytes: 100000 };
+  const requiredSchema = Object.fromEntries(
+    Array.from({ length: 16 }, (_, index) => [
+      `field-${index}`,
+      { description: `field ${index}`, required: true },
+    ]),
+  );
+  const maxValue = "\0".repeat(1024);
+  const metadataOptions = { metadataSchema: requiredSchema };
+
+  registerPrompt(dir, "s1", "prompt", {
+    tokenFactory: () => "reserve-token-1",
+    pendingMaxBytes: roomyLimits.pendingMaxBytes,
+    ...metadataOptions,
+  });
+  registerPrompt(dir, "s2", "prompt", {
+    tokenFactory: () => "reserve-token-2",
+    pendingMaxBytes: roomyLimits.pendingMaxBytes,
+    ...metadataOptions,
+  });
+  for (let sequence = 1; sequence <= 100; sequence += 1) {
+    assert.equal(enqueueRecord(
+      dir,
+      "s1",
+      record(`s1:${sequence}`, "x"),
+      roomyLimits,
+      metadataOptions,
+    ).accepted, true);
+  }
+  assert.equal(enqueueRecord(
+    dir,
+    "s2",
+    record("s2:1", "retained"),
+    roomyLimits,
+    metadataOptions,
+  ).accepted, true);
+
+  const originalByteLength = Buffer.byteLength;
+  let phase = "metadata";
+  Buffer.byteLength = function forceExactEffectiveUsage(value, ...args) {
+    if (typeof value === "string" && value.includes('"version": 2')) {
+      if (phase === "metadata" && value.includes('"metadata": {')) {
+        const persisted = JSON.parse(value);
+        const missing = ["s1", "s2"].reduce((total, sessionId) => total
+          + Object.keys(requiredSchema).filter((key) =>
+            !Object.hasOwn(persisted.sessions[sessionId].metadata, key)).length, 0);
+        return dataCap - (missing * fieldReserve);
+      }
+      if (phase === "claim" && value.includes('"claimId": "reserve-drain-claim"')) {
+        return absoluteCap;
+      }
+    }
+    return Reflect.apply(originalByteLength, this, [value, ...args]);
+  };
+
+  let claimed;
+  try {
+    for (let index = 0; index < 20; index += 1) {
+      const sessionNumber = (index % 2) + 1;
+      const key = `field-${Math.floor(index / 2)}`;
+      const result = setMetadataByToken(
+        dir,
+        `reserve-token-${sessionNumber}`,
+        { [key]: maxValue },
+        requiredSchema,
+      );
+      assert.equal(Object.keys(result.metadata).length, Math.floor(index / 2) + 1);
+    }
+    assert.equal(requiredMetadataReady(getCaptureSession(dir, "s1"), requiredSchema), false);
+    assert.equal(requiredMetadataReady(getCaptureSession(dir, "s2"), requiredSchema), false);
+
+    const completionPatch = Object.fromEntries(
+      Array.from({ length: 6 }, (_, index) => [`field-${index + 10}`, maxValue]),
+    );
+    setMetadataByToken(dir, "reserve-token-1", completionPatch, requiredSchema);
+    assert.equal(requiredMetadataReady(getCaptureSession(dir, "s1"), requiredSchema), true);
+
+    phase = "claim";
+    claimed = claimRecords(dir, "s1", {
+      claimId: "reserve-drain-claim",
+      now: 1000,
+      claimTtlMs: 100,
+      maxRecords: 100,
+    });
+  } finally {
+    Buffer.byteLength = originalByteLength;
+  }
+
+  assert.equal(claimed.records.length, 100);
+  const acknowledgedIds = claimed.records.flatMap((item) =>
+    item.messages.map(({ messageId }) => messageId));
+  assert.deepEqual(
+    acknowledgeMessages(dir, "s1", "reserve-drain-claim", acknowledgedIds),
+    { completedRecords: 100, uploadedRecords: 100 },
+  );
+  assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
+  assert.equal(Object.keys(getCaptureSession(dir, "s1").metadata).length, 16);
+  assert.equal(Object.keys(getCaptureSession(dir, "s2").metadata).length, 10);
+  const retainedBytes = fs.statSync(path.join(dir, "capture-state.json")).size;
+  assert.ok(retainedBytes + (6 * fieldReserve) <= dataCap);
+
+  const s2Claim = claimRecords(dir, "s2", {
+    claimId: "queue-empty-claim",
+    now: 2000,
+    claimTtlMs: 100,
+  });
+  acknowledgeMessages(
+    dir,
+    "s2",
+    "queue-empty-claim",
+    s2Claim.records.flatMap((item) => item.messages.map(({ messageId }) => messageId)),
+  );
+  Buffer.byteLength = function forceQueueEmptyDataBoundary(value, ...args) {
+    if (typeof value === "string"
+      && value.includes('"version": 2')
+      && value.includes('"content": "YWZ0ZXItZHJhaW4="')) {
+      return dataCap;
+    }
+    return Reflect.apply(originalByteLength, this, [value, ...args]);
+  };
+  try {
+    registerPrompt(dir, "s2", "after-drain", {
+      pendingMaxBytes: roomyLimits.pendingMaxBytes,
+      ...metadataOptions,
+    });
+  } finally {
+    Buffer.byteLength = originalByteLength;
+  }
+
+  const persisted = JSON.parse(fs.readFileSync(path.join(dir, "capture-state.json"), "utf8"));
+  assert.deepEqual(persisted.sessions.s1.requiredMetadataKeys, Object.keys(requiredSchema));
+  assert.deepEqual(persisted.sessions.s2.requiredMetadataKeys, Object.keys(requiredSchema));
+});
+
 test("operational headroom drains 100 records after exact data-cap admission", (t) => {
   const dir = tmp(t);
   const dataCap = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
   const absoluteCap = dataCap + (512 * 1024);
+  const fieldReserve = (6 * (64 + 1024)) + 128;
   const roomyLimits = { pendingMaxRecords: 200, pendingMaxBytes: 100000 };
-  const recoverySchema = {
-    cluster: { description: "required recovery metadata", required: true },
+  const recoverySchema = Object.fromEntries(
+    Array.from({ length: 16 }, (_, index) => [
+      `required-${index}`,
+      { description: `required recovery metadata ${index}`, required: true },
+    ]),
+  );
+  const firstCompletion = Object.fromEntries(
+    Object.keys(recoverySchema).map((key) => [key, "\0".repeat(1024)]),
+  );
+  const secondCompletion = {
+    ...firstCompletion,
+    "required-0": "second-metadata-secret-canary",
   };
   registerPrompt(dir, "s1", "prompt", {
     tokenFactory: () => "headroom-token",
     pendingMaxBytes: roomyLimits.pendingMaxBytes,
+    metadataSchema: recoverySchema,
   });
   for (let sequence = 1; sequence < 100; sequence += 1) {
     assert.equal(enqueueRecord(
@@ -1028,30 +1245,39 @@ test("operational headroom drains 100 records after exact data-cap admission", (
       "s1",
       record(`s1:${sequence}`, "x"),
       roomyLimits,
+      { metadataSchema: recoverySchema },
     ).accepted, true);
   }
-  enqueueRecord(dir, "s2", record("s2:1", "retained"), roomyLimits);
   registerPrompt(dir, "s2", "second prompt", {
     tokenFactory: () => "headroom-token-2",
     pendingMaxBytes: roomyLimits.pendingMaxBytes,
+    metadataSchema: recoverySchema,
   });
+  enqueueRecord(
+    dir,
+    "s2",
+    record("s2:1", "retained"),
+    roomyLimits,
+    { metadataSchema: recoverySchema },
+  );
 
   const file = path.join(dir, "capture-state.json");
   const originalByteLength = Buffer.byteLength;
-  const preclaimCap = dataCap + (128 * 1024);
   let phase = "data-exact";
   Buffer.byteLength = function forceBoundaries(value, ...args) {
     if (typeof value === "string") {
-      if (phase === "data-exact" && value.includes('"id": "s1:100"')) return dataCap;
-      if (phase === "data-overflow" && value.includes('"id": "s1:101"')) {
-        return dataCap + 1;
+      if (phase === "data-exact" && value.includes('"id": "s1:100"')) {
+        return dataCap - (32 * fieldReserve);
       }
-      if (phase === "metadata" && value.includes('"cluster": "ready"')) {
-        return dataCap + 1000;
+      if (phase === "data-overflow" && value.includes('"id": "s1:101"')) {
+        return dataCap - (32 * fieldReserve) + 1;
+      }
+      if (phase === "metadata" && value.includes('"required-15"')) {
+        return dataCap - (16 * fieldReserve);
       }
       if (phase === "metadata-overflow"
-        && value.includes('"cluster": "second-metadata-secret-canary"')) {
-        return preclaimCap + 1;
+        && value.includes('"required-0": "second-metadata-secret-canary"')) {
+        return dataCap + 1;
       }
       if (phase === "absolute-overflow"
         && value.includes('"claimId": "claim-overflow-secret-canary"')) {
@@ -1080,7 +1306,7 @@ test("operational headroom drains 100 records after exact data-cap admission", (
     setMetadataByToken(
       dir,
       "headroom-token",
-      { cluster: "ready" },
+      firstCompletion,
       recoverySchema,
     );
 
@@ -1090,7 +1316,7 @@ test("operational headroom drains 100 records after exact data-cap admission", (
       () => setMetadataByToken(
         dir,
         "headroom-token-2",
-        { cluster: "second-metadata-secret-canary" },
+        secondCompletion,
         recoverySchema,
       ),
       (error) => error instanceof RangeError
@@ -1148,28 +1374,163 @@ test("operational headroom drains 100 records after exact data-cap admission", (
   );
   assert.equal(getCaptureSession(dir, "s1").capturePaused, false);
   assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
-  assert.deepEqual(
-    setMetadataByToken(
-      dir,
-      "headroom-token-2",
-      { cluster: "second-metadata-secret-canary" },
-      recoverySchema,
-    ),
-    {
-      sessionId: "s2",
-      metadata: { cluster: "second-metadata-secret-canary" },
-    },
+  const secondMetadata = setMetadataByToken(
+    dir,
+    "headroom-token-2",
+    secondCompletion,
+    recoverySchema,
   );
+  assert.equal(secondMetadata.sessionId, "s2");
+  assert.equal(Object.keys(secondMetadata.metadata).length, 16);
+  assert.equal(secondMetadata.metadata["required-0"], "second-metadata-secret-canary");
   assert.equal(enqueueRecord(
     dir,
     "s1",
     record("s1:101", "resumed"),
     roomyLimits,
+    { metadataSchema: recoverySchema },
   ).accepted, true);
   assert.deepEqual(getCaptureSession(dir, "s2").queue.map(({ id }) => id), ["s2:1"]);
 });
 
-test("legacy v1 recovery mutation may migrate within operational headroom", (t) => {
+test("metadata without a matching required reserve cannot consume recovery headroom", (t) => {
+  const dataCap = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
+  const required = {
+    cluster: { description: "cluster", required: true },
+  };
+  const readyWithOptional = {
+    ...required,
+    kind: { description: "kind", required: false },
+  };
+  const optionalOnly = {
+    kind: { description: "kind", required: false },
+  };
+  const twoRequired = {
+    cluster: { description: "cluster", required: true },
+    region: { description: "region", required: true },
+  };
+  const cases = [];
+
+  const noQueueDir = tmp(t);
+  registerPrompt(noQueueDir, "no-queue", "prompt", {
+    tokenFactory: () => "no-queue-token",
+    metadataSchema: required,
+  });
+  cases.push({
+    dir: noQueueDir,
+    sessionId: "no-queue",
+    token: "no-queue-token",
+    patch: { cluster: "metadata-headroom-secret-canary-no-queue" },
+    schema: required,
+  });
+
+  const readyDir = tmp(t);
+  registerPrompt(readyDir, "ready", "prompt", {
+    tokenFactory: () => "ready-token",
+    metadataSchema: readyWithOptional,
+  });
+  setMetadataByToken(readyDir, "ready-token", { cluster: "fixed" }, readyWithOptional);
+  enqueueRecord(
+    readyDir,
+    "ready",
+    record("ready:1"),
+    limits,
+    { metadataSchema: readyWithOptional },
+  );
+  cases.push({
+    dir: readyDir,
+    sessionId: "ready",
+    token: "ready-token",
+    patch: { kind: "metadata-headroom-secret-canary-ready" },
+    schema: readyWithOptional,
+  });
+
+  const optionalDir = tmp(t);
+  registerPrompt(optionalDir, "optional", "prompt", {
+    tokenFactory: () => "optional-token",
+    metadataSchema: optionalOnly,
+  });
+  enqueueRecord(
+    optionalDir,
+    "optional",
+    record("optional:1"),
+    limits,
+    { metadataSchema: optionalOnly },
+  );
+  cases.push({
+    dir: optionalDir,
+    sessionId: "optional",
+    token: "optional-token",
+    patch: { kind: "metadata-headroom-secret-canary-optional" },
+    schema: optionalOnly,
+  });
+
+  const partialDir = tmp(t);
+  registerPrompt(partialDir, "partial", "prompt", {
+    tokenFactory: () => "partial-token",
+    metadataSchema: twoRequired,
+  });
+  enqueueRecord(
+    partialDir,
+    "partial",
+    record("partial:1"),
+    limits,
+    { metadataSchema: twoRequired },
+  );
+  cases.push({
+    dir: partialDir,
+    sessionId: "partial",
+    token: "partial-token",
+    patch: { cluster: "metadata-headroom-secret-canary-partial" },
+    schema: twoRequired,
+  });
+
+  const originalByteLength = Buffer.byteLength;
+  Buffer.byteLength = function forceMetadataPastDataCap(value, ...args) {
+    if (typeof value === "string" && value.includes('"version": 2')) {
+      if (value.includes("metadata-headroom-secret-canary")) return dataCap + 1;
+      if (value.includes('"cluster": "exact-data-boundary"')) return dataCap;
+    }
+    return Reflect.apply(originalByteLength, this, [value, ...args]);
+  };
+
+  try {
+    for (const { dir, sessionId, token, patch, schema: currentSchema } of cases) {
+      const file = path.join(dir, "capture-state.json");
+      const before = fs.readFileSync(file, "utf8");
+      const canary = Object.values(patch)[0];
+      assert.throws(
+        () => setMetadataByToken(dir, token, patch, currentSchema),
+        (error) => error instanceof RangeError
+          && error.message === "local state JSON exceeds its durable size limit"
+          && !error.stack.includes(canary),
+      );
+      assert.equal(fs.readFileSync(file, "utf8"), before);
+      assert.equal(
+        Object.values(getCaptureSession(dir, sessionId).metadata).includes(canary),
+        false,
+      );
+    }
+
+    assert.deepEqual(
+      setMetadataByToken(
+        noQueueDir,
+        "no-queue-token",
+        { cluster: "exact-data-boundary" },
+        required,
+      ).metadata,
+      { cluster: "exact-data-boundary" },
+    );
+  } finally {
+    Buffer.byteLength = originalByteLength;
+  }
+
+  assert.deepEqual(getCaptureSession(readyDir, "ready").metadata, { cluster: "fixed" });
+  assert.deepEqual(getCaptureSession(optionalDir, "optional").metadata, {});
+  assert.deepEqual(getCaptureSession(partialDir, "partial").metadata, {});
+});
+
+test("legacy v1 metadata migration fits within the reserved data budget", (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "capture-state.json");
   const dataCap = (2 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024);
@@ -1197,7 +1558,7 @@ test("legacy v1 recovery mutation may migrate within operational headroom", (t) 
     if (typeof value === "string"
       && value.includes('"version": 2')
       && value.includes('"cluster": "ready"')) {
-      return dataCap + 1;
+      return dataCap;
     }
     return Reflect.apply(originalByteLength, this, [value, ...args]);
   };
@@ -1664,6 +2025,17 @@ test("malformed persisted roots, sessions, counters, metadata, and token mapping
     { ...seed, sessions: { s1: { ...seed.sessions.s1, nextSequence: -1 } } },
     { ...seed, sessions: { s1: { ...seed.sessions.s1, uploadedRecords: "1" } } },
     { ...seed, sessions: { s1: { ...seed.sessions.s1, metadata: { cluster: 1 } } } },
+    { ...seed, sessions: { s1: { ...seed.sessions.s1, requiredMetadataKeys: {} } } },
+    {
+      ...seed,
+      sessions: {
+        s1: {
+          ...seed.sessions.s1,
+          requiredMetadataKeys: Array.from({ length: 17 }, (_, index) => `key-${index}`),
+        },
+      },
+    },
+    { ...seed, sessions: { s1: { ...seed.sessions.s1, requiredMetadataKeys: ["x", "x"] } } },
     { ...seed, sessions: { s1: { ...seed.sessions.s1, queue: [null] } } },
     { ...seed, tokens: { ghost: "missing-session" } },
     {
@@ -1704,6 +2076,7 @@ test("valid persisted sessions with missing optional fields are normalized", (t)
     nextSequence: 2,
     prompt: { sequence: 2, content: "older prompt", capturedAt: 10 },
     metadata: {},
+    requiredMetadataKeys: [],
     queue: [record("older:1")],
     lastCapturedSequence: 1,
     uploadedRecords: 0,

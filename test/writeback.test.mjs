@@ -1269,6 +1269,7 @@ test("required metadata delays consecutive outputs then flushes all records in o
   assert.equal(client.calls.filter((call) => call.name === "addMemories").length, 0);
   assert.equal(client.calls.length, 0);
   assert.equal(getCaptureSession(dir, "s1").queue.length, 2);
+  assert.deepEqual(getCaptureSession(dir, "s1").requiredMetadataKeys, ["cluster"]);
 
   setMetadataByToken(dir, first.token, { cluster: "cluster-a" }, schema);
   registerPrompt(dir, "s1", "u3");

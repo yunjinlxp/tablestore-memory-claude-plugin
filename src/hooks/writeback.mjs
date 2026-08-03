@@ -318,6 +318,7 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
   }
 
   const limits = pendingLimits(config);
+  const schema = config.writeback.dynamicMetadata ?? {};
   let enqueueCurrent;
   if (pairedPrompt) {
     enqueueCurrent = () => ({ accepted: true, duplicate: true });
@@ -328,7 +329,7 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
       sessionId,
       finalOutput,
       limits,
-      { capturedAt },
+      { capturedAt, metadataSchema: schema },
     );
   } else {
     const record = buildCapturedRecord({
@@ -342,13 +343,18 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
       logger.warn("safe writeback skipped: invalid trusted capture");
       return;
     }
-    enqueueCurrent = () => enqueueRecord(dir, sessionId, record, limits);
+    enqueueCurrent = () => enqueueRecord(
+      dir,
+      sessionId,
+      record,
+      limits,
+      { metadataSchema: schema },
+    );
   }
 
   let queued = enqueueCurrent();
   if (!queued.accepted) {
     const pending = getCaptureSession(dir, sessionId);
-    const schema = config.writeback.dynamicMetadata ?? {};
     if (requiredMetadataReady(pending, schema)) {
       const recoveryScope = writeScope(config, { sessionId });
       try {
@@ -377,7 +383,6 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
   }
 
   const pending = getCaptureSession(dir, sessionId);
-  const schema = config.writeback.dynamicMetadata ?? {};
   if (!requiredMetadataReady(pending, schema)) return;
 
   const scope = writeScope(config, { sessionId });
