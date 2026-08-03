@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { cmdSearch, cmdAdd, cmdDoctor, cmdDream } from "../bin/cli.mjs";
+import { cmdSearch, cmdAdd, cmdDoctor, cmdDream, main } from "../bin/cli.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 
 const config = { storeName: "s", appId: "a", tenantId: "t", agentId: "g",
@@ -19,7 +19,7 @@ function tmp(t) {
   return dir;
 }
 
-function runCli(t, args) {
+function runCli(t, args, { scenario = "ok" } = {}) {
   const home = tmp(t);
   const callsFile = path.join(home, "calls.jsonl");
   const loaderPath = path.join(home, "client-loader.mjs");
@@ -36,13 +36,25 @@ function runCli(t, args) {
             process.env.TEST_CLI_CALLS_FILE,
             JSON.stringify({ name, body }) + "\\\\n",
           );
+          const failure = () => {
+            const error = new Error(
+              "cli-sdk-canary cli-secret-canary cli-instructions-canary",
+            );
+            error.code = process.env.TEST_CLI_SCENARIO === "store" ? "401" : "ECONNRESET";
+            return error;
+          };
           export async function createClient() {
             record("createClient");
             return {
-              async getMemoryStore(body) { record("getMemoryStore", body); return {}; },
+              async getMemoryStore(body) {
+                record("getMemoryStore", body);
+                if (process.env.TEST_CLI_SCENARIO === "store") throw failure();
+                return {};
+              },
               async createMemoryStore(body) { record("createMemoryStore", body); return {}; },
               async createMemoryDreamTask(body) {
                 record("createMemoryDreamTask", body);
+                if (process.env.TEST_CLI_SCENARIO === "dream") throw failure();
                 return { dreamId: "dream-1", status: "queued" };
               },
             };
@@ -69,6 +81,7 @@ function runCli(t, args) {
       TABLESTORE_MEMORY_API_KEY: "cli-secret-canary",
       TEST_CLIENT_MODULE_URL: clientModuleUrl,
       TEST_CLI_CALLS_FILE: callsFile,
+      TEST_CLI_SCENARIO: scenario,
     },
   });
   const calls = fs.existsSync(callsFile)
@@ -122,6 +135,7 @@ test("cmdDream creates one-call profile task for tenant scope", async () => {
 });
 
 test("cmdDream validates explicit controls before store calls and preserves wait type", async () => {
+  let index = 0;
   for (const [args, pattern] of [
     [{ "task-type": "other" }, /task type/i],
     [{ instructions: "中".repeat(1334) }, /4000 UTF-8 bytes/i],
@@ -132,9 +146,128 @@ test("cmdDream validates explicit controls before store calls and preserves wait
       getMemoryStore: {},
       createMemoryDreamTask: { dreamId: "unexpected" },
     });
-    await assert.rejects(() => cmdDream(args, { client, config }), pattern);
+    const invalidConfig = { ...config, storeName: `cli-invalid-control-${index++}` };
+    await assert.rejects(() => cmdDream(args, { client, config: invalidConfig }), pattern);
     assert.equal(client.calls.length, 0);
   }
+});
+
+test("cmdDream rejects argument accessors without invoking them or the store", async () => {
+  const values = new Map([
+    ["task-type", "skill"],
+    ["instructions", "extract a skill"],
+    ["apply-mode", "proposal"],
+    ["wait", false],
+    ["uid", "alice"],
+  ]);
+  let index = 0;
+  for (const [key, value] of values) {
+    let getterCalls = 0;
+    const args = {};
+    Object.defineProperty(args, key, {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return value;
+      },
+    });
+    const client = makeFakeClient({
+      getMemoryStore: {},
+      createMemoryDreamTask: { dreamId: "unexpected" },
+    });
+
+    await assert.rejects(
+      () => cmdDream(args, {
+        client,
+        config: { ...config, storeName: `cli-accessor-${index++}` },
+      }),
+      /data property/i,
+    );
+    assert.equal(getterCalls, 0);
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("cmdDream preserves explicit undefined controls for strict validation", async () => {
+  let index = 0;
+  for (const key of ["task-type", "instructions", "apply-mode", "wait"]) {
+    const args = { [key]: undefined };
+    const client = makeFakeClient({
+      getMemoryStore: {},
+      createMemoryDreamTask: { dreamId: "unexpected" },
+    });
+
+    await assert.rejects(() => cmdDream(args, {
+      client,
+      config: { ...config, storeName: `cli-undefined-${index++}` },
+    }));
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("cmdDream rejects inherited, symbol, non-enumerable, and non-plain arguments", async () => {
+  const inherited = Object.create({ "task-type": "skill" });
+  const symbol = { "task-type": "skill", [Symbol("canary")]: true };
+  const nonEnumerable = {};
+  Object.defineProperty(nonEnumerable, "task-type", {
+    value: "skill",
+    enumerable: false,
+  });
+  let index = 0;
+  for (const args of [inherited, symbol, nonEnumerable, new (class DreamArgs {})()]) {
+    const client = makeFakeClient({
+      getMemoryStore: {},
+      createMemoryDreamTask: { dreamId: "unexpected" },
+    });
+
+    await assert.rejects(() => cmdDream(args, {
+      client,
+      config: { ...config, storeName: `cli-shape-${index++}` },
+    }));
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("cmdDream accepts null-prototype arguments", async () => {
+  const args = Object.assign(Object.create(null), {
+    uid: "alice",
+    "task-type": "skill",
+    instructions: "extract a skill",
+  });
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    createMemoryDreamTask: { dreamId: "null-prototype", status: "queued" },
+  });
+
+  await cmdDream(args, {
+    client,
+    config: { ...config, storeName: "cli-null-prototype" },
+  });
+  assert.equal(
+    client.calls.find(({ name }) => name === "createMemoryDreamTask").body.taskType,
+    "skill",
+  );
+});
+
+test("main returns immediately when a stubbed process.exit handles an invalid command", async () => {
+  const originalExit = process.exit;
+  const originalWrite = process.stderr.write;
+  const exits = [];
+  let stderr = "";
+  process.exit = (code) => { exits.push(code); };
+  process.stderr.write = (chunk) => {
+    stderr += chunk;
+    return true;
+  };
+  try {
+    await main(["invalid-command"]);
+  } finally {
+    process.exit = originalExit;
+    process.stderr.write = originalWrite;
+  }
+
+  assert.deepEqual(exits, [1]);
+  assert.equal(stderr, "usage: tablestore-memory <search|add|doctor|dream> [args]\n");
 });
 
 for (const [name, args, expected] of [
@@ -174,6 +307,23 @@ test("CLI accepts exactly 4000 UTF-8 instruction bytes", (t) => {
     instructions,
   });
 });
+
+for (const [scenario, category] of [["store", "auth"], ["dream", "network"]]) {
+  test(`CLI sanitizes ${scenario} failures to a safe Dream category`, (t) => {
+    const result = runCli(t, [
+      "--task-type", "skill",
+      "--instructions", "cli-instructions-canary",
+    ], { scenario });
+
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, `tablestore-memory-cli: dream failed: ${category}\n`);
+    assert.doesNotMatch(
+      `${result.stdout}${result.stderr}`,
+      /cli-(?:sdk|secret|instructions|endpoint|instance)-canary/,
+    );
+  });
+}
 
 test("dream command documents task overrides and memory-only apply mode", () => {
   const document = fs.readFileSync(

@@ -97,6 +97,22 @@ function optionalDataProperty(source, key, location) {
   return descriptor.value;
 }
 
+export function canonicalDreamArguments(args) {
+  assertPlainObject(args, "Dream arguments");
+  const output = Object.create(null);
+  for (const key of Reflect.ownKeys(args)) {
+    if (typeof key !== "string") {
+      throw new TypeError("Dream arguments must not contain symbol fields");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(args, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`Dream argument ${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+
 export function validateDreamOptions(options) {
   const requested = dreamOptions(options);
   if (Object.hasOwn(requested, "taskType")) dreamTaskType(requested.taskType);

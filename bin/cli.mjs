@@ -8,7 +8,12 @@ import { readScope, writeScope } from "../src/core/scope.mjs";
 import { ensureMemoryStore } from "../src/core/store.mjs";
 import { searchMemories, formatResults } from "../src/core/search.mjs";
 import { addMemories } from "../src/core/add.mjs";
-import { runDream, validateDreamOptions } from "../src/core/dream.mjs";
+import {
+  canonicalDreamArguments,
+  runDream,
+  validateDreamOptions,
+} from "../src/core/dream.mjs";
+import { safeErrorCategory } from "../src/core/error-category.mjs";
 
 const RUN_ID = () => `cli-${process.pid}-${Math.floor(Date.now() / 1000)}`;
 const DREAM_ARGUMENT_ERRORS = new Map([
@@ -21,12 +26,13 @@ const DREAM_ARGUMENT_ERRORS = new Map([
 ]);
 
 function dreamOptionsFromArgs(args) {
+  const values = canonicalDreamArguments(args);
   const options = {};
-  if (args["task-type"] !== undefined) options.taskType = args["task-type"];
-  if (args.instructions !== undefined) options.instructions = args.instructions;
-  if (args["apply-mode"] !== undefined) options.applyMode = args["apply-mode"];
-  if (args.wait !== undefined) options.wait = args.wait;
-  return validateDreamOptions(options);
+  if (Object.hasOwn(values, "task-type")) options.taskType = values["task-type"];
+  if (Object.hasOwn(values, "instructions")) options.instructions = values.instructions;
+  if (Object.hasOwn(values, "apply-mode")) options.applyMode = values["apply-mode"];
+  if (Object.hasOwn(values, "wait")) options.wait = values.wait;
+  return { options: validateDreamOptions(options), values };
 }
 
 export async function cmdSearch(args, { client, config }) {
@@ -57,10 +63,10 @@ export async function cmdDoctor(args, { client, config }) {
 }
 
 export async function cmdDream(args, { client, config }) {
-  const options = dreamOptionsFromArgs(args);
+  const { options, values } = dreamOptionsFromArgs(args);
   await ensureMemoryStore(client, config);
   // 整租户整理：通配 agentId/runId，服务端展开到该租户下所有具体 scope。
-  const tenantScope = readScope(config, { uid: args.uid });
+  const tenantScope = readScope(config, { uid: values.uid });
   return runDream(client, config, {
     scopes: [tenantScope],
     ...options,
@@ -75,6 +81,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (!cmd || !COMMANDS[cmd]) {
     process.stderr.write("usage: tablestore-memory <search|add|doctor|dream> [args]\n");
     process.exit(cmd ? 1 : 0);
+    return;
   }
   const { values, positionals } = parseArgs({
     args: rest, allowPositionals: true,
@@ -86,7 +93,11 @@ export async function main(argv = process.argv.slice(2)) {
     },
   });
   const { ok, config, error } = resolveConfig(process.env, loadFileConfig());
-  if (!ok) { process.stderr.write(`config error: ${error}\n`); process.exit(2); }
+  if (!ok) {
+    process.stderr.write(`config error: ${error}\n`);
+    process.exit(2);
+    return;
+  }
   if (cmd === "dream") {
     try { dreamOptionsFromArgs(values); }
     catch (e) {
@@ -94,6 +105,7 @@ export async function main(argv = process.argv.slice(2)) {
       if (!message) throw e;
       process.stderr.write(message);
       process.exit(1);
+      return;
     }
   }
   try {
@@ -101,8 +113,10 @@ export async function main(argv = process.argv.slice(2)) {
     const out = await COMMANDS[cmd]({ ...values, _: positionals }, { client, config });
     process.stdout.write(JSON.stringify(values.quiet ? (out.results ?? out) : out, null, 2) + "\n");
   } catch (e) {
-    logger.error(`${cmd} failed: ${e?.message || e}`);
+    if (cmd === "dream") logger.error(`dream failed: ${safeErrorCategory(e)}`);
+    else logger.error(`${cmd} failed: ${e?.message || e}`);
     process.exit(1);
+    return;
   }
 }
 

@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { createToolHandlers } from "../src/mcp/server.mjs";
+import { createToolHandlers, main as mcpMain } from "../src/mcp/server.mjs";
 import { getCaptureSession, registerPrompt } from "../src/core/capture-state.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 
@@ -22,7 +22,7 @@ function tmp(t) {
 }
 
 async function startFakeMcp(t, { scenario = "ok" } = {}) {
-  const home = tmp(t);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-mcp-process-"));
   const callsFile = path.join(home, "calls.jsonl");
   const loaderPath = path.join(home, "client-loader.mjs");
   const clientModuleUrl = new URL("../src/core/client.mjs", import.meta.url).href;
@@ -87,8 +87,16 @@ async function startFakeMcp(t, { scenario = "ok" } = {}) {
     },
   });
   const client = new Client({ name: "mcp-test", version: "1.0.0" }, { capabilities: {} });
-  await client.connect(transport);
-  t.after(async () => { await client.close(); });
+  t.after(async () => {
+    try { await client.close(); }
+    finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+  try { await client.connect(transport); }
+  catch (error) {
+    try { await client.close(); }
+    catch { /* Preserve the connection failure. */ }
+    throw error;
+  }
   return {
     client,
     readCalls() {
@@ -255,6 +263,7 @@ test("consolidate_memory creates one-call skill task without memory-only fields"
 });
 
 test("consolidate_memory validates controls before store calls and preserves wait type", async () => {
+  let index = 0;
   for (const [args, pattern] of [
     [{ taskType: "other" }, /task type/i],
     [{ instructions: "中".repeat(1334) }, /4000 UTF-8 bytes/i],
@@ -265,10 +274,147 @@ test("consolidate_memory validates controls before store calls and preserves wai
       getMemoryStore: {},
       createMemoryDreamTask: { dreamId: "unexpected" },
     });
-    const h = createToolHandlers({ client, config });
+    const h = createToolHandlers({
+      client,
+      config: { ...config, storeName: `mcp-invalid-control-${index++}` },
+    });
     await assert.rejects(() => h.consolidate_memory(args), pattern);
     assert.equal(client.calls.length, 0);
   }
+});
+
+test("consolidate_memory rejects argument accessors without invoking them or the store", async () => {
+  const values = new Map([
+    ["taskType", "skill"],
+    ["instructions", "extract a skill"],
+    ["applyMode", "proposal"],
+    ["wait", false],
+    ["tenantId", "alice"],
+  ]);
+  let index = 0;
+  for (const [key, value] of values) {
+    let getterCalls = 0;
+    const args = {};
+    Object.defineProperty(args, key, {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return value;
+      },
+    });
+    const client = makeFakeClient({
+      getMemoryStore: {},
+      createMemoryDreamTask: { dreamId: "unexpected" },
+    });
+    const h = createToolHandlers({
+      client,
+      config: { ...config, storeName: `mcp-accessor-${index++}` },
+    });
+
+    await assert.rejects(() => h.consolidate_memory(args), /data property/i);
+    assert.equal(getterCalls, 0);
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("consolidate_memory preserves explicit undefined controls for strict validation", async () => {
+  let index = 0;
+  for (const key of ["taskType", "instructions", "applyMode", "wait"]) {
+    const client = makeFakeClient({
+      getMemoryStore: {},
+      createMemoryDreamTask: { dreamId: "unexpected" },
+    });
+    const h = createToolHandlers({
+      client,
+      config: { ...config, storeName: `mcp-undefined-${index++}` },
+    });
+
+    await assert.rejects(() => h.consolidate_memory({ [key]: undefined }));
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("consolidate_memory rejects inherited, symbol, non-enumerable, and non-plain arguments", async () => {
+  const inherited = Object.create({ taskType: "skill" });
+  const symbol = { taskType: "skill", [Symbol("canary")]: true };
+  const nonEnumerable = {};
+  Object.defineProperty(nonEnumerable, "taskType", {
+    value: "skill",
+    enumerable: false,
+  });
+  let index = 0;
+  for (const args of [inherited, symbol, nonEnumerable, new (class DreamArgs {})()]) {
+    const client = makeFakeClient({
+      getMemoryStore: {},
+      createMemoryDreamTask: { dreamId: "unexpected" },
+    });
+    const h = createToolHandlers({
+      client,
+      config: { ...config, storeName: `mcp-shape-${index++}` },
+    });
+
+    await assert.rejects(() => h.consolidate_memory(args));
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("consolidate_memory accepts null-prototype arguments", async () => {
+  const args = Object.assign(Object.create(null), {
+    tenantId: "alice",
+    taskType: "skill",
+    instructions: "extract a skill",
+  });
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    createMemoryDreamTask: { dreamId: "null-prototype", status: "queued" },
+  });
+  const h = createToolHandlers({
+    client,
+    config: { ...config, storeName: "mcp-null-prototype" },
+  });
+
+  const result = await h.consolidate_memory(args);
+  assert.match(result.content[0].text, /null-prototype/);
+});
+
+test("MCP main returns immediately when a stubbed process.exit handles invalid config", async (t) => {
+  const home = tmp(t);
+  const envKeys = [
+    "HOME",
+    "TABLESTORE_MEMORY_ENDPOINT",
+    "TABLESTORE_MEMORY_INSTANCE",
+    "TABLESTORE_MEMORY_API_KEY",
+    "TABLESTORE_ACCESS_KEY_ID",
+    "TABLESTORE_ACCESS_KEY_SECRET",
+  ];
+  const originalEnv = new Map(envKeys.map((key) => [key, process.env[key]]));
+  const originalExit = process.exit;
+  const originalWrite = process.stderr.write;
+  const exits = [];
+  let stderr = "";
+  process.env.HOME = home;
+  for (const key of envKeys.slice(1)) delete process.env[key];
+  process.exit = (code) => { exits.push(code); };
+  process.stderr.write = (chunk) => {
+    stderr += chunk;
+    return true;
+  };
+  try {
+    await mcpMain();
+  } finally {
+    process.exit = originalExit;
+    process.stderr.write = originalWrite;
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+
+  assert.deepEqual(exits, [2]);
+  assert.equal(
+    stderr,
+    "tablestore-memory-mcp: config error: missing endpoint (TABLESTORE_MEMORY_ENDPOINT)\n",
+  );
 });
 
 test("registered consolidate_memory schema rejects oversized UTF-8 instructions before SDK calls", async (t) => {

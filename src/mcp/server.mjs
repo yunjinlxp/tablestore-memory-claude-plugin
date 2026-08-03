@@ -6,7 +6,11 @@ import { readScope, writeScope } from "../core/scope.mjs";
 import { ensureMemoryStore } from "../core/store.mjs";
 import { searchMemories, formatResults } from "../core/search.mjs";
 import { addMemories } from "../core/add.mjs";
-import { runDream, validateDreamOptions } from "../core/dream.mjs";
+import {
+  canonicalDreamArguments,
+  runDream,
+  validateDreamOptions,
+} from "../core/dream.mjs";
 import { categorizedError } from "../core/error-category.mjs";
 import { setMetadataByToken } from "../core/capture-state.mjs";
 import { stateDir as defaultStateDir } from "../core/state.mjs";
@@ -26,12 +30,13 @@ const dreamInstructionsSchema = z.string()
   );
 
 function dreamOptionsFromArgs(args) {
+  const values = canonicalDreamArguments(args);
   const options = {};
-  if (args.taskType !== undefined) options.taskType = args.taskType;
-  if (args.instructions !== undefined) options.instructions = args.instructions;
-  if (args.applyMode !== undefined) options.applyMode = args.applyMode;
-  if (args.wait !== undefined) options.wait = args.wait;
-  return validateDreamOptions(options);
+  if (Object.hasOwn(values, "taskType")) options.taskType = values.taskType;
+  if (Object.hasOwn(values, "instructions")) options.instructions = values.instructions;
+  if (Object.hasOwn(values, "applyMode")) options.applyMode = values.applyMode;
+  if (Object.hasOwn(values, "wait")) options.wait = values.wait;
+  return { options: validateDreamOptions(options), values };
 }
 
 const metadataRecordSchema = z.unknown().superRefine((value, ctx) => {
@@ -92,11 +97,11 @@ export function createToolHandlers({ client, config, stateDir = defaultStateDir(
       return text("ok: memory saved");
     },
     async consolidate_memory(args) {
-      const options = dreamOptionsFromArgs(args);
+      const { options, values } = dreamOptionsFromArgs(args);
       try {
         await ensureMemoryStore(client, config);
         // 整租户整理：通配 agentId/runId，服务端展开到该租户下所有具体 scope。
-        const scope = readScope(config, { uid: args.tenantId });
+        const scope = readScope(config, { uid: values.tenantId });
         const res = await runDream(client, config, { scopes: [scope], ...options });
         return text(`dream started: dreamId=${res?.dreamId} status=${res?.status ?? "queued"}`);
       } catch (error) {
@@ -117,7 +122,11 @@ function guard(fn) {
 export async function main() {
   const logger = makeLogger("tablestore-memory-mcp");
   const { ok, config, error } = resolveConfig(process.env, loadFileConfig());
-  if (!ok) { logger.error(`config error: ${error}`); process.exit(2); }
+  if (!ok) {
+    logger.error(`config error: ${error}`);
+    process.exit(2);
+    return;
+  }
 
   const client = await createClient(config);
   const handlers = createToolHandlers({ client, config });
