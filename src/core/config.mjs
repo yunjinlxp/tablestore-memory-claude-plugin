@@ -6,11 +6,62 @@ import path from "node:path";
 const bool = (v, d) => v == null ? d : ["1", "true", "yes", "on"].includes(String(v).toLowerCase());
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const str = (v) => { const s = v == null ? "" : String(v).trim(); return s || undefined; };
+const boundedInt = (v, d, min, max) => Math.max(min, Math.min(max, Math.trunc(num(v, d))));
+const utf8Bytes = (v) => Buffer.byteLength(String(v ?? ""), "utf8");
+
+function parseJsonObject(value, label) {
+  if (value == null || value === "") return {};
+  let parsed = value;
+  if (typeof value === "string") {
+    try { parsed = JSON.parse(value); }
+    catch (e) { throw new Error(`${label} must be valid JSON: ${e.message}`); }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${label} must be a JSON object`);
+  }
+  return parsed;
+}
+
+function parseDynamicMetadata(value) {
+  const raw = parseJsonObject(value, "dynamic metadata");
+  const entries = Object.entries(raw);
+  if (entries.length > 16) throw new Error("dynamic metadata supports at most 16 keys");
+  const out = {};
+  for (const [rawKey, rawSpec] of entries) {
+    const key = String(rawKey).trim();
+    if (!key || utf8Bytes(key) > 64) throw new Error(`invalid dynamic metadata key: ${rawKey}`);
+    if (!rawSpec || typeof rawSpec !== "object" || Array.isArray(rawSpec)) {
+      throw new Error(`dynamic metadata ${key} must be an object`);
+    }
+    const description = str(rawSpec.description);
+    if (!description) throw new Error(`dynamic metadata ${key}.description is required`);
+    out[key] = { description, required: bool(rawSpec.required, false) };
+  }
+  return out;
+}
+
+function resolveDreamInstructions(env, file) {
+  const envInline = str(env.TABLESTORE_MEMORY_DREAM_INSTRUCTIONS);
+  const envFile = str(env.TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE);
+  const useEnv = envInline != null || envFile != null;
+  const inline = useEnv ? envInline : str(file.dreamInstructions);
+  const filename = useEnv ? envFile : str(file.dreamInstructionsFile);
+  if (inline && filename) throw new Error("Dream instructions and instructions file are mutually exclusive");
+  let instructions = inline ?? "";
+  if (filename) {
+    const baseDir = str(file.__configDir) ?? process.cwd();
+    const resolved = path.isAbsolute(filename) ? filename : path.join(baseDir, filename);
+    try { instructions = fs.readFileSync(resolved, "utf8").trim(); }
+    catch (e) { throw new Error(`cannot read Dream instructions file: ${e.message}`); }
+  }
+  if (utf8Bytes(instructions) > 4000) throw new Error("Dream instructions exceed 4000 bytes");
+  return instructions;
+}
 
 export function loadFileConfig(home = os.homedir()) {
   try {
     const p = path.join(home, ".tablestore-memory", "config.json");
-    return JSON.parse(fs.readFileSync(p, "utf8"));
+    return { ...JSON.parse(fs.readFileSync(p, "utf8")), __configDir: path.dirname(p) };
   } catch { return {}; }
 }
 
@@ -36,6 +87,37 @@ export function resolveConfig(env = process.env, file = {}) {
     return { ok: false, error: "missing auth: set TABLESTORE_MEMORY_API_KEY or TABLESTORE_ACCESS_KEY_ID+SECRET" };
   }
 
+  let writebackMode;
+  let dynamicMetadata;
+  try {
+    writebackMode = pick("TABLESTORE_MEMORY_WRITEBACK_MODE", "writebackMode") ?? "conversation";
+    if (!["conversation", "assistant_output", "legacy_transcript"].includes(writebackMode)) {
+      throw new Error("writeback mode must be conversation, assistant_output, or legacy_transcript");
+    }
+    dynamicMetadata = parseDynamicMetadata(
+      env.TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON ?? file.dynamicMetadata,
+    );
+    if (writebackMode === "legacy_transcript"
+      && Object.values(dynamicMetadata).some((spec) => spec.required)) {
+      throw new Error("required metadata is not supported with legacy_transcript mode");
+    }
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+
+  const requestedDreamTaskType = pick("TABLESTORE_MEMORY_DREAM_TASK_TYPE", "dreamTaskType")
+    ?? "memory";
+  let dreamTaskType = requestedDreamTaskType;
+  let dreamInstructions = "";
+  let dreamConfigError = "";
+  if (!["memory", "profile", "skill"].includes(requestedDreamTaskType)) {
+    dreamTaskType = "memory";
+    dreamConfigError = "Dream task type must be memory, profile, or skill";
+  } else {
+    try { dreamInstructions = resolveDreamInstructions(env, file); }
+    catch (e) { dreamConfigError = e.message; }
+  }
+
   const retrievalEnabled = bool(env.TABLESTORE_MEMORY_RETRIEVAL_ENABLED ?? file.retrievalEnabled, true);
   const config = {
     endpoint, instanceName, auth,
@@ -52,11 +134,33 @@ export function resolveConfig(env = process.env, file = {}) {
       retrievalEnabled,
     ),
     writebackEnabled: bool(env.TABLESTORE_MEMORY_WRITEBACK_ENABLED ?? file.writebackEnabled, true),
+    writeback: {
+      mode: writebackMode,
+      dynamicMetadata,
+      pendingMaxRecords: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_MAX_RECORDS ?? file.pendingMaxRecords, 1000, 1, 10000,
+      ),
+      pendingMaxBytes: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_MAX_BYTES ?? file.pendingMaxBytes,
+        10 * 1024 * 1024, 32000, 100 * 1024 * 1024,
+      ),
+      pendingRetentionHours: Math.max(
+        1, num(env.TABLESTORE_MEMORY_PENDING_RETENTION_HOURS ?? file.pendingRetentionHours, 168),
+      ),
+      claimTtlMs: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_CLAIM_TTL_SECONDS ?? file.pendingClaimTtlSeconds,
+        300, 30, 3600,
+      ) * 1000,
+    },
     includeScores: bool(env.TABLESTORE_MEMORY_INCLUDE_SCORES ?? file.includeScores, true),
     minQueryLength: Math.max(0, num(env.TABLESTORE_MEMORY_MIN_QUERY_LENGTH ?? file.minQueryLength, 6)),
     autoCreateStore: bool(env.TABLESTORE_MEMORY_AUTO_CREATE_STORE ?? file.autoCreateStore, true),
     dream: {
-      enabled: bool(env.TABLESTORE_MEMORY_DREAM_ENABLED ?? file.dreamEnabled, true),
+      enabled: bool(env.TABLESTORE_MEMORY_DREAM_ENABLED ?? file.dreamEnabled, true)
+        && !dreamConfigError,
+      taskType: dreamTaskType,
+      instructions: dreamInstructions,
+      configError: dreamConfigError,
       applyMode: (pick("TABLESTORE_MEMORY_DREAM_APPLY_MODE", "dreamApplyMode") ?? "safe_auto") === "proposal" ? "proposal" : "safe_auto",
       confidence: Math.max(0, Math.min(1, num(env.TABLESTORE_MEMORY_DREAM_CONFIDENCE ?? file.dreamConfidence, 0.9))),
       maxScopes: Math.max(1, Math.min(20, num(env.TABLESTORE_MEMORY_DREAM_MAX_SCOPES ?? file.dreamMaxScopes, 20))),
