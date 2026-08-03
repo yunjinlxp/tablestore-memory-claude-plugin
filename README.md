@@ -129,16 +129,16 @@ AK/SK 方式：用 `TABLESTORE_ACCESS_KEY_ID` + `TABLESTORE_ACCESS_KEY_SECRET` �
 
 ```bash
 # 例：每天 03:17 整理某租户记忆并等待结果
-17 3 * * *  node /path/to/tablestore-memory/bin/cli.mjs dream --uid <tenant> --wait
+17 3 * * *  node /path/to/tablestore-memory/dist/cli.mjs dream --uid <tenant> --wait
 ```
 
 ## CLI
 
 ```bash
-node bin/cli.mjs search "用户喜欢什么饮品" --top-k 5
-node bin/cli.mjs add "用户喜欢美式咖啡" --sync
-node bin/cli.mjs doctor
-node bin/cli.mjs dream --uid <tenant> --apply-mode safe_auto --wait
+node dist/cli.mjs search "用户喜欢什么饮品" --top-k 5
+node dist/cli.mjs add "用户喜欢美式咖啡" --sync
+node dist/cli.mjs doctor
+node dist/cli.mjs dream --uid <tenant> --apply-mode safe_auto --wait
 ```
 
 `--uid` 覆盖租户（运维/cron 用）；`-q/--quiet` 仅输出数据字段。
@@ -159,5 +159,5 @@ node bin/cli.mjs dream --uid <tenant> --apply-mode safe_auto --wait
 ```bash
 npm test          # 单元测试（Fake client，不需真实实例）
 npm run check     # 所有 .mjs 通过 node --check
-node bin/cli.mjs doctor   # 连真实实例做连通性诊断
+node dist/cli.mjs doctor   # 连真实实例做连通性诊断
 ```

@@ -1,5 +1,7 @@
 // bin/cli.mjs
 // 注：发布产物 dist/cli.mjs 由 esbuild 统一加 shebang；源文件不带，避免打包后重复。
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { resolveConfig, loadFileConfig } from "../src/core/config.mjs";
 import { makeLogger } from "../src/core/log.mjs";
@@ -152,4 +154,9 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+let isCliEntry = false;
+try {
+  isCliEntry = typeof process.argv[1] === "string"
+    && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+} catch {}
+if (isCliEntry) main();

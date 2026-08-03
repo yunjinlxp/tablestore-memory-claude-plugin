@@ -1829,6 +1829,8 @@ var init_src = __esm({
 });
 
 // bin/cli.mjs
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 // src/core/config.mjs
@@ -4162,7 +4164,12 @@ async function main(argv = process.argv.slice(2)) {
     return;
   }
 }
-if (import.meta.url === `file://${process.argv[1]}`) main();
+var isCliEntry = false;
+try {
+  isCliEntry = typeof process.argv[1] === "string" && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+} catch {
+}
+if (isCliEntry) main();
 export {
   cmdAdd,
   cmdDoctor,

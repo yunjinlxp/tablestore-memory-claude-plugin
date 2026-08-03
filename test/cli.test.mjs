@@ -1017,6 +1017,31 @@ test("main returns immediately when a stubbed process.exit handles an invalid co
   assert.equal(stderr, "usage: tablestore-memory <search|add|doctor|dream> [args]\n");
 });
 
+test("CLI executes through an npm-style symlink", (t) => {
+  const dir = tmp(t);
+  const binDir = path.join(dir, "node_modules", ".bin");
+  fs.mkdirSync(binDir, { recursive: true });
+  const link = path.join(binDir, "tablestore-memory");
+  const sourceCli = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
+  try {
+    fs.symlinkSync(sourceCli, link, "file");
+  } catch (error) {
+    if (["EACCES", "ENOSYS", "EPERM"].includes(error?.code)) {
+      t.skip(`symlinks unavailable: ${error.code}`);
+      return;
+    }
+    throw error;
+  }
+
+  const result = spawnSync(process.execPath, [link], { encoding: "utf8" });
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, "");
+  assert.equal(
+    result.stderr,
+    "usage: tablestore-memory <search|add|doctor|dream> [args]\n",
+  );
+});
+
 for (const [name, args, expected] of [
   ["task type", ["--task-type", "other"], "dream --task-type must be memory, profile, or skill\n"],
   ["UTF-8 instructions", ["--instructions", "中".repeat(1334)], "dream --instructions exceeds 4000 bytes\n"],
