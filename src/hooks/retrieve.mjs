@@ -12,9 +12,7 @@ import { registerPrompt } from "../core/capture-state.mjs";
 import { stateDir as defaultStateDir } from "../core/state.mjs";
 
 function queryOf(input) {
-  let q = typeof input.prompt === "string"
-    ? input.prompt.trim()
-    : typeof input.user_prompt === "string" ? input.user_prompt.trim() : "";
+  let q = (input.prompt ?? input.user_prompt ?? "").trim();
   if (!q && input.transcript_path) {
     try { q = latestUserPrompt(fs.readFileSync(input.transcript_path, "utf8")); } catch { /* ignore */ }
   }
