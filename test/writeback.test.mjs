@@ -14,7 +14,9 @@ import {
   advanceSessionCompletedTurns,
   claimSessionDream,
   getCursor,
+  getLegacyWritebackSnapshot,
   getSessionState,
+  rebaseLegacySessionDreamProgress,
   setCursor,
   updateSessionState,
 } from "../src/core/state.mjs";
@@ -548,6 +550,42 @@ test("legacy transcript reset rebases failed Dream progress before accepting new
     completedTurns: 20,
     lastDreamTurn: 20,
     dreamId: "rebased-dream",
+  });
+});
+
+test("legacy writeback recovers an interrupted reset before uploading later turns", async (t) => {
+  const dir = tmp(t);
+  const tp = path.join(dir, "t.jsonl");
+  setCursor(dir, "s1", 40);
+  updateSessionState(dir, "s1", { completedTurns: 20, lastDreamTurn: 20, dreamId: "old" });
+  fs.writeFileSync(tp, pairs(2));
+  const snapshot = getLegacyWritebackSnapshot(dir, "s1");
+  const reset = rebaseLegacySessionDreamProgress(dir, "s1", {
+    taskType: "memory",
+    completedTurns: 2,
+    expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
+    expectedCursor: snapshot.cursor,
+    resetCursor: 4,
+  });
+  assert.equal(reset.status, "rebased");
+  assert.equal(getCursor(dir, "s1"), 40);
+
+  fs.writeFileSync(tp, pairs(21));
+  const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    { client, config, stateDir: dir },
+  );
+
+  assert.deepEqual(
+    client.calls.filter((call) => call.name === "addMemories")
+      .flatMap((call) => call.body.messages.map((message) => message.content)),
+    Array.from({ length: 19 }, (_, index) => [`u${index + 3}`, `a${index + 3}`]).flat(),
+  );
+  assert.equal(getCursor(dir, "s1"), 42);
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 21,
+    lastDreamTurn: 0,
   });
 });
 

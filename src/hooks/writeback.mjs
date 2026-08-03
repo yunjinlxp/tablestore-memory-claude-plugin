@@ -24,9 +24,10 @@ import { countCompletedTurns, readNewCompletedTurns } from "../core/transcript.m
 import {
   stateDir as defaultStateDir,
   advanceSessionCompletedTurns,
-  getLegacyWritebackSnapshot,
+  recoverLegacySessionReset,
   checkpointLegacyWritebackCursor,
   commitLegacySessionCompletedTurns,
+  finalizeLegacySessionReset,
   rebaseLegacySessionDreamProgress,
 } from "../core/state.mjs";
 
@@ -79,7 +80,7 @@ async function runLegacyWriteback(input, {
   sessionId,
   readTranscript,
 }) {
-  const { cursor, legacyTranscriptEpoch } = getLegacyWritebackSnapshot(dir, sessionId);
+  const { cursor, legacyTranscriptEpoch } = recoverLegacySessionReset(dir, sessionId);
   let jsonl = "";
   try { jsonl = readTranscript(input.transcript_path); }
   catch (e) { logger.warn(`cannot read transcript: ${e?.message || e}`); return; }
@@ -97,9 +98,12 @@ async function runLegacyWriteback(input, {
       completedTurns: countCompletedTurns(jsonl, turnOptions),
       expectedLegacyTranscriptEpoch: legacyTranscriptEpoch,
       expectedCursor: cursor,
+      resetCursor: newCursor,
     });
     if (rebased.status !== "rebased") return;
-    checkpointCursor(newCursor, rebased.legacyTranscriptEpoch);
+    finalizeLegacySessionReset(dir, sessionId, {
+      legacyTranscriptEpoch: rebased.legacyTranscriptEpoch,
+    });
     return;
   }
   if (!messages.length) { checkpointCursor(newCursor); return; }

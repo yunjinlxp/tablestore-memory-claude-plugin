@@ -162,9 +162,13 @@ test("explicit Dream progress rebases discard old coordinates and invalidate the
     completedTurns: 2,
     expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
     expectedCursor: snapshot.cursor,
+    resetCursor: 4,
   });
   assert.equal(rebased.status, "rebased");
   assert.match(rebased.legacyTranscriptEpoch, UUID_V4);
+  assert.deepEqual(stateModule.finalizeLegacySessionReset(dir, "s1", {
+    legacyTranscriptEpoch: rebased.legacyTranscriptEpoch,
+  }), { status: "finalized", cursor: 4 });
   assert.deepEqual(getSessionState(dir, "s1"), {
     completedTurns: 2,
     lastDreamTurn: 0,
@@ -208,6 +212,7 @@ test("Dream progress rebases preserve special session keys and reject invalid co
       completedTurns: 1,
       expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
       expectedCursor: snapshot.cursor,
+      resetCursor: 1,
     });
     assert.equal(rebased.status, "rebased");
     assert.match(rebased.legacyTranscriptEpoch, UUID_V4);
@@ -223,16 +228,16 @@ test("Dream progress rebases preserve special session keys and reject invalid co
       legacyTranscriptEpoch: null,
       completedTurns: 9,
     }), { status: "stale" });
-    assert.deepEqual(stateModule.checkpointLegacyWritebackCursor(dir, sessionId, {
+    assert.deepEqual(stateModule.finalizeLegacySessionReset(dir, sessionId, {
       legacyTranscriptEpoch: rebased.legacyTranscriptEpoch,
-      cursor: 1,
-    }), { status: "updated" });
+    }), { status: "finalized", cursor: 1 });
     assert.equal(getCursor(dir, sessionId), 1);
     assert.deepEqual(rebase(dir, sessionId, {
       taskType: "memory",
       completedTurns: 0,
       expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
       expectedCursor: snapshot.cursor,
+      resetCursor: 0,
     }), { status: "stale" });
     assert.equal(getCursor(dir, sessionId), 1);
     assert.deepEqual(getSessionState(dir, sessionId), {
@@ -258,6 +263,7 @@ test("Dream progress rebases preserve special session keys and reject invalid co
         completedTurns,
         expectedLegacyTranscriptEpoch: current.legacyTranscriptEpoch,
         expectedCursor: current.cursor,
+        resetCursor: current.cursor,
       }),
       /completed turns.*non-negative safe integer/i,
     );
@@ -269,6 +275,7 @@ test("Dream progress rebases preserve special session keys and reject invalid co
       completedTurns: 1,
       expectedLegacyTranscriptEpoch: current.legacyTranscriptEpoch,
       expectedCursor: current.cursor,
+      resetCursor: current.cursor,
     }),
     /Dream task type/i,
   );
@@ -281,6 +288,7 @@ test("Dream progress rebases preserve special session keys and reject invalid co
         completedTurns: 1,
         expectedLegacyTranscriptEpoch,
         expectedCursor: current.cursor,
+        resetCursor: current.cursor,
       }),
       /legacy transcript epoch.*UUID or null/i,
     );
@@ -294,8 +302,23 @@ test("Dream progress rebases preserve special session keys and reject invalid co
         completedTurns: 1,
         expectedLegacyTranscriptEpoch: current.legacyTranscriptEpoch,
         expectedCursor,
+        resetCursor: current.cursor,
       }),
       /cursor.*non-negative safe integer/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+    assert.equal(getCursor(dir, "__proto__"), current.cursor);
+  }
+  for (const resetCursor of [-1, 1.5, "1", Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => rebase(dir, "__proto__", {
+        taskType: "memory",
+        completedTurns: 1,
+        expectedLegacyTranscriptEpoch: current.legacyTranscriptEpoch,
+        expectedCursor: current.cursor,
+        resetCursor,
+      }),
+      /reset cursor.*non-negative safe integer/i,
     );
     assert.equal(fs.readFileSync(file, "utf8"), before);
     assert.equal(getCursor(dir, "__proto__"), current.cursor);
@@ -304,6 +327,176 @@ test("Dream progress rebases preserve special session keys and reject invalid co
   const persisted = JSON.parse(before);
   for (const sessionId of ["__proto__", "constructor", "toString"]) {
     assert.equal(Object.hasOwn(persisted, sessionId), true);
+  }
+});
+
+test("legacy reset recovery replays a cursor written before marker cleanup", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  setCursor(dir, "s1", 40);
+  updateSessionState(dir, "s1", { completedTurns: 20, lastDreamTurn: 20, dreamId: "old" });
+  const snapshot = stateModule.getLegacyWritebackSnapshot(dir, "s1");
+  const reset = stateModule.rebaseLegacySessionDreamProgress(dir, "s1", {
+    taskType: "memory",
+    completedTurns: 2,
+    expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
+    expectedCursor: snapshot.cursor,
+    resetCursor: 4,
+  });
+  const sessionFile = path.join(dir, "session-state.json");
+  const originalRenameSync = fs.renameSync;
+  let cleanupFailed = false;
+  try {
+    fs.renameSync = function failMarkerCleanup(source, target) {
+      if (!cleanupFailed && path.resolve(String(target)) === path.resolve(sessionFile)) {
+        cleanupFailed = true;
+        throw new Error("simulated marker cleanup crash");
+      }
+      return originalRenameSync.call(this, source, target);
+    };
+    assert.throws(
+      () => stateModule.finalizeLegacySessionReset(dir, "s1", {
+        legacyTranscriptEpoch: reset.legacyTranscriptEpoch,
+      }),
+      /simulated marker cleanup crash/,
+    );
+  } finally {
+    fs.renameSync = originalRenameSync;
+  }
+
+  assert.equal(cleanupFailed, true);
+  assert.equal(getCursor(dir, "s1"), 4);
+  assert.deepEqual(JSON.parse(fs.readFileSync(sessionFile, "utf8")).s1.pendingLegacyReset, {
+    legacyTranscriptEpoch: reset.legacyTranscriptEpoch,
+    cursor: 4,
+  });
+  assert.deepEqual(stateModule.recoverLegacySessionReset(dir, "s1"), {
+    status: "recovered",
+    cursor: 4,
+    legacyTranscriptEpoch: reset.legacyTranscriptEpoch,
+  });
+  assert.equal(Object.hasOwn(
+    JSON.parse(fs.readFileSync(sessionFile, "utf8")).s1,
+    "pendingLegacyReset",
+  ), false);
+  assert.deepEqual(stateModule.recoverLegacySessionReset(dir, "s1"), {
+    status: "ready",
+    cursor: 4,
+    legacyTranscriptEpoch: reset.legacyTranscriptEpoch,
+  });
+});
+
+test("legacy reset recovery retains its marker when the cursor write fails", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  setCursor(dir, "s1", 40);
+  updateSessionState(dir, "s1", { completedTurns: 20 });
+  const snapshot = stateModule.getLegacyWritebackSnapshot(dir, "s1");
+  const reset = stateModule.rebaseLegacySessionDreamProgress(dir, "s1", {
+    taskType: "memory",
+    completedTurns: 2,
+    expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
+    expectedCursor: snapshot.cursor,
+    resetCursor: 4,
+  });
+  const cursorFile = path.join(dir, "writeback-state.json");
+  const sessionFile = path.join(dir, "session-state.json");
+  const originalRenameSync = fs.renameSync;
+  let cursorFailed = false;
+  try {
+    fs.renameSync = function failCursorWrite(source, target) {
+      if (!cursorFailed && path.resolve(String(target)) === path.resolve(cursorFile)) {
+        cursorFailed = true;
+        throw new Error("simulated cursor write crash");
+      }
+      return originalRenameSync.call(this, source, target);
+    };
+    assert.throws(
+      () => stateModule.finalizeLegacySessionReset(dir, "s1", {
+        legacyTranscriptEpoch: reset.legacyTranscriptEpoch,
+      }),
+      /simulated cursor write crash/,
+    );
+  } finally {
+    fs.renameSync = originalRenameSync;
+  }
+
+  assert.equal(cursorFailed, true);
+  assert.equal(getCursor(dir, "s1"), 40);
+  assert.deepEqual(JSON.parse(fs.readFileSync(sessionFile, "utf8")).s1.pendingLegacyReset, {
+    legacyTranscriptEpoch: reset.legacyTranscriptEpoch,
+    cursor: 4,
+  });
+  assert.equal(stateModule.recoverLegacySessionReset(dir, "s1").status, "recovered");
+  assert.equal(getCursor(dir, "s1"), 4);
+});
+
+test("legacy reset finalizers cannot overwrite a newer marker for a special session key", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const sessionId = "__proto__";
+  setCursor(dir, sessionId, 40);
+  updateSessionState(dir, sessionId, { completedTurns: 20 });
+  const firstSnapshot = stateModule.getLegacyWritebackSnapshot(dir, sessionId);
+  const first = stateModule.rebaseLegacySessionDreamProgress(dir, sessionId, {
+    taskType: "memory",
+    completedTurns: 2,
+    expectedLegacyTranscriptEpoch: firstSnapshot.legacyTranscriptEpoch,
+    expectedCursor: firstSnapshot.cursor,
+    resetCursor: 4,
+  });
+  assert.equal(stateModule.finalizeLegacySessionReset(dir, sessionId, {
+    legacyTranscriptEpoch: first.legacyTranscriptEpoch,
+  }).status, "finalized");
+
+  const secondSnapshot = stateModule.getLegacyWritebackSnapshot(dir, sessionId);
+  const second = stateModule.rebaseLegacySessionDreamProgress(dir, sessionId, {
+    taskType: "memory",
+    completedTurns: 1,
+    expectedLegacyTranscriptEpoch: secondSnapshot.legacyTranscriptEpoch,
+    expectedCursor: secondSnapshot.cursor,
+    resetCursor: 2,
+  });
+  assert.deepEqual(stateModule.finalizeLegacySessionReset(dir, sessionId, {
+    legacyTranscriptEpoch: first.legacyTranscriptEpoch,
+  }), { status: "stale" });
+  assert.equal(getCursor(dir, sessionId), 4);
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(path.join(dir, "session-state.json"), "utf8"))[sessionId]
+      .pendingLegacyReset,
+    { legacyTranscriptEpoch: second.legacyTranscriptEpoch, cursor: 2 },
+  );
+  assert.deepEqual(stateModule.finalizeLegacySessionReset(dir, sessionId, {
+    legacyTranscriptEpoch: second.legacyTranscriptEpoch,
+  }), { status: "finalized", cursor: 2 });
+  assert.equal(getCursor(dir, sessionId), 2);
+});
+
+test("persisted pending legacy reset markers are strict, bounded, and epoch-owned", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "session-state.json");
+  const epoch = "00000000-0000-4000-8000-000000000001";
+  const otherEpoch = "00000000-0000-4000-8000-000000000002";
+  for (const pendingLegacyReset of [
+    { legacyTranscriptEpoch: epoch, cursor: -1 },
+    { legacyTranscriptEpoch: epoch, cursor: Number.MAX_SAFE_INTEGER + 1 },
+    { legacyTranscriptEpoch: "invalid", cursor: 4 },
+    { legacyTranscriptEpoch: otherEpoch, cursor: 4 },
+    { legacyTranscriptEpoch: epoch, cursor: 4, extra: true },
+  ]) {
+    fs.writeFileSync(file, JSON.stringify({
+      s1: {
+        completedTurns: 2,
+        lastDreamTurn: 0,
+        legacyTranscriptEpoch: epoch,
+        pendingLegacyReset,
+      },
+    }));
+    assert.throws(
+      () => getSessionState(dir, "s1"),
+      /pending legacy reset|legacy transcript epoch|cursor/i,
+    );
   }
 });
 

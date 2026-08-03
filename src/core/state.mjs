@@ -527,6 +527,7 @@ function canonicalLegacyDreamRebaseOptions(options) {
       "completedTurns",
       "expectedLegacyTranscriptEpoch",
       "expectedCursor",
+      "resetCursor",
     ],
     "Dream progress rebase options",
   );
@@ -536,6 +537,9 @@ function canonicalLegacyDreamRebaseOptions(options) {
   if (!Number.isSafeInteger(source.expectedCursor) || source.expectedCursor < 0) {
     throw new TypeError("expected cursor must be a non-negative safe integer");
   }
+  if (!Number.isSafeInteger(source.resetCursor) || source.resetCursor < 0) {
+    throw new TypeError("reset cursor must be a non-negative safe integer");
+  }
   return {
     taskType: dreamTaskType(source.taskType),
     completedTurns: source.completedTurns,
@@ -544,6 +548,7 @@ function canonicalLegacyDreamRebaseOptions(options) {
       { nullable: true },
     ),
     expectedCursor: source.expectedCursor,
+    resetCursor: source.resetCursor,
   };
 }
 
@@ -553,6 +558,32 @@ function normalizeLegacyTranscriptEpoch(value, { nullable = false } = {}) {
     throw new TypeError("legacy transcript epoch must be a UUID or null");
   }
   return value;
+}
+
+function normalizePendingLegacyReset(value) {
+  const source = ownDataObject(
+    value,
+    ["legacyTranscriptEpoch", "cursor"],
+    "pending legacy reset",
+  );
+  if (!Number.isSafeInteger(source.cursor) || source.cursor < 0) {
+    throw new TypeError("pending legacy reset cursor must be a non-negative safe integer");
+  }
+  return {
+    legacyTranscriptEpoch: normalizeLegacyTranscriptEpoch(source.legacyTranscriptEpoch),
+    cursor: source.cursor,
+  };
+}
+
+function canonicalLegacyResetOwnerOptions(options) {
+  const source = ownDataObject(
+    options,
+    ["legacyTranscriptEpoch"],
+    "legacy reset owner options",
+  );
+  return {
+    legacyTranscriptEpoch: normalizeLegacyTranscriptEpoch(source.legacyTranscriptEpoch),
+  };
 }
 
 function canonicalLegacyCursorOptions(options) {
@@ -635,6 +666,14 @@ function normalizeSessionState(value = {}) {
   if (Object.hasOwn(source, "legacyTranscriptEpoch")) {
     state.legacyTranscriptEpoch = normalizeLegacyTranscriptEpoch(source.legacyTranscriptEpoch);
   }
+  if (Object.hasOwn(source, "pendingLegacyReset")) {
+    state.pendingLegacyReset = normalizePendingLegacyReset(source.pendingLegacyReset);
+    if (state.pendingLegacyReset.legacyTranscriptEpoch !== state.legacyTranscriptEpoch) {
+      throw new TypeError(
+        "pending legacy reset epoch must match the legacy transcript epoch",
+      );
+    }
+  }
   if (state.dreamLease?.targetTurn > state.completedTurns
     || state.dreamPendingTargets?.memory > state.completedTurns) {
     throw new TypeError("Dream lease targets cannot exceed completed turns");
@@ -645,6 +684,7 @@ function normalizeSessionState(value = {}) {
 function publicSessionState(state) {
   const output = { ...state };
   delete output.legacyTranscriptEpoch;
+  delete output.pendingLegacyReset;
   return output;
 }
 
@@ -726,7 +766,8 @@ export function checkpointLegacyWritebackCursor(dir, sessionId, options) {
   return withStateLock(dir, () => {
     const sessions = readStateMap(sessionsFile(dir));
     const session = normalizeSessionState(stateMapValue(sessions, sessionId));
-    if (currentLegacyTranscriptEpoch(session) !== checkpoint.legacyTranscriptEpoch) {
+    if (session.pendingLegacyReset
+      || currentLegacyTranscriptEpoch(session) !== checkpoint.legacyTranscriptEpoch) {
       return { status: "stale" };
     }
     const cursors = readStateMap(cursorsFile(dir));
@@ -741,7 +782,8 @@ export function commitLegacySessionCompletedTurns(dir, sessionId, options) {
   return withStateLock(dir, () => {
     const all = readStateMap(sessionsFile(dir));
     const current = normalizeSessionState(stateMapValue(all, sessionId));
-    if (currentLegacyTranscriptEpoch(current) !== completion.legacyTranscriptEpoch) {
+    if (current.pendingLegacyReset
+      || currentLegacyTranscriptEpoch(current) !== completion.legacyTranscriptEpoch) {
       return { status: "stale" };
     }
     const next = normalizeSessionState({
@@ -762,7 +804,8 @@ export function rebaseLegacySessionDreamProgress(dir, sessionId, options) {
     const cursors = readStateMap(cursorsFile(dir));
     const cursor = stateMapValue(cursors, sessionId);
     const currentCursor = Number.isInteger(cursor) ? cursor : 0;
-    if (currentLegacyTranscriptEpoch(current) !== rebase.expectedLegacyTranscriptEpoch
+    if (current.pendingLegacyReset
+      || currentLegacyTranscriptEpoch(current) !== rebase.expectedLegacyTranscriptEpoch
       || currentCursor !== rebase.expectedCursor) {
       return { status: "stale" };
     }
@@ -771,10 +814,83 @@ export function rebaseLegacySessionDreamProgress(dir, sessionId, options) {
       completedTurns: rebase.completedTurns,
       lastDreamTurn: 0,
       legacyTranscriptEpoch,
+      pendingLegacyReset: {
+        legacyTranscriptEpoch,
+        cursor: rebase.resetCursor,
+      },
     };
     setStateMapValue(all, sessionId, next);
     writeJson(sessionsFile(dir), all);
     return { status: "rebased", legacyTranscriptEpoch };
+  });
+}
+
+function finalizeLegacySessionResetLocked(
+  dir,
+  sessionId,
+  sessions,
+  current,
+  legacyTranscriptEpoch,
+) {
+  const pending = current.pendingLegacyReset;
+  if (!pending
+    || currentLegacyTranscriptEpoch(current) !== legacyTranscriptEpoch
+    || pending.legacyTranscriptEpoch !== legacyTranscriptEpoch) {
+    return { status: "stale" };
+  }
+
+  const cursors = readStateMap(cursorsFile(dir));
+  setStateMapValue(cursors, sessionId, pending.cursor);
+  writeJson(cursorsFile(dir), cursors);
+
+  const next = { ...current };
+  delete next.pendingLegacyReset;
+  setStateMapValue(sessions, sessionId, next);
+  writeJson(sessionsFile(dir), sessions);
+  return { status: "finalized", cursor: pending.cursor };
+}
+
+export function finalizeLegacySessionReset(dir, sessionId, options) {
+  const owner = canonicalLegacyResetOwnerOptions(options);
+  return withStateLock(dir, () => {
+    const sessions = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(sessions, sessionId));
+    return finalizeLegacySessionResetLocked(
+      dir,
+      sessionId,
+      sessions,
+      current,
+      owner.legacyTranscriptEpoch,
+    );
+  });
+}
+
+export function recoverLegacySessionReset(dir, sessionId) {
+  return withStateLock(dir, () => {
+    const sessions = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(sessions, sessionId));
+    const pending = current.pendingLegacyReset;
+    if (pending) {
+      const result = finalizeLegacySessionResetLocked(
+        dir,
+        sessionId,
+        sessions,
+        current,
+        pending.legacyTranscriptEpoch,
+      );
+      return {
+        status: "recovered",
+        cursor: result.cursor,
+        legacyTranscriptEpoch: pending.legacyTranscriptEpoch,
+      };
+    }
+    const cursors = readStateMap(cursorsFile(dir));
+    const cursor = stateMapValue(cursors, sessionId);
+    return {
+      status: "ready",
+      cursor: Number.isInteger(cursor) ? cursor : 0,
+      legacyTranscriptEpoch: currentLegacyTranscriptEpoch(current),
+    };
   });
 }
 
@@ -798,7 +914,8 @@ function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch
     const all = readStateMap(sessionsFile(dir));
     const current = normalizeSessionState(stateMapValue(all, sessionId));
     if (legacyTranscriptEpoch !== undefined
-      && currentLegacyTranscriptEpoch(current) !== legacyTranscriptEpoch) {
+      && (current.pendingLegacyReset
+        || currentLegacyTranscriptEpoch(current) !== legacyTranscriptEpoch)) {
       return { status: "stale" };
     }
     if (claim.targetTurn > current.completedTurns) {
