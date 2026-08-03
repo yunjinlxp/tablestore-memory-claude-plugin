@@ -8,9 +8,26 @@ import { readScope, writeScope } from "../src/core/scope.mjs";
 import { ensureMemoryStore } from "../src/core/store.mjs";
 import { searchMemories, formatResults } from "../src/core/search.mjs";
 import { addMemories } from "../src/core/add.mjs";
-import { runDream } from "../src/core/dream.mjs";
+import { runDream, validateDreamOptions } from "../src/core/dream.mjs";
 
 const RUN_ID = () => `cli-${process.pid}-${Math.floor(Date.now() / 1000)}`;
+const DREAM_ARGUMENT_ERRORS = new Map([
+  ["Dream task type must be memory, profile, or skill",
+    "dream --task-type must be memory, profile, or skill\n"],
+  ["Dream instructions must not exceed 4000 UTF-8 bytes",
+    "dream --instructions exceeds 4000 bytes\n"],
+  ["Dream apply mode must be proposal or safe_auto",
+    "dream --apply-mode must be proposal or safe_auto\n"],
+]);
+
+function dreamOptionsFromArgs(args) {
+  const options = {};
+  if (args["task-type"] !== undefined) options.taskType = args["task-type"];
+  if (args.instructions !== undefined) options.instructions = args.instructions;
+  if (args["apply-mode"] !== undefined) options.applyMode = args["apply-mode"];
+  if (args.wait !== undefined) options.wait = args.wait;
+  return validateDreamOptions(options);
+}
 
 export async function cmdSearch(args, { client, config }) {
   await ensureMemoryStore(client, config);
@@ -40,13 +57,13 @@ export async function cmdDoctor(args, { client, config }) {
 }
 
 export async function cmdDream(args, { client, config }) {
+  const options = dreamOptionsFromArgs(args);
   await ensureMemoryStore(client, config);
   // 整租户整理：通配 agentId/runId，服务端展开到该租户下所有具体 scope。
   const tenantScope = readScope(config, { uid: args.uid });
   return runDream(client, config, {
     scopes: [tenantScope],
-    ...(args["apply-mode"] === undefined ? {} : { applyMode: args["apply-mode"] }),
-    wait: !!args.wait,
+    ...options,
   });
 }
 
@@ -63,12 +80,22 @@ export async function main(argv = process.argv.slice(2)) {
     args: rest, allowPositionals: true,
     options: {
       uid: { type: "string" }, "top-k": { type: "string" }, "no-rerank": { type: "boolean" },
-      sync: { type: "boolean" }, "apply-mode": { type: "string" }, wait: { type: "boolean" },
+      sync: { type: "boolean" }, "task-type": { type: "string" },
+      instructions: { type: "string" }, "apply-mode": { type: "string" }, wait: { type: "boolean" },
       quiet: { type: "boolean", short: "q" },
     },
   });
   const { ok, config, error } = resolveConfig(process.env, loadFileConfig());
   if (!ok) { process.stderr.write(`config error: ${error}\n`); process.exit(2); }
+  if (cmd === "dream") {
+    try { dreamOptionsFromArgs(values); }
+    catch (e) {
+      const message = DREAM_ARGUMENT_ERRORS.get(e?.message);
+      if (!message) throw e;
+      process.stderr.write(message);
+      process.exit(1);
+    }
+  }
   try {
     const client = await createClient(config);
     const out = await COMMANDS[cmd]({ ...values, _: positionals }, { client, config });

@@ -97,6 +97,24 @@ function optionalDataProperty(source, key, location) {
   return descriptor.value;
 }
 
+export function validateDreamOptions(options) {
+  const requested = dreamOptions(options);
+  if (Object.hasOwn(requested, "taskType")) dreamTaskType(requested.taskType);
+  if (Object.hasOwn(requested, "instructions")) dreamInstructions(requested.instructions);
+  if (Object.hasOwn(requested, "applyMode")) dreamApplyMode(requested.applyMode);
+  if (Object.hasOwn(requested, "incremental")) {
+    dreamBoolean(requested.incremental, "Dream incremental");
+  }
+  if (Object.hasOwn(requested, "wait")) dreamBoolean(requested.wait, "Dream wait");
+  if (Object.hasOwn(requested, "pollIntervalMs")) {
+    dreamPollInteger(requested.pollIntervalMs, "Dream poll interval", { positive: true });
+  }
+  if (Object.hasOwn(requested, "pollTimeoutMs")) {
+    dreamPollInteger(requested.pollTimeoutMs, "Dream poll timeout");
+  }
+  return requested;
+}
+
 export function shouldRunDream(watermark, nowMs, minIntervalHours) {
   if (!watermark || typeof watermark.lastRunAt !== "number") return true;
   return nowMs - watermark.lastRunAt >= minIntervalHours * 3600 * 1000;
@@ -108,7 +126,7 @@ export function shouldRunTurnDream(lastDreamTurn, completedTurns, interval = 20)
 }
 
 export async function runDream(client, config, options) {
-  const requested = dreamOptions(options);
+  const requested = validateDreamOptions(options);
   const configured = optionalDataProperty(config, "dream", "Dream config") ?? {};
   assertPlainObject(configured, "Dream config");
   if (Reflect.ownKeys(configured).some((key) => typeof key !== "string")) {

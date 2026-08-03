@@ -6,7 +6,8 @@ import { readScope, writeScope } from "../core/scope.mjs";
 import { ensureMemoryStore } from "../core/store.mjs";
 import { searchMemories, formatResults } from "../core/search.mjs";
 import { addMemories } from "../core/add.mjs";
-import { runDream } from "../core/dream.mjs";
+import { runDream, validateDreamOptions } from "../core/dream.mjs";
+import { categorizedError } from "../core/error-category.mjs";
 import { setMetadataByToken } from "../core/capture-state.mjs";
 import { stateDir as defaultStateDir } from "../core/state.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -15,6 +16,24 @@ import { z } from "zod";
 
 const text = (t) => ({ content: [{ type: "text", text: t }] });
 const RUN_ID = () => `mcp-${process.pid}-${Math.floor(Date.now() / 1000)}`;
+const DREAM_FAILURE_PREFIX = "dream failed";
+const DREAM_INSTRUCTIONS_ERROR = "instructions must not exceed 4000 UTF-8 bytes";
+const dreamInstructionsSchema = z.string()
+  .max(4000, { message: DREAM_INSTRUCTIONS_ERROR })
+  .refine(
+    (value) => Buffer.byteLength(value, "utf8") <= 4000,
+    { message: DREAM_INSTRUCTIONS_ERROR },
+  );
+
+function dreamOptionsFromArgs(args) {
+  const options = {};
+  if (args.taskType !== undefined) options.taskType = args.taskType;
+  if (args.instructions !== undefined) options.instructions = args.instructions;
+  if (args.applyMode !== undefined) options.applyMode = args.applyMode;
+  if (args.wait !== undefined) options.wait = args.wait;
+  return validateDreamOptions(options);
+}
+
 const metadataRecordSchema = z.unknown().superRefine((value, ctx) => {
   if (value == null || typeof value !== "object" || Array.isArray(value)) {
     ctx.addIssue({ code: "custom", message: "metadata must be a plain object" });
@@ -73,15 +92,16 @@ export function createToolHandlers({ client, config, stateDir = defaultStateDir(
       return text("ok: memory saved");
     },
     async consolidate_memory(args) {
-      await ensureMemoryStore(client, config);
-      // 整租户整理：通配 agentId/runId，服务端展开到该租户下所有具体 scope。
-      const scope = readScope(config, { uid: args.tenantId });
-      const res = await runDream(client, config, {
-        scopes: [scope],
-        ...(args.applyMode === undefined ? {} : { applyMode: args.applyMode }),
-        wait: !!args.wait,
-      });
-      return text(`dream started: dreamId=${res?.dreamId} status=${res?.status ?? "queued"}`);
+      const options = dreamOptionsFromArgs(args);
+      try {
+        await ensureMemoryStore(client, config);
+        // 整租户整理：通配 agentId/runId，服务端展开到该租户下所有具体 scope。
+        const scope = readScope(config, { uid: args.tenantId });
+        const res = await runDream(client, config, { scopes: [scope], ...options });
+        return text(`dream started: dreamId=${res?.dreamId} status=${res?.status ?? "queued"}`);
+      } catch (error) {
+        throw categorizedError(DREAM_FAILURE_PREFIX, error, "DreamFailureError");
+      }
     },
   };
 }
@@ -137,6 +157,8 @@ export async function main() {
   server.registerTool("consolidate_memory", {
     description: "Run offline Dream consolidation for the current tenant.",
     inputSchema: {
+      taskType: z.enum(["memory", "profile", "skill"]).optional(),
+      instructions: dreamInstructionsSchema.optional(),
       applyMode: z.enum(["proposal", "safe_auto"]).optional(),
       wait: z.boolean().optional(),
       tenantId: z.string().optional(),

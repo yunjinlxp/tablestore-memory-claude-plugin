@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createToolHandlers } from "../src/mcp/server.mjs";
@@ -19,6 +19,84 @@ function tmp(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-mcp-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+async function startFakeMcp(t, { scenario = "ok" } = {}) {
+  const home = tmp(t);
+  const callsFile = path.join(home, "calls.jsonl");
+  const loaderPath = path.join(home, "client-loader.mjs");
+  const clientModuleUrl = new URL("../src/core/client.mjs", import.meta.url).href;
+  fs.writeFileSync(loaderPath, `
+    export async function load(url, context, nextLoad) {
+      if (url !== process.env.TEST_CLIENT_MODULE_URL) return nextLoad(url, context);
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: \`
+          import fs from "node:fs";
+          const record = (name, body) => fs.appendFileSync(
+            process.env.TEST_MCP_CALLS_FILE,
+            JSON.stringify({ name, body }) + "\\\\n",
+          );
+          const failure = () => {
+            const error = new Error(
+              "mcp-sdk-canary mcp-secret-canary mcp-instructions-canary",
+            );
+            error.code = "ECONNRESET";
+            return error;
+          };
+          export async function createClient() {
+            record("createClient");
+            return {
+              async getMemoryStore(body) {
+                record("getMemoryStore", body);
+                if (process.env.TEST_MCP_SCENARIO === "store") throw failure();
+                return {};
+              },
+              async createMemoryStore(body) { record("createMemoryStore", body); return {}; },
+              async createMemoryDreamTask(body) {
+                record("createMemoryDreamTask", body);
+                if (process.env.TEST_MCP_SCENARIO === "dream") throw failure();
+                return { dreamId: "mcp-dream-1", status: "queued" };
+              },
+            };
+          }
+        \`,
+      };
+    }
+  `);
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [
+      "--no-warnings",
+      "--experimental-loader",
+      pathToFileURL(loaderPath).href,
+      fileURLToPath(new URL("../src/mcp/server.mjs", import.meta.url)),
+    ],
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    stderr: "pipe",
+    env: {
+      ...process.env,
+      HOME: home,
+      TABLESTORE_MEMORY_ENDPOINT: "https://mcp-endpoint-canary.invalid",
+      TABLESTORE_MEMORY_INSTANCE: "mcp-instance-canary",
+      TABLESTORE_MEMORY_API_KEY: "mcp-secret-canary",
+      TEST_CLIENT_MODULE_URL: clientModuleUrl,
+      TEST_MCP_CALLS_FILE: callsFile,
+      TEST_MCP_SCENARIO: scenario,
+    },
+  });
+  const client = new Client({ name: "mcp-test", version: "1.0.0" }, { capabilities: {} });
+  await client.connect(transport);
+  t.after(async () => { await client.close(); });
+  return {
+    client,
+    readCalls() {
+      return fs.existsSync(callsFile)
+        ? fs.readFileSync(callsFile, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse)
+        : [];
+    },
+  };
 }
 
 test("registered set_memory_metadata preserves prototype-named own metadata keys", async (t) => {
@@ -53,12 +131,17 @@ test("registered set_memory_metadata preserves prototype-named own metadata keys
       registered.inputSchema.properties.metadata.additionalProperties,
       { type: "string" },
     );
-    for (const metadata of [null, [], { constructor: 1 }]) {
+    for (const [metadata, message] of [
+      [null, /metadata must be a plain object/],
+      [[], /metadata must be a plain object/],
+      [{ constructor: 1 }, /metadata values must be strings/],
+    ]) {
       const invalid = await client.callTool({
         name: "set_memory_metadata",
         arguments: { sessionToken: "token-1", metadata },
       });
       assert.equal(invalid.isError, true);
+      assert.match(invalid.content[0].text, message);
     }
     assert.deepEqual(getCaptureSession(dir, "s1").metadata, {});
     const metadata = JSON.parse(
@@ -152,9 +235,98 @@ test("add_memory writes text", async () => {
   assert.equal(client.calls.find(c => c.name === "addMemories").body.text, "I like tea");
 });
 
-test("consolidate_memory creates dream task", async () => {
+test("consolidate_memory creates one-call skill task without memory-only fields", async () => {
   const client = makeFakeClient({ getMemoryStore: {}, createMemoryDreamTask: { dreamId: "d1", status: "queued" } });
+  const before = structuredClone(config);
   const h = createToolHandlers({ client, config });
-  const res = await h.consolidate_memory({});
+  const res = await h.consolidate_memory({
+    tenantId: "alice",
+    taskType: "skill",
+    instructions: "提取操作技能",
+  });
   assert.match(res.content[0].text, /d1/);
+  assert.deepEqual(client.calls.find(c => c.name === "createMemoryDreamTask").body, {
+    memoryStoreName: "s",
+    scopes: [{ appId: "a", tenantId: "alice", agentId: "*", runId: "*" }],
+    taskType: "skill",
+    instructions: "提取操作技能",
+  });
+  assert.deepEqual(config, before);
+});
+
+test("consolidate_memory validates controls before store calls and preserves wait type", async () => {
+  for (const [args, pattern] of [
+    [{ taskType: "other" }, /task type/i],
+    [{ instructions: "中".repeat(1334) }, /4000 UTF-8 bytes/i],
+    [{ applyMode: "auto" }, /apply mode/i],
+    [{ wait: 0 }, /wait.*boolean/i],
+  ]) {
+    const client = makeFakeClient({
+      getMemoryStore: {},
+      createMemoryDreamTask: { dreamId: "unexpected" },
+    });
+    const h = createToolHandlers({ client, config });
+    await assert.rejects(() => h.consolidate_memory(args), pattern);
+    assert.equal(client.calls.length, 0);
+  }
+});
+
+test("registered consolidate_memory schema rejects oversized UTF-8 instructions before SDK calls", async (t) => {
+  const { client, readCalls } = await startFakeMcp(t);
+  const registered = (await client.listTools()).tools.find(
+    ({ name }) => name === "consolidate_memory",
+  );
+  assert.deepEqual(registered.inputSchema.properties.taskType.enum, ["memory", "profile", "skill"]);
+  assert.equal(registered.inputSchema.properties.instructions.type, "string");
+  assert.equal(registered.inputSchema.properties.instructions.maxLength, 4000);
+
+  const callsBefore = readCalls();
+  const invalid = await client.callTool({
+    name: "consolidate_memory",
+    arguments: { taskType: "skill", instructions: "中".repeat(1334) },
+  });
+  assert.equal(invalid.isError, true);
+  assert.match(invalid.content[0].text, /instructions must not exceed 4000 UTF-8 bytes/);
+  assert.deepEqual(readCalls(), callsBefore);
+
+  const valid = await client.callTool({
+    name: "consolidate_memory",
+    arguments: { tenantId: "alice", taskType: "skill", instructions: "" },
+  });
+  assert.equal(valid.isError, undefined);
+  assert.deepEqual(readCalls().find(({ name }) => name === "createMemoryDreamTask")?.body, {
+    memoryStoreName: "claude_code_mem",
+    scopes: [{ appId: "claude-code", tenantId: "alice", agentId: "*", runId: "*" }],
+    taskType: "skill",
+  });
+});
+
+for (const scenario of ["store", "dream"]) {
+  test(`registered consolidate_memory sanitizes ${scenario} SDK failures`, async (t) => {
+    const { client } = await startFakeMcp(t, { scenario });
+    const result = await client.callTool({
+      name: "consolidate_memory",
+      arguments: { taskType: "skill", instructions: "mcp-instructions-canary" },
+    });
+
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0].text, "error: dream failed: network");
+    assert.doesNotMatch(JSON.stringify(result), /mcp-(?:sdk|secret|instructions)-canary/);
+  });
+}
+
+test("direct consolidate_memory sanitizes SDK failure messages", async () => {
+  const failure = new Error("direct-sdk-canary direct-secret-canary");
+  failure.code = "ECONNRESET";
+  const client = makeFakeClient({ getMemoryStore: failure });
+  const h = createToolHandlers({
+    client,
+    config: { ...config, storeName: "mcp-direct-safe-store" },
+  });
+
+  await assert.rejects(
+    () => h.consolidate_memory({ taskType: "skill" }),
+    (error) => error.message === "dream failed: network"
+      && !/direct-(?:sdk|secret)-canary/.test(error.message),
+  );
 });
