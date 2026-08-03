@@ -1,6 +1,6 @@
 // src/hooks/writeback.mjs
 import fs from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { resolveConfig, loadFileConfig } from "../core/config.mjs";
 import { makeLogger } from "../core/log.mjs";
 import { createClient } from "../core/client.mjs";
@@ -10,6 +10,7 @@ import { addMemories, addMemoryBatch, chunkCompletedTurns } from "../core/add.mj
 import { buildCapturedRecord, batchCapturedRecords } from "../core/capture.mjs";
 import {
   getCaptureSession,
+  reserveStandaloneEvent,
   enqueueRecord,
   claimRecords,
   acknowledgeMessages,
@@ -24,6 +25,22 @@ import {
   setCursor,
   updateSessionState,
 } from "../core/state.mjs";
+
+const SAFE_WRITEBACK_FAILURE = Symbol("safeWritebackFailure");
+const SAFE_ERROR_CATEGORIES = new Set(["timeout", "network", "auth", "rate_limit", "unknown"]);
+
+function safeWritebackFailure(category = "unknown") {
+  const safeCategory = SAFE_ERROR_CATEGORIES.has(category) ? category : "unknown";
+  const error = new Error(`safe writeback failed: ${safeCategory}`);
+  error.name = "SafeWritebackError";
+  error.category = safeCategory;
+  error[SAFE_WRITEBACK_FAILURE] = true;
+  return error;
+}
+
+function sanitizedWritebackFailure(error) {
+  return error?.[SAFE_WRITEBACK_FAILURE] === true ? error : safeWritebackFailure();
+}
 
 async function runLegacyWriteback(input, { client, config, logger, dir, sessionId }) {
   let jsonl = "";
@@ -111,7 +128,7 @@ async function flushSafeQueue({ client, config, dir, sessionId, scope }) {
     return { uploadedRecords };
   } catch (error) {
     releaseClaim(dir, sessionId, claimId, error);
-    throw error;
+    throw safeWritebackFailure(getCaptureSession(dir, sessionId).lastError);
   }
 }
 
@@ -130,7 +147,11 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
     return;
   }
 
-  const sequence = session.prompt?.sequence ?? Math.max(session.nextSequence, 1);
+  const sequence = session.prompt?.sequence ?? reserveStandaloneEvent(
+    dir,
+    sessionId,
+    createHash("sha256").update(finalOutput).digest("hex"),
+  ).sequence;
   const record = buildCapturedRecord({
     sessionId,
     sequence,
@@ -149,11 +170,23 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
     const pending = getCaptureSession(dir, sessionId);
     const schema = config.writeback.dynamicMetadata ?? {};
     if (requiredMetadataReady(pending, schema)) {
-      await ensureMemoryStore(client, config);
       const recoveryScope = writeScope(config, { sessionId });
-      await flushSafeQueue({
-        client, config, dir, sessionId, scope: recoveryScope,
-      });
+      try {
+        await ensureMemoryStore(client, config);
+        await flushSafeQueue({
+          client, config, dir, sessionId, scope: recoveryScope,
+        });
+      } catch (error) {
+        const safeError = sanitizedWritebackFailure(error);
+        queued = enqueueRecord(dir, sessionId, record, limits);
+        if (queued.accepted) logger.warn(safeError.message);
+        else {
+          logger.warn(
+            `safe writeback capture paused: writeback failed: ${safeError.category}`,
+          );
+        }
+        throw safeError;
+      }
       queued = enqueueRecord(dir, sessionId, record, limits);
     }
     if (!queued.accepted) {
@@ -171,17 +204,30 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
   if (queued.duplicate && pending.queue.length === 0) {
     uploadedRecords = pending.uploadedRecords;
   } else {
-    await ensureMemoryStore(client, config);
-    ({ uploadedRecords } = await flushSafeQueue({
-      client, config, dir, sessionId, scope,
-    }));
+    try {
+      await ensureMemoryStore(client, config);
+      ({ uploadedRecords } = await flushSafeQueue({
+        client, config, dir, sessionId, scope,
+      }));
+    } catch (error) {
+      const safeError = sanitizedWritebackFailure(error);
+      logger.warn(safeError.message);
+      throw safeError;
+    }
   }
 
   const sessionState = updateSessionState(dir, sessionId, { completedTurns: uploadedRecords });
   if (!config.dream?.enabled
     || !shouldRunTurnDream(sessionState.lastDreamTurn, uploadedRecords)) return;
 
-  const result = await runDream(client, config, { scopes: [scope], wait: false });
+  let result;
+  try {
+    result = await runDream(client, config, { scopes: [scope], wait: false });
+  } catch (error) {
+    const safeError = sanitizedWritebackFailure(error);
+    logger.warn(safeError.message);
+    throw safeError;
+  }
   updateSessionState(dir, sessionId, {
     completedTurns: uploadedRecords,
     lastDreamTurn: uploadedRecords,
@@ -227,8 +273,8 @@ export async function main() {
     if (!ok) { logger.debug(`disabled: ${error}`); return; }
     const client = await createClient(config);
     await runWriteback(input, { client, config, logger });
-  } catch (e) {
-    logger.warn(`writeback failed: ${e?.message || e}`);
+  } catch {
+    logger.warn("writeback failed");
   }
 }
 

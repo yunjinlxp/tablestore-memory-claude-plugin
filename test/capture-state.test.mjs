@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import * as captureState from "../src/core/capture-state.mjs";
 import {
   acknowledgeMessages,
   claimRecords,
@@ -158,6 +159,83 @@ test("registerPrompt rejects nextSequence overflow without changing persisted st
     /nextSequence|safe integer|overflow/i,
   );
   assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("standalone events atomically reuse an adjacent hash and allocate a new sequence", (t) => {
+  const dir = tmp(t);
+  const reserveStandaloneEvent = captureState.reserveStandaloneEvent;
+  assert.equal(typeof reserveStandaloneEvent, "function");
+  const firstHash = "1".repeat(64);
+  const secondHash = "2".repeat(64);
+
+  assert.deepEqual(reserveStandaloneEvent(dir, "s1", firstHash), {
+    sequence: 1,
+    duplicate: false,
+  });
+  assert.deepEqual(reserveStandaloneEvent(dir, "s1", firstHash), {
+    sequence: 1,
+    duplicate: true,
+  });
+  assert.deepEqual(reserveStandaloneEvent(dir, "s1", secondHash), {
+    sequence: 2,
+    duplicate: false,
+  });
+  assert.deepEqual(getCaptureSession(dir, "s1").standaloneEvent, {
+    hash: secondHash,
+    sequence: 2,
+  });
+  assert.deepEqual(reserveStandaloneEvent(dir, "__proto__", "f".repeat(64)), {
+    sequence: 1,
+    duplicate: false,
+  });
+  assert.equal(getCaptureSession(dir, "__proto__").standaloneEvent.hash, "f".repeat(64));
+  assert.equal(Object.prototype.hash, undefined);
+
+  const file = path.join(dir, "capture-state.json");
+  const state = JSON.parse(fs.readFileSync(file, "utf8"));
+  state.sessions.s1.nextSequence = Number.MAX_SAFE_INTEGER;
+  fs.writeFileSync(file, JSON.stringify(state, null, 2));
+  const before = fs.readFileSync(file, "utf8");
+  assert.throws(
+    () => reserveStandaloneEvent(dir, "s1", "3".repeat(64)),
+    /nextSequence|safe integer|overflow/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  assert.throws(
+    () => reserveStandaloneEvent(dir, "s1", "secret-output-not-a-hash"),
+    (error) => /standalone event hash.*SHA-256/i.test(error.message)
+      && !error.message.includes("secret-output"),
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("concurrent standalone reservations preserve every unique sequence", async (t) => {
+  const dir = tmp(t);
+  assert.equal(typeof captureState.reserveStandaloneEvent, "function");
+  const moduleUrl = new URL("../src/core/capture-state.mjs", import.meta.url).href;
+  const worker = `
+    import { reserveStandaloneEvent } from ${JSON.stringify(moduleUrl)};
+    const [dir, sessionId, hash] = process.argv.slice(1);
+    reserveStandaloneEvent(dir, sessionId, hash);
+  `;
+
+  await Promise.all(Array.from({ length: 8 }, (_, index) => runWorker(worker, [
+    dir,
+    "unique",
+    index.toString(16).padStart(64, "0"),
+  ])));
+  assert.equal(getCaptureSession(dir, "unique").nextSequence, 8);
+
+  await Promise.all(Array.from({ length: 8 }, () => runWorker(worker, [
+    dir,
+    "duplicate",
+    "a".repeat(64),
+  ])));
+  assert.equal(getCaptureSession(dir, "duplicate").nextSequence, 1);
+  assert.deepEqual(getCaptureSession(dir, "duplicate").standaloneEvent, {
+    hash: "a".repeat(64),
+    sequence: 1,
+  });
 });
 
 test("metadata validation is configured-only, fixed, byte-bounded, and atomic", (t) => {
@@ -920,6 +998,34 @@ test("malformed persisted roots, sessions, counters, metadata, and token mapping
     { ...seed, sessions: { s1: { ...seed.sessions.s1, uploadedRecords: "1" } } },
     { ...seed, sessions: { s1: { ...seed.sessions.s1, metadata: { cluster: 1 } } } },
     { ...seed, sessions: { s1: { ...seed.sessions.s1, queue: [null] } } },
+    { ...seed, sessions: { s1: { ...seed.sessions.s1, standaloneEvent: "invalid" } } },
+    {
+      ...seed,
+      sessions: {
+        s1: {
+          ...seed.sessions.s1,
+          standaloneEvent: { hash: "not-a-sha256", sequence: 1 },
+        },
+      },
+    },
+    {
+      ...seed,
+      sessions: {
+        s1: {
+          ...seed.sessions.s1,
+          standaloneEvent: { hash: "b".repeat(64), sequence: 2 },
+        },
+      },
+    },
+    {
+      ...seed,
+      sessions: {
+        s1: {
+          ...seed.sessions.s1,
+          standaloneEvent: { hash: "a".repeat(64), sequence: 2, extra: true },
+        },
+      },
+    },
     { ...seed, tokens: { ghost: "missing-session" } },
     {
       ...seed,
@@ -958,6 +1064,7 @@ test("valid persisted sessions with missing optional fields are normalized", (t)
     token: "",
     nextSequence: 2,
     prompt: { sequence: 2, content: "older prompt", capturedAt: 10 },
+    standaloneEvent: null,
     metadata: {},
     queue: [record("older:1")],
     lastCapturedSequence: 1,
@@ -992,6 +1099,11 @@ test("every public session and token boundary rejects undefined or blank identif
   const sessionCalls = [
     (sessionId) => getCaptureSession(dir, sessionId),
     (sessionId) => registerPrompt(dir, sessionId, "prompt", { tokenFactory: () => "other-token" }),
+    (sessionId) => captureState.reserveStandaloneEvent(
+      dir,
+      sessionId,
+      "a".repeat(64),
+    ),
     (sessionId) => enqueueRecord(dir, sessionId, record("other:2"), limits),
     (sessionId) => claimRecords(dir, sessionId, {
       claimId: "claim-1",

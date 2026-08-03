@@ -9,6 +9,7 @@ const SAFE_MODES = new Set(["conversation", "assistant_output"]);
 const MAX_RECORD_ID_BYTES = 512;
 const MAX_MESSAGE_ID_BYTES = 512;
 const MAX_CHUNK_GROUP_BYTES = 128;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 const CHUNK_METADATA_KEYS = new Set(["chunk_group_id", "chunk_index", "chunk_count"]);
 
 function isPlainObject(value) {
@@ -71,6 +72,28 @@ function optionalCounter(source, key, location, fallback = 0) {
   return source[key];
 }
 
+function canonicalizeStandaloneEvent(source, location) {
+  if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
+  const keys = Reflect.ownKeys(source);
+  if (keys.length !== 2 || !keys.includes("hash") || !keys.includes("sequence")) {
+    throw invalidState(`${location} must contain only hash and sequence`);
+  }
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    if (typeof key !== "string" || !descriptor?.enumerable
+      || !Object.hasOwn(descriptor, "value")) {
+      throw invalidState(`${location} must contain enumerable data properties`);
+    }
+  }
+  if (typeof source.hash !== "string" || !SHA256_HEX.test(source.hash)) {
+    throw invalidState(`${location}.hash must be a SHA-256 hex string`);
+  }
+  if (!Number.isSafeInteger(source.sequence) || source.sequence < 1) {
+    throw invalidState(`${location}.sequence must be a positive safe integer`);
+  }
+  return { hash: source.hash, sequence: source.sequence };
+}
+
 function normalizePersistedSession(source, location) {
   if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
   if (Object.hasOwn(source, "token") && typeof source.token !== "string") {
@@ -93,6 +116,14 @@ function normalizePersistedSession(source, location) {
       throw invalidState(`${location}.prompt is malformed`);
     }
     prompt = source.prompt;
+  }
+
+  let standaloneEvent = null;
+  if (Object.hasOwn(source, "standaloneEvent") && source.standaloneEvent != null) {
+    standaloneEvent = canonicalizeStandaloneEvent(
+      source.standaloneEvent,
+      `${location}.standaloneEvent`,
+    );
   }
 
   let metadata = Object.create(null);
@@ -153,7 +184,11 @@ function normalizePersistedSession(source, location) {
     location,
     queueSequence,
   );
-  const minimumNextSequence = Math.max(lastCapturedSequence, prompt?.sequence ?? 0);
+  const minimumNextSequence = Math.max(
+    lastCapturedSequence,
+    prompt?.sequence ?? 0,
+    standaloneEvent?.sequence ?? 0,
+  );
   const nextSequence = optionalCounter(source, "nextSequence", location, minimumNextSequence);
   if (nextSequence < minimumNextSequence
     || queue.some((record) => record.sequence > lastCapturedSequence)) {
@@ -163,6 +198,7 @@ function normalizePersistedSession(source, location) {
     token: typeof source.token === "string" ? source.token : "",
     nextSequence,
     prompt,
+    standaloneEvent,
     metadata,
     queue,
     lastCapturedSequence,
@@ -289,6 +325,24 @@ export function registerPrompt(dir, sessionId, prompt, { tokenFactory = randomUU
       sequence: session.nextSequence,
       metadata: cloneJson(session.metadata),
     };
+  });
+}
+
+export function reserveStandaloneEvent(dir, sessionId, hash) {
+  validateSessionId(sessionId);
+  validateStandaloneEventHash(hash);
+  return mutate(dir, (root) => {
+    const session = sessionFrom(root, sessionId);
+    if (session.standaloneEvent?.hash === hash) {
+      return { sequence: session.standaloneEvent.sequence, duplicate: true };
+    }
+    if (session.nextSequence === Number.MAX_SAFE_INTEGER) {
+      throw new RangeError("nextSequence cannot exceed the maximum safe integer");
+    }
+    session.nextSequence += 1;
+    session.standaloneEvent = { hash, sequence: session.nextSequence };
+    root.sessions[sessionId] = session;
+    return { sequence: session.nextSequence, duplicate: false };
   });
 }
 
@@ -538,6 +592,12 @@ function validateSessionId(sessionId) {
 function validateSessionToken(token) {
   if (typeof token !== "string" || token.trim().length === 0) {
     throw new TypeError("session token must be a non-empty string");
+  }
+}
+
+function validateStandaloneEventHash(hash) {
+  if (typeof hash !== "string" || !SHA256_HEX.test(hash)) {
+    throw new TypeError("standalone event hash must be a SHA-256 hex string");
   }
 }
 

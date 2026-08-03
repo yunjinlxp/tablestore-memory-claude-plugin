@@ -4,11 +4,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { runWriteback } from "../src/hooks/writeback.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 import { getCursor, getSessionState } from "../src/core/state.mjs";
 import {
   getCaptureSession,
+  enqueueRecord,
   registerPrompt,
   setMetadataByToken,
 } from "../src/core/capture-state.mjs";
@@ -44,6 +47,48 @@ function assertBoundedAdds(adds) {
       0,
     ) <= 32000);
   }
+}
+
+function queuedOutput(sequence, content) {
+  return {
+    id: `s1:${sequence}`,
+    sequence,
+    mode: "assistant_output",
+    capturedAt: sequence,
+    messages: [{
+      role: "assistant",
+      content,
+      messageId: `s1:${sequence}:m`,
+    }],
+  };
+}
+
+function recordingLogger() {
+  const warnings = [];
+  return {
+    warnings,
+    warn(message) { warnings.push(String(message)); },
+    debug() {},
+  };
+}
+
+function runWritebackMain(stdin) {
+  const script = fileURLToPath(new URL("../src/hooks/writeback.mjs", import.meta.url));
+  const child = spawn(process.execPath, [script], {
+    env: { ...process.env, TABLESTORE_MEMORY_DEBUG: "" },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => { stdout += chunk; });
+  child.stderr.on("data", (chunk) => { stderr += chunk; });
+  child.stdin.end(stdin);
+  return new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", (code) => resolve({ code, stdout, stderr }));
+  });
 }
 
 test("writes new messages and advances cursor", async () => {
@@ -479,21 +524,126 @@ test("a resolved full queue flushes before retrying the current record", async (
   assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
 });
 
-test("a duplicate standalone Stop after upload does not enqueue or upload again", async () => {
+test("standalone outputs allocate distinct events while duplicate Stops stay idempotent", async () => {
   const dir = tmp();
   const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
-  const input = { session_id: "s1", last_assistant_message: "a1" };
+  const first = { session_id: "s1", last_assistant_message: "first output" };
+  const second = { session_id: "s1", last_assistant_message: "second output" };
 
-  await runWriteback(input, {
+  await runWriteback(first, {
     client, config: safeConfig("assistant_output"), stateDir: dir,
   });
-  await runWriteback(input, {
+  await runWriteback(first, {
+    client, config: safeConfig("assistant_output"), stateDir: dir,
+  });
+  await runWriteback(second, {
+    client, config: safeConfig("assistant_output"), stateDir: dir,
+  });
+  await runWriteback(second, {
     client, config: safeConfig("assistant_output"), stateDir: dir,
   });
 
-  assert.equal(client.calls.filter((call) => call.name === "addMemories").length, 1);
+  assert.deepEqual(
+    client.calls.filter((call) => call.name === "addMemories")
+      .flatMap((call) => call.body.messages.map((message) => message.content)),
+    ["first output", "second output"],
+  );
   assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
-  assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 1);
+  assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 2);
+});
+
+test("safe SDK failures expose only a fixed category and never log sensitive values", async () => {
+  const dir = tmp();
+  const output = "secret-output-canary";
+  const metadata = "secret-metadata-canary";
+  const token = "secret-token-canary";
+  const schema = { cluster: { description: "cluster", required: true } };
+  registerPrompt(dir, "s1", "secret-prompt-canary", { tokenFactory: () => token });
+  setMetadataByToken(dir, token, { cluster: metadata }, schema);
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: new Error(`network failure ${output} ${metadata} ${token}`),
+  });
+  const logger = recordingLogger();
+
+  await assert.rejects(
+    () => runWriteback(
+      { session_id: "s1", last_assistant_message: output },
+      { client, config: safeConfig("assistant_output", schema), logger, stateDir: dir },
+    ),
+    (error) => error.message === "safe writeback failed: network"
+      && !error.stack.includes(output)
+      && !error.stack.includes(metadata)
+      && !error.stack.includes(token),
+  );
+
+  assert.deepEqual(logger.warnings, ["safe writeback failed: network"]);
+  const serializedWarnings = JSON.stringify(logger.warnings);
+  for (const secret of [output, metadata, token, "secret-prompt-canary"]) {
+    assert.doesNotMatch(serializedWarnings, new RegExp(secret));
+  }
+  const session = getCaptureSession(dir, "s1");
+  assert.equal(session.lastError, "network");
+  assert.equal(session.queue.length, 1);
+  assert.equal(Object.hasOwn(session.queue[0], "claimId"), false);
+});
+
+test("production writeback main fails open without logging raw exception text", async () => {
+  const result = await runWritebackMain("LEAKME");
+
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr, "tablestore-memory: writeback failed\n");
+  assert.doesNotMatch(result.stderr, /LEAKME|Unexpected token|JSON/i);
+});
+
+test("a full queue survives first-batch failure and retries the same current output in order", async () => {
+  const dir = tmp();
+  const base = safeConfig("assistant_output");
+  const cfg = {
+    ...base,
+    writeback: { ...base.writeback, pendingMaxRecords: 2 },
+  };
+  const limits = { pendingMaxRecords: 2, pendingMaxBytes: cfg.writeback.pendingMaxBytes };
+  enqueueRecord(dir, "s1", queuedOutput(1, "old-1"), limits);
+  enqueueRecord(dir, "s1", queuedOutput(2, "old-2"), limits);
+  const current = { session_id: "s1", last_assistant_message: "current-output-canary" };
+  const rawError = "network sdk-error-canary current-output-canary";
+  const logger = recordingLogger();
+  const failed = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: new Error(rawError),
+  });
+
+  await assert.rejects(
+    () => runWriteback(current, { client: failed, config: cfg, logger, stateDir: dir }),
+    (error) => error.message === "safe writeback failed: network"
+      && !error.stack.includes("sdk-error-canary")
+      && !error.stack.includes("current-output-canary"),
+  );
+
+  const paused = getCaptureSession(dir, "s1");
+  assert.deepEqual(paused.queue.map((record) => record.messages[0].content), ["old-1", "old-2"]);
+  assert.equal(paused.capturePaused, true);
+  assert.equal(paused.lastError, "network");
+  assert.equal(paused.standaloneEvent.sequence, 3);
+  assert.ok(paused.queue.every((record) => !Object.hasOwn(record, "claimId")));
+  assert.deepEqual(logger.warnings, [
+    "safe writeback capture paused: writeback failed: network",
+  ]);
+  assert.doesNotMatch(JSON.stringify(logger.warnings), /sdk-error-canary|current-output-canary/);
+
+  const recovered = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+  await runWriteback(current, { client: recovered, config: cfg, stateDir: dir });
+  assert.deepEqual(
+    recovered.calls.filter((call) => call.name === "addMemories")
+      .flatMap((call) => call.body.messages.map((message) => message.content)),
+    ["old-1", "old-2", "current-output-canary"],
+  );
+  const complete = getCaptureSession(dir, "s1");
+  assert.equal(complete.queue.length, 0);
+  assert.equal(complete.capturePaused, false);
+  assert.equal(complete.uploadedRecords, 3);
 });
 
 test("partial AddMemories success retries only unacknowledged records with a new output", async () => {
@@ -527,7 +677,7 @@ test("partial AddMemories success retries only unacknowledged records with a new
   await assert.rejects(() => runWriteback(
     { session_id: "s1", last_assistant_message: "a26" },
     { client: failed, config: blockedConfig, stateDir: dir },
-  ), /second batch failed/);
+  ), /safe writeback failed: unknown/);
 
   const failedAdds = failed.calls.filter((call) => call.name === "addMemories");
   assert.deepEqual(failedAdds.map((call) => call.body.messages.length), [20, 6]);
