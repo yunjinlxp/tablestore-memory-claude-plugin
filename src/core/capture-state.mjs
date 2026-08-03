@@ -2,7 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { buildCapturedRecord } from "./capture.mjs";
-import { writeJson, withStateLock } from "./state.mjs";
+import {
+  readPrivateJson,
+  readSessionDiagnostics,
+  writeJson,
+  withStateLock,
+} from "./state.mjs";
 import { safeErrorCategory } from "./error-category.mjs";
 
 const fileOf = (dir) => path.join(dir, "capture-state.json");
@@ -12,7 +17,22 @@ const MAX_RECORD_ID_BYTES = 512;
 const MAX_MESSAGE_ID_BYTES = 512;
 const MAX_CHUNK_GROUP_BYTES = 128;
 const MAX_CLAIM_RECORDS = 100;
+const MAX_CAPTURE_DIAGNOSTIC_BYTES = 128 * 1024 * 1024;
 const CHUNK_METADATA_KEYS = new Set(["chunk_group_id", "chunk_index", "chunk_count"]);
+const PERSISTED_ROOT_FIELDS = new Set(["sessions", "tokens"]);
+const PERSISTED_SESSION_FIELDS = new Set([
+  "token",
+  "nextSequence",
+  "prompt",
+  "metadata",
+  "queue",
+  "lastCapturedSequence",
+  "uploadedRecords",
+  "uploadedBatches",
+  "capturePaused",
+  "lastError",
+]);
+const PERSISTED_PROMPT_FIELDS = new Set(["sequence", "content", "capturedAt"]);
 
 function isPlainObject(value) {
   if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -49,8 +69,15 @@ function optionalCounter(source, key, location, fallback = 0) {
   return source[key];
 }
 
-function normalizePersistedSession(source, location) {
+function rejectUnknownFields(source, allowed, location) {
+  if (Reflect.ownKeys(source).some((key) => typeof key !== "string" || !allowed.has(key))) {
+    throw invalidState(`${location} has unknown fields`);
+  }
+}
+
+function normalizePersistedSession(source, location, { strict = false } = {}) {
   if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
+  if (strict) rejectUnknownFields(source, PERSISTED_SESSION_FIELDS, location);
   if (Object.hasOwn(source, "token") && typeof source.token !== "string") {
     throw invalidState(`${location}.token must be a string`);
   }
@@ -64,6 +91,9 @@ function normalizePersistedSession(source, location) {
 
   let prompt = null;
   if (Object.hasOwn(source, "prompt") && source.prompt != null) {
+    if (strict && isPlainObject(source.prompt)) {
+      rejectUnknownFields(source.prompt, PERSISTED_PROMPT_FIELDS, `${location}.prompt`);
+    }
     if (!isPlainObject(source.prompt)
       || !Number.isSafeInteger(source.prompt.sequence) || source.prompt.sequence < 1
       || typeof source.prompt.content !== "string"
@@ -156,8 +186,9 @@ function normalizePersistedSession(source, location) {
   };
 }
 
-function normalizePersistedRoot(value) {
+function normalizePersistedRoot(value, { strict = false } = {}) {
   if (!isPlainObject(value)) throw invalidState("root must be an object");
+  if (strict) rejectUnknownFields(value, PERSISTED_ROOT_FIELDS, "root");
   if (Object.hasOwn(value, "sessions") && !isPlainObject(value.sessions)) {
     throw invalidState("sessions must be an object");
   }
@@ -172,7 +203,11 @@ function normalizePersistedRoot(value) {
     } catch {
       throw invalidState("session mapping contains an invalid identifier");
     }
-    root.sessions[sessionId] = normalizePersistedSession(source, `sessions.${sessionId}`);
+    root.sessions[sessionId] = normalizePersistedSession(
+      source,
+      `sessions.${sessionId}`,
+      { strict },
+    );
   }
   for (const [token, sessionId] of Object.entries(value.tokens ?? {})) {
     try {
@@ -214,6 +249,11 @@ function readCaptureRoot(dir) {
     throw new Error(`cannot read capture state JSON: invalid JSON (${error.message})`);
   }
   return normalizePersistedRoot(parsed);
+}
+
+function readCaptureRootStrict(dir) {
+  const parsed = readPrivateJson(fileOf(dir), MAX_CAPTURE_DIAGNOSTIC_BYTES);
+  return parsed === undefined ? blankRoot() : normalizePersistedRoot(parsed, { strict: true });
 }
 
 function mutate(dir, operation) {
@@ -807,8 +847,23 @@ export function summarizeCaptureState(
   schema,
   { now = Date.now(), retentionHours = 168 } = {},
 ) {
-  const root = readCaptureRoot(dir);
+  const window = diagnosticWindow(now, retentionHours);
+  return summarizeCaptureRoot(readCaptureRoot(dir), schema, window);
+}
+
+function diagnosticWindow(now, retentionHours) {
+  if (typeof now !== "number" || !Number.isFinite(now) || now < 0) {
+    throw new TypeError("diagnostic now must be a finite non-negative number");
+  }
   const retentionMs = retentionHours * 60 * 60 * 1000;
+  if (typeof retentionHours !== "number" || !Number.isFinite(retentionHours)
+    || retentionHours <= 0 || !Number.isFinite(retentionMs)) {
+    throw new TypeError("retention hours must be a finite positive number");
+  }
+  return { now, retentionMs };
+}
+
+function summarizeCaptureRoot(root, schema, { now, retentionMs }) {
   const sessions = Object.entries(root.sessions)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([sessionId, rawSession]) => {
@@ -833,4 +888,22 @@ export function summarizeCaptureState(
       };
     });
   return { sessions };
+}
+
+export function summarizeLocalDiagnostics(
+  dir,
+  schema,
+  { taskType = "memory", now = Date.now(), retentionHours = 168 } = {},
+) {
+  const window = diagnosticWindow(now, retentionHours);
+  return withStateLock(dir, () => {
+    const dreams = readSessionDiagnostics(dir, taskType);
+    const capture = summarizeCaptureRoot(readCaptureRootStrict(dir), schema, window);
+    for (const session of capture.sessions) {
+      session.dream = Object.hasOwn(dreams, session.sessionId)
+        ? dreams[session.sessionId]
+        : { lastDreamRecord: 0, lastError: "" };
+    }
+    return capture;
+  });
 }

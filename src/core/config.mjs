@@ -68,7 +68,7 @@ function resolveDreamInstructions(env, file) {
     const baseDir = str(file.__configDir) ?? process.cwd();
     const resolved = path.isAbsolute(filename) ? filename : path.join(baseDir, filename);
     try { instructions = fs.readFileSync(resolved, "utf8").trim(); }
-    catch (e) { throw new Error(`cannot read Dream instructions file: ${e.message}`); }
+    catch { throw new Error("Dream instructions file is unreadable"); }
   }
   if (utf8Bytes(instructions) > 4000) throw new Error("Dream instructions exceed 4000 bytes");
   return instructions;

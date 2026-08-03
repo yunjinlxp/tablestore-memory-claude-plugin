@@ -326,6 +326,26 @@ test("loads Dream instructions relative to the config directory", (t) => {
   assert.equal(r.config.dream.instructions, "提取可复用技能");
 });
 
+test("Dream instruction file errors never expose the absolute path or OS details", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-config-secret-path-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const filename = path.join(dir, "instructions-path-secret-canary.txt");
+
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE: filename,
+  });
+
+  assert.equal(r.ok, true);
+  assert.equal(r.config.dream.enabled, false);
+  assert.equal(r.config.dream.configError, "Dream instructions file is unreadable");
+  assert.doesNotMatch(
+    JSON.stringify(r.config.dream),
+    /instructions-path-secret-canary|ENOENT|no such file|tsm-config-secret-path/i,
+  );
+});
+
 test("simultaneous inline and file Dream instructions disable only Dream", () => {
   const r = resolveConfig({
     ...base,

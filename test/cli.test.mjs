@@ -1,7 +1,7 @@
 // test/cli.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +25,19 @@ function tmp(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-cli-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+function writePrivateStateFixture(file, content) {
+  fs.writeFileSync(file, content, { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+}
+
+async function waitForFile(file, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!fs.existsSync(file)) {
+    if (Date.now() >= deadline) throw new Error(`timed out waiting for ${path.basename(file)}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 function runCli(t, args, { scenario = "ok", command = "dream" } = {}) {
@@ -219,6 +232,75 @@ test("cmdDoctor reports pending metadata and configured Dream state without valu
   }
 });
 
+test("cmdDoctor snapshots Dream and capture state under one shared lock", async (t) => {
+  const dir = tmp(t);
+  registerPrompt(dir, "s1", "question", { tokenFactory: () => "token" });
+  enqueueRecord(dir, "s1", {
+    id: "s1:1",
+    sequence: 1,
+    mode: "assistant_output",
+    capturedAt: Date.now(),
+    messages: [{ role: "assistant", content: "answer", messageId: "m1" }],
+  }, { pendingMaxRecords: 10, pendingMaxBytes: 1000 });
+  updateSessionState(dir, "s1", { completedTurns: 1, lastDreamTurn: 1 });
+  const ready = path.join(dir, "contender-ready");
+  const signal = path.join(dir, "contender-signal");
+  const attempted = path.join(dir, "contender-attempted");
+  const done = path.join(dir, "contender-done");
+  const stateModule = new URL("../src/core/state.mjs", import.meta.url).href;
+  const child = spawn(process.execPath, ["--input-type=module", "--eval", `
+    import fs from "node:fs";
+    import { updateSessionState } from ${JSON.stringify(stateModule)};
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    fs.writeFileSync(${JSON.stringify(ready)}, "");
+    while (!fs.existsSync(${JSON.stringify(signal)})) await sleep(10);
+    fs.writeFileSync(${JSON.stringify(attempted)}, "");
+    updateSessionState(${JSON.stringify(dir)}, "s1", { completedTurns: 2 });
+    fs.writeFileSync(${JSON.stringify(done)}, "");
+  `], { stdio: ["ignore", "ignore", "pipe"] });
+  t.after(() => child.kill());
+  let childStderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => { childStderr += chunk; });
+  const childFinished = new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`state contender exited ${code}: ${childStderr}`));
+    });
+  });
+  await waitForFile(ready);
+  const waitArray = new Int32Array(new SharedArrayBuffer(4));
+  const schema = {};
+  Object.defineProperty(schema, "lockProbe", {
+    enumerable: true,
+    get() {
+      fs.writeFileSync(signal, "");
+      const attemptedDeadline = Date.now() + 3000;
+      while (!fs.existsSync(attempted) && Date.now() < attemptedDeadline) {
+        Atomics.wait(waitArray, 0, 0, 10);
+      }
+      assert.equal(fs.existsSync(attempted), true, "state contender did not attempt mutation");
+      const blockedDeadline = Date.now() + 500;
+      while (!fs.existsSync(done) && Date.now() < blockedDeadline) {
+        Atomics.wait(waitArray, 0, 0, 10);
+      }
+      assert.equal(fs.existsSync(done), false, "state mutation completed during diagnostics");
+      return { description: "lock probe", required: false };
+    },
+  });
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await cmdDoctor({}, {
+    client,
+    config: { ...config, writeback: { dynamicMetadata: schema } },
+    stateDir: dir,
+  });
+  await childFinished;
+
+  assert.equal(fs.existsSync(done), true);
+});
+
 test("cmdDoctor reports unresolved expired paused uploads and only the configured Dream type", async (t) => {
   const dir = tmp(t);
   const schema = { cluster: { description: "cluster", required: true } };
@@ -307,7 +389,7 @@ test("cmdDoctor reports unresolved expired paused uploads and only the configure
 test("cmdDoctor fails closed on corrupt local state without exposing its content", async (t) => {
   const dir = tmp(t);
   const corrupt = "local-state-secret-canary is not JSON";
-  fs.writeFileSync(path.join(dir, "capture-state.json"), corrupt);
+  writePrivateStateFixture(path.join(dir, "capture-state.json"), corrupt);
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
   await assert.rejects(
@@ -322,7 +404,7 @@ test("cmdDoctor fails closed on corrupt local state without exposing its content
 test("cmdDoctor validates corrupt Dream state even when capture is empty", async (t) => {
   const dir = tmp(t);
   const corrupt = "dream-state-secret-canary is not JSON";
-  fs.writeFileSync(path.join(dir, "session-state.json"), corrupt);
+  writePrivateStateFixture(path.join(dir, "session-state.json"), corrupt);
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
   await assert.rejects(
@@ -444,12 +526,99 @@ test("cmdDoctor rejects unreadable Dream state before remote calls", async (t) =
   assert.deepEqual(client.calls, []);
 });
 
+test("cmdDoctor accepts private handwritten empty state fixtures", async (t) => {
+  const dir = tmp(t);
+  writePrivateStateFixture(path.join(dir, "session-state.json"), "{}");
+  writePrivateStateFixture(
+    path.join(dir, "capture-state.json"),
+    JSON.stringify({ sessions: {}, tokens: {} }),
+  );
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  const out = await cmdDoctor({}, { client, config, stateDir: dir });
+
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.capture.sessions, []);
+});
+
+test("cmdDoctor rejects symlinked diagnostic state without leaking its target", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  const dir = tmp(t);
+  const target = path.join(dir, "symlink-target-secret-canary.json");
+  writePrivateStateFixture(target, "{}");
+  fs.symlinkSync(target, path.join(dir, "session-state.json"));
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "local diagnostics failed: unknown"
+      && !error.stack.includes("symlink-target-secret-canary"),
+  );
+  assert.deepEqual(client.calls, []);
+});
+
+test("cmdDoctor rejects group-readable diagnostic state", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "session-state.json");
+  writePrivateStateFixture(file, "{}");
+  fs.chmodSync(file, 0o644);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "local diagnostics failed: unknown",
+  );
+  assert.deepEqual(client.calls, []);
+});
+
+test("cmdDoctor rejects oversized diagnostic state before remote calls", async (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "session-state.json");
+  const oversizedValidJson = `{}` + " ".repeat((8 * 1024 * 1024) + 1);
+  writePrivateStateFixture(file, oversizedValidJson);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "local diagnostics failed: unknown",
+  );
+  assert.deepEqual(client.calls, []);
+});
+
+test("cmdDoctor rejects unknown capture root, session, and prompt fields", async (t) => {
+  for (const [name, mutate] of [
+    ["root", (state) => { state.root_secret_canary = true; }],
+    ["session", (state) => { state.sessions.s1.session_secret_canary = true; }],
+    ["prompt", (state) => { state.sessions.s1.prompt.prompt_secret_canary = true; }],
+  ]) {
+    const dir = tmp(t);
+    registerPrompt(dir, "s1", "question", { tokenFactory: () => `token-${name}` });
+    const file = path.join(dir, "capture-state.json");
+    const state = JSON.parse(fs.readFileSync(file, "utf8"));
+    mutate(state);
+    const serialized = JSON.stringify(state);
+    writePrivateStateFixture(file, serialized);
+    const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+    await assert.rejects(
+      () => cmdDoctor({}, { client, config, stateDir: dir }),
+      (error) => error.message === "local diagnostics failed: unknown"
+        && !error.stack.includes(`${name}_secret_canary`),
+    );
+    assert.deepEqual(client.calls, []);
+    assert.equal(fs.readFileSync(file, "utf8"), serialized);
+  }
+});
+
 test("cmdDoctor rejects non-object Dream state roots before remote calls", async (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "session-state.json");
   for (const root of [[], null, "invalid-root-secret-canary"]) {
     const serialized = JSON.stringify(root);
-    fs.writeFileSync(file, serialized);
+    writePrivateStateFixture(file, serialized);
     const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
     await assert.rejects(
@@ -481,6 +650,28 @@ test("cmdDoctor rejects argument accessors before local or remote work", async (
   );
   assert.equal(getterCalls, 0);
   assert.deepEqual(client.calls, []);
+});
+
+test("cmdDoctor rejects present non-string uid before diagnostics and SDK calls", async (t) => {
+  let index = 0;
+  for (const uid of [undefined, null, 0, false, {}]) {
+    const dir = tmp(t);
+    writePrivateStateFixture(
+      path.join(dir, "session-state.json"),
+      "uid-diagnostics-secret-canary is not JSON",
+    );
+    const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+    await assert.rejects(
+      () => cmdDoctor({ uid }, {
+        client,
+        config: { ...config, storeName: `doctor-invalid-uid-${index++}` },
+        stateDir: dir,
+      }),
+      /doctor uid must be a string/i,
+    );
+    assert.deepEqual(client.calls, []);
+  }
 });
 
 test("cmdDream creates one-call profile task for tenant scope", async () => {
@@ -738,7 +929,7 @@ test("doctor command documents safe capture and configured Dream diagnostics", (
     /expired pending record count/i,
     /capturePaused/i,
     /last upload error/i,
-    /metadata values.*prompt.*output content.*never shown/is,
+    /The `capture` diagnostics never show dynamic metadata values.*prompt.*output content/is,
   ]) {
     assert.match(document, pattern);
   }

@@ -13,11 +13,8 @@ import {
   runDream,
   validateDreamOptions,
 } from "../src/core/dream.mjs";
-import { summarizeCaptureState } from "../src/core/capture-state.mjs";
-import {
-  stateDir as defaultStateDir,
-  readSessionDiagnostics,
-} from "../src/core/state.mjs";
+import { summarizeLocalDiagnostics } from "../src/core/capture-state.mjs";
+import { stateDir as defaultStateDir } from "../src/core/state.mjs";
 import { categorizedError, safeErrorCategory } from "../src/core/error-category.mjs";
 
 const RUN_ID = () => `cli-${process.pid}-${Math.floor(Date.now() / 1000)}`;
@@ -58,20 +55,20 @@ export async function cmdAdd(args, { client, config }) {
 
 export async function cmdDoctor(args, { client, config, stateDir = defaultStateDir() }) {
   const values = canonicalDreamArguments(args);
+  if (Object.hasOwn(values, "uid") && typeof values.uid !== "string") {
+    throw new TypeError("doctor uid must be a string");
+  }
   const taskType = config.dream?.taskType ?? "memory";
   let capture;
   try {
-    const dreams = readSessionDiagnostics(stateDir, taskType);
-    capture = summarizeCaptureState(
+    capture = summarizeLocalDiagnostics(
       stateDir,
       config.writeback?.dynamicMetadata ?? {},
-      { retentionHours: config.writeback?.pendingRetentionHours ?? 168 },
+      {
+        taskType,
+        retentionHours: config.writeback?.pendingRetentionHours ?? 168,
+      },
     );
-    for (const session of capture.sessions) {
-      session.dream = Object.hasOwn(dreams, session.sessionId)
-        ? dreams[session.sessionId]
-        : { lastDreamRecord: 0, lastError: "" };
-    }
   } catch (error) {
     throw categorizedError("local diagnostics failed", error, "LocalDiagnosticsError");
   }

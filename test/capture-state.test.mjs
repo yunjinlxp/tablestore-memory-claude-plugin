@@ -1064,6 +1064,42 @@ test("required metadata and diagnostics reveal names, counts, and errors but no 
   assert.equal(getCaptureSession(dir, "s1").queue.length, 2);
 });
 
+test("capture diagnostics reject invalid clocks and retention windows", (t) => {
+  const dir = tmp(t);
+  for (const options of [
+    { now: Number.NaN },
+    { now: Number.POSITIVE_INFINITY },
+    { now: -1 },
+    { now: "1" },
+    { retentionHours: 0 },
+    { retentionHours: -1 },
+    { retentionHours: Number.NaN },
+    { retentionHours: Number.POSITIVE_INFINITY },
+    { retentionHours: Number.MAX_VALUE },
+    { retentionHours: "1" },
+  ]) {
+    assert.throws(
+      () => summarizeCaptureState(dir, {}, options),
+      /diagnostic now|retention hours/i,
+    );
+  }
+});
+
+test("capture retention expires records at and beyond the threshold but not future records", (t) => {
+  const dir = tmp(t);
+  const now = 10 * 60 * 60 * 1000;
+  const retentionHours = 1;
+  const threshold = now - (retentionHours * 60 * 60 * 1000);
+  enqueueRecord(dir, "s1", record("s1:1", "before", threshold + 1), limits);
+  enqueueRecord(dir, "s1", record("s1:2", "equal", threshold), limits);
+  enqueueRecord(dir, "s1", record("s1:3", "after", threshold - 1), limits);
+  enqueueRecord(dir, "s1", record("s1:4", "future", now + 1), limits);
+
+  const summary = summarizeCaptureState(dir, {}, { now, retentionHours });
+
+  assert.equal(summary.sessions[0].expiredPendingRecords, 2);
+});
+
 test("corrupt JSON and malformed persisted queues fail closed without overwriting the file", (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "capture-state.json");

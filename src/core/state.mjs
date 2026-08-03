@@ -20,6 +20,8 @@ const PROCESS_IDENTITY_FALLBACK_GRACE_MS = 5 * 60 * 1000;
 const MAX_DREAM_OWNER_BYTES = 128;
 const MAX_DREAM_ID_BYTES = 512;
 const MAX_DREAM_ERROR_BYTES = 2000;
+const MAX_SESSION_DIAGNOSTIC_BYTES = 8 * 1024 * 1024;
+const LOCAL_STATE_READ_ERROR = "cannot read local state JSON";
 const DREAM_TASK_TYPES = new Set(["memory", "profile", "skill"]);
 const DREAM_STATUSES = new Set([
   "queued",
@@ -383,22 +385,60 @@ function readStateMap(file) {
   return stateMapFrom(source);
 }
 
-function readStateMapStrict(file) {
-  let content;
+export function readPrivateJson(file, maxBytes) {
+  let descriptor;
   try {
-    content = fs.readFileSync(file, "utf8");
+    const posix = process.platform !== "win32";
+    const flags = fs.constants.O_RDONLY
+      | (posix ? (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0) : 0);
+    descriptor = fs.openSync(file, flags);
   } catch (error) {
-    if (error?.code === "ENOENT") return Object.create(null);
-    throw new Error("cannot read local state JSON");
+    if (error?.code === "ENOENT") return undefined;
+    throw new Error(LOCAL_STATE_READ_ERROR);
   }
-  let source;
+
+  let result;
+  let failed = false;
   try {
-    source = JSON.parse(content);
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new TypeError();
+    const posix = process.platform !== "win32";
+    const before = fs.fstatSync(descriptor);
+    if (!before.isFile()
+      || !Number.isSafeInteger(before.size) || before.size < 0 || before.size > maxBytes
+      || (posix && (before.uid !== process.getuid() || (before.mode & 0o077) !== 0))) {
+      throw new Error();
+    }
+
+    const buffer = Buffer.alloc(before.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = fs.readSync(descriptor, buffer, offset, buffer.length - offset, null);
+      if (count === 0) break;
+      offset += count;
+    }
+    const after = fs.fstatSync(descriptor);
+    if (offset !== before.size
+      || after.size !== before.size
+      || after.dev !== before.dev
+      || after.ino !== before.ino
+      || after.mtimeMs !== before.mtimeMs
+      || after.ctimeMs !== before.ctimeMs) {
+      throw new Error();
+    }
+    result = JSON.parse(buffer.subarray(0, offset).toString("utf8"));
   } catch {
-    throw new Error("cannot read local state JSON: invalid JSON");
+    failed = true;
   }
+  try { fs.closeSync(descriptor); } catch { failed = true; }
+  if (failed) throw new Error(LOCAL_STATE_READ_ERROR);
+  return result;
+}
+
+function readStateMapStrict(file) {
+  const source = readPrivateJson(file, MAX_SESSION_DIAGNOSTIC_BYTES);
+  if (source === undefined) return Object.create(null);
   if (source == null || typeof source !== "object" || Array.isArray(source)) {
-    throw new Error("invalid local state JSON: root must be an object");
+    throw new Error(LOCAL_STATE_READ_ERROR);
   }
   return stateMapFrom(source);
 }
