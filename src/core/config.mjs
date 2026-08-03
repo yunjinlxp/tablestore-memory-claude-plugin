@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { MAX_CONFIGURED_PENDING_BYTES } from "./capture-limits.mjs";
 
 const bool = (v, d) => v == null ? d : ["1", "true", "yes", "on"].includes(String(v).toLowerCase());
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
@@ -158,7 +159,7 @@ export function resolveConfig(env = process.env, file = {}) {
       ),
       pendingMaxBytes: boundedInt(
         env.TABLESTORE_MEMORY_PENDING_MAX_BYTES ?? file.pendingMaxBytes,
-        10 * 1024 * 1024, 32000, 100 * 1024 * 1024,
+        10 * 1024 * 1024, 32000, MAX_CONFIGURED_PENDING_BYTES,
       ),
       pendingRetentionHours: Math.max(
         1, num(env.TABLESTORE_MEMORY_PENDING_RETENTION_HOURS ?? file.pendingRetentionHours, 168),

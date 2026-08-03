@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { MAX_CAPTURE_STATE_BYTES } from "../src/core/capture-limits.mjs";
 import * as captureState from "../src/core/capture-state.mjs";
 import {
   acknowledgeMessages,
@@ -94,13 +95,12 @@ test("tokens stay isolated while each session reuses its token and prompt sequen
   }
 });
 
-test("prompt state hardens its directory and files against a permissive umask", {
+test("prompt state keeps its directory and files private under a permissive umask", {
   skip: process.platform === "win32",
 }, (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "capture-state.json");
   const temporary = `${file}.tmp.${process.pid}`;
-  fs.chmodSync(dir, 0o777);
   fs.writeFileSync(temporary, "{}", { mode: 0o666 });
   fs.chmodSync(temporary, 0o666);
 
@@ -746,6 +746,42 @@ test("record and UTF-8 byte limits pause capture without eviction", (t) => {
   assert.equal(byteLimited.nextSequence, 1);
 });
 
+test("global state capacity pauses an existing session without dropping its queue", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1", "retained"), limits);
+  const originalByteLength = Buffer.byteLength;
+  let forcedCandidateOverflow = false;
+  Buffer.byteLength = function forceCandidateOverflow(value, ...args) {
+    if (!forcedCandidateOverflow
+      && typeof value === "string"
+      && value.includes('"id": "s1:2"')) {
+      forcedCandidateOverflow = true;
+      return MAX_CAPTURE_STATE_BYTES + 1;
+    }
+    return Reflect.apply(originalByteLength, this, [value, ...args]);
+  };
+
+  let result;
+  try {
+    result = enqueueRecord(dir, "s1", record("s1:2", "rejected-secret-canary"), limits);
+  } finally {
+    Buffer.byteLength = originalByteLength;
+  }
+
+  assert.equal(forcedCandidateOverflow, true);
+  assert.deepEqual(result, {
+    accepted: false,
+    reason: "pending state limit reached",
+  });
+  const session = getCaptureSession(dir, "s1");
+  assert.deepEqual(session.queue.map(({ id }) => id), ["s1:1"]);
+  assert.equal(session.capturePaused, true);
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(dir, "capture-state.json"), "utf8"),
+    /rejected-secret-canary/,
+  );
+});
+
 test("enqueue canonicalizes plain data limits once and rejects getter-backed limits", (t) => {
   const dir = tmp(t);
   enqueueRecord(dir, "s1", record("s1:1"), limits);
@@ -1083,6 +1119,39 @@ test("capture diagnostics reject invalid clocks and retention windows", (t) => {
       /diagnostic now|retention hours/i,
     );
   }
+});
+
+test("capture diagnostics reject coercible retention values without invoking coercion", (t) => {
+  const dir = tmp(t);
+  let coercions = 0;
+  const coercible = {};
+  Object.defineProperty(coercible, Symbol.toPrimitive, {
+    get() {
+      coercions += 1;
+      return () => 1;
+    },
+  });
+
+  for (const [name, value] of [
+    ["object", coercible],
+    ["symbol", Symbol("retention")],
+    ["bigint", 1n],
+  ]) {
+    assert.throws(
+      () => summarizeCaptureState(dir, {}, { retentionHours: value }),
+      (error) => error instanceof TypeError
+        && error.message === "retention hours must be a finite positive number",
+      name,
+    );
+  }
+  for (const value of [coercible, Symbol("now"), 1n]) {
+    assert.throws(
+      () => summarizeCaptureState(dir, {}, { now: value }),
+      (error) => error instanceof TypeError
+        && error.message === "diagnostic now must be a finite non-negative number",
+    );
+  }
+  assert.equal(coercions, 0);
 });
 
 test("capture retention expires records at and beyond the threshold but not future records", (t) => {

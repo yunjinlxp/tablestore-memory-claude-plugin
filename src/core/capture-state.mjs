@@ -2,9 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { buildCapturedRecord } from "./capture.mjs";
+import { MAX_CAPTURE_STATE_BYTES } from "./capture-limits.mjs";
 import {
-  readPrivateJson,
-  readSessionDiagnostics,
+  isStateSizeError,
+  readPrivateBytes,
+  sessionDiagnosticsFromSnapshot,
+  snapshotSessionDiagnostics,
   writeJson,
   withStateLock,
 } from "./state.mjs";
@@ -17,7 +20,6 @@ const MAX_RECORD_ID_BYTES = 512;
 const MAX_MESSAGE_ID_BYTES = 512;
 const MAX_CHUNK_GROUP_BYTES = 128;
 const MAX_CLAIM_RECORDS = 100;
-const MAX_CAPTURE_DIAGNOSTIC_BYTES = 128 * 1024 * 1024;
 const CHUNK_METADATA_KEYS = new Set(["chunk_group_id", "chunk_index", "chunk_count"]);
 const PERSISTED_ROOT_FIELDS = new Set(["sessions", "tokens"]);
 const PERSISTED_SESSION_FIELDS = new Set([
@@ -251,18 +253,36 @@ function readCaptureRoot(dir) {
   return normalizePersistedRoot(parsed);
 }
 
-function readCaptureRootStrict(dir) {
-  const parsed = readPrivateJson(fileOf(dir), MAX_CAPTURE_DIAGNOSTIC_BYTES);
-  return parsed === undefined ? blankRoot() : normalizePersistedRoot(parsed, { strict: true });
+function captureRootFromStrictSnapshot(snapshot) {
+  if (snapshot === undefined) return blankRoot();
+  let parsed;
+  try { parsed = JSON.parse(snapshot.toString("utf8")); }
+  catch { throw new Error("cannot read capture state JSON"); }
+  return normalizePersistedRoot(parsed, { strict: true });
 }
 
-function mutate(dir, operation) {
+function mutate(dir, operation, { onCapacity } = {}) {
   return withStateLock(dir, () => {
     const root = readCaptureRoot(dir);
     const result = operation(root);
-    writeJson(fileOf(dir), root);
-    return result;
+    try {
+      writeJson(fileOf(dir), root, { maxBytes: MAX_CAPTURE_STATE_BYTES });
+      return result;
+    } catch (error) {
+      if (!isStateSizeError(error) || typeof onCapacity !== "function") throw error;
+      const original = readCaptureRoot(dir);
+      const capacityResult = onCapacity(original);
+      writeJson(fileOf(dir), original, { maxBytes: MAX_CAPTURE_STATE_BYTES });
+      return capacityResult;
+    }
   });
+}
+
+function pauseForGlobalCapacity(root, sessionId) {
+  if (Object.hasOwn(root.sessions, sessionId)) {
+    root.sessions[sessionId].capturePaused = true;
+  }
+  return { accepted: false, reason: "pending state limit reached" };
 }
 
 function sessionFrom(root, sessionId) {
@@ -365,7 +385,7 @@ export function enqueueStandaloneOutput(
     }
     root.sessions[sessionId] = session;
     return { ...queued, sequence };
-  });
+  }, { onCapacity: (root) => pauseForGlobalCapacity(root, sessionId) });
 }
 
 export function setMetadataByToken(dir, token, patch, schema) {
@@ -709,7 +729,7 @@ export function enqueueRecord(dir, sessionId, record, limits) {
     const queued = enqueueCanonicalRecord(session, canonicalRecord, canonicalLimits);
     root.sessions[sessionId] = session;
     return queued;
-  });
+  }, { onCapacity: (root) => pauseForGlobalCapacity(root, sessionId) });
 }
 
 export function claimRecords(
@@ -855,9 +875,12 @@ function diagnosticWindow(now, retentionHours) {
   if (typeof now !== "number" || !Number.isFinite(now) || now < 0) {
     throw new TypeError("diagnostic now must be a finite non-negative number");
   }
-  const retentionMs = retentionHours * 60 * 60 * 1000;
   if (typeof retentionHours !== "number" || !Number.isFinite(retentionHours)
-    || retentionHours <= 0 || !Number.isFinite(retentionMs)) {
+    || retentionHours <= 0) {
+    throw new TypeError("retention hours must be a finite positive number");
+  }
+  const retentionMs = retentionHours * 60 * 60 * 1000;
+  if (!Number.isFinite(retentionMs)) {
     throw new TypeError("retention hours must be a finite positive number");
   }
   return { now, retentionMs };
@@ -896,14 +919,22 @@ export function summarizeLocalDiagnostics(
   { taskType = "memory", now = Date.now(), retentionHours = 168 } = {},
 ) {
   const window = diagnosticWindow(now, retentionHours);
-  return withStateLock(dir, () => {
-    const dreams = readSessionDiagnostics(dir, taskType);
-    const capture = summarizeCaptureRoot(readCaptureRootStrict(dir), schema, window);
-    for (const session of capture.sessions) {
-      session.dream = Object.hasOwn(dreams, session.sessionId)
-        ? dreams[session.sessionId]
-        : { lastDreamRecord: 0, lastError: "" };
-    }
-    return capture;
+  const snapshots = withStateLock(dir, () => {
+    return {
+      dreams: snapshotSessionDiagnostics(dir),
+      capture: readPrivateBytes(fileOf(dir), MAX_CAPTURE_STATE_BYTES),
+    };
   });
+  const dreams = sessionDiagnosticsFromSnapshot(snapshots.dreams, taskType);
+  const capture = summarizeCaptureRoot(
+    captureRootFromStrictSnapshot(snapshots.capture),
+    schema,
+    window,
+  );
+  for (const session of capture.sessions) {
+    session.dream = Object.hasOwn(dreams, session.sessionId)
+      ? dreams[session.sessionId]
+      : { lastDreamRecord: 0, lastError: "" };
+  }
+  return capture;
 }

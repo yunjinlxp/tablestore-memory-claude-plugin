@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { cmdSearch, cmdAdd, cmdDoctor, cmdDream, main } from "../bin/cli.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
+import { MAX_CAPTURE_STATE_BYTES } from "../src/core/capture-limits.mjs";
 import {
   claimRecords,
   enqueueRecord,
@@ -232,7 +233,7 @@ test("cmdDoctor reports pending metadata and configured Dream state without valu
   }
 });
 
-test("cmdDoctor snapshots Dream and capture state under one shared lock", async (t) => {
+test("cmdDoctor releases its snapshot lock before parsing and summarizing", async (t) => {
   const dir = tmp(t);
   registerPrompt(dir, "s1", "question", { tokenFactory: () => "token" });
   enqueueRecord(dir, "s1", {
@@ -242,7 +243,11 @@ test("cmdDoctor snapshots Dream and capture state under one shared lock", async 
     capturedAt: Date.now(),
     messages: [{ role: "assistant", content: "answer", messageId: "m1" }],
   }, { pendingMaxRecords: 10, pendingMaxBytes: 1000 });
-  updateSessionState(dir, "s1", { completedTurns: 1, lastDreamTurn: 1 });
+  updateSessionState(dir, "s1", {
+    completedTurns: 1,
+    lastDreamTurn: 1,
+    dreamId: "dream-before-snapshot",
+  });
   const ready = path.join(dir, "contender-ready");
   const signal = path.join(dir, "contender-signal");
   const attempted = path.join(dir, "contender-attempted");
@@ -255,7 +260,10 @@ test("cmdDoctor snapshots Dream and capture state under one shared lock", async 
     fs.writeFileSync(${JSON.stringify(ready)}, "");
     while (!fs.existsSync(${JSON.stringify(signal)})) await sleep(10);
     fs.writeFileSync(${JSON.stringify(attempted)}, "");
-    updateSessionState(${JSON.stringify(dir)}, "s1", { completedTurns: 2 });
+    updateSessionState(${JSON.stringify(dir)}, "s1", {
+      completedTurns: 2,
+      dreamId: "dream-after-snapshot",
+    });
     fs.writeFileSync(${JSON.stringify(done)}, "");
   `], { stdio: ["ignore", "ignore", "pipe"] });
   t.after(() => child.kill());
@@ -281,24 +289,29 @@ test("cmdDoctor snapshots Dream and capture state under one shared lock", async 
         Atomics.wait(waitArray, 0, 0, 10);
       }
       assert.equal(fs.existsSync(attempted), true, "state contender did not attempt mutation");
-      const blockedDeadline = Date.now() + 500;
-      while (!fs.existsSync(done) && Date.now() < blockedDeadline) {
+      const completionDeadline = Date.now() + 3000;
+      while (!fs.existsSync(done) && Date.now() < completionDeadline) {
         Atomics.wait(waitArray, 0, 0, 10);
       }
-      assert.equal(fs.existsSync(done), false, "state mutation completed during diagnostics");
+      assert.equal(fs.existsSync(done), true, "state mutation stayed blocked during summarization");
       return { description: "lock probe", required: false };
     },
   });
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
-  await cmdDoctor({}, {
-    client,
-    config: { ...config, writeback: { dynamicMetadata: schema } },
-    stateDir: dir,
-  });
-  await childFinished;
+  let out;
+  try {
+    out = await cmdDoctor({}, {
+      client,
+      config: { ...config, writeback: { dynamicMetadata: schema } },
+      stateDir: dir,
+    });
+  } finally {
+    await childFinished;
+  }
 
   assert.equal(fs.existsSync(done), true);
+  assert.equal(out.capture.sessions[0].dream.dreamId, "dream-before-snapshot");
 });
 
 test("cmdDoctor reports unresolved expired paused uploads and only the configured Dream type", async (t) => {
@@ -541,6 +554,55 @@ test("cmdDoctor accepts private handwritten empty state fixtures", async (t) => 
   assert.deepEqual(out.capture.sessions, []);
 });
 
+test("cmdDoctor creates a missing private state directory", async (t) => {
+  const parent = tmp(t);
+  const dir = path.join(parent, "new-state");
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  const out = await cmdDoctor({}, { client, config, stateDir: dir });
+
+  assert.equal(out.ok, true);
+  assert.equal(fs.statSync(dir).isDirectory(), true);
+  if (process.platform !== "win32") assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+});
+
+test("cmdDoctor rejects a state directory symlink without touching its target", async (t) => {
+  const root = tmp(t);
+  const target = path.join(root, "state-dir-target-secret-canary");
+  const link = path.join(root, "state-dir-link");
+  fs.mkdirSync(target, { mode: 0o755 });
+  if (process.platform !== "win32") fs.chmodSync(target, 0o755);
+  fs.symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+  const beforeMode = fs.statSync(target).mode & 0o777;
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: link }),
+    (error) => error.message === "local diagnostics failed: unknown"
+      && !error.stack.includes("state-dir-target-secret-canary"),
+  );
+
+  assert.deepEqual(client.calls, []);
+  assert.equal(fs.statSync(target).mode & 0o777, beforeMode);
+  assert.equal(fs.existsSync(path.join(target, ".state.lock")), false);
+});
+
+test("cmdDoctor rejects an existing permissive state directory without hardening it", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  const dir = tmp(t);
+  fs.chmodSync(dir, 0o755);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "local diagnostics failed: unknown",
+  );
+
+  assert.deepEqual(client.calls, []);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o755);
+});
+
 test("cmdDoctor rejects symlinked diagnostic state without leaking its target", {
   skip: process.platform === "win32",
 }, async (t) => {
@@ -585,6 +647,76 @@ test("cmdDoctor rejects oversized diagnostic state before remote calls", async (
     () => cmdDoctor({}, { client, config, stateDir: dir }),
     (error) => error.message === "local diagnostics failed: unknown",
   );
+  assert.deepEqual(client.calls, []);
+});
+
+test("cmdDoctor diagnoses a normally persisted 22 MiB escaped capture", async (t) => {
+  const dir = tmp(t);
+  const contentBytes = 22 * 1024 * 1024;
+  enqueueRecord(dir, "large-session", {
+    id: "large-session:1",
+    sequence: 1,
+    mode: "assistant_output",
+    capturedAt: Date.now(),
+    messages: [{
+      role: "assistant",
+      content: "\0".repeat(contentBytes),
+      messageId: "large-message",
+    }],
+  }, { pendingMaxRecords: 10, pendingMaxBytes: 100 * 1024 * 1024 });
+  assert.ok(fs.statSync(path.join(dir, "capture-state.json")).size > 128 * 1024 * 1024);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  const out = await cmdDoctor({}, { client, config, stateDir: dir });
+
+  assert.equal(out.capture.sessions[0].pendingBytes, contentBytes);
+  assert.equal(out.capture.sessions[0].pendingRecords, 1);
+});
+
+test("cmdDoctor diagnoses escaped capture bytes distributed across sessions", async (t) => {
+  const dir = tmp(t);
+  const perSessionBytes = 11 * 1024 * 1024;
+  for (const sessionId of ["large-a", "large-b"]) {
+    enqueueRecord(dir, sessionId, {
+      id: `${sessionId}:1`,
+      sequence: 1,
+      mode: "assistant_output",
+      capturedAt: Date.now(),
+      messages: [{
+        role: "assistant",
+        content: "\0".repeat(perSessionBytes),
+        messageId: `${sessionId}-message`,
+      }],
+    }, { pendingMaxRecords: 10, pendingMaxBytes: 100 * 1024 * 1024 });
+  }
+  assert.ok(fs.statSync(path.join(dir, "capture-state.json")).size > 128 * 1024 * 1024);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  const out = await cmdDoctor({}, { client, config, stateDir: dir });
+
+  assert.deepEqual(
+    out.capture.sessions.map(({ sessionId, pendingBytes }) => ({ sessionId, pendingBytes })),
+    [
+      { sessionId: "large-a", pendingBytes: perSessionBytes },
+      { sessionId: "large-b", pendingBytes: perSessionBytes },
+    ],
+  );
+});
+
+test("cmdDoctor rejects capture state beyond the durable global bound before SDK calls", async (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const descriptor = fs.openSync(file, "w", 0o600);
+  try { fs.ftruncateSync(descriptor, MAX_CAPTURE_STATE_BYTES + 1); }
+  finally { fs.closeSync(descriptor); }
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "local diagnostics failed: unknown",
+  );
+
   assert.deepEqual(client.calls, []);
 });
 

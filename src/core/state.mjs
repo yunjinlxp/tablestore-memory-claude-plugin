@@ -22,6 +22,8 @@ const MAX_DREAM_ID_BYTES = 512;
 const MAX_DREAM_ERROR_BYTES = 2000;
 const MAX_SESSION_DIAGNOSTIC_BYTES = 8 * 1024 * 1024;
 const LOCAL_STATE_READ_ERROR = "cannot read local state JSON";
+const LOCAL_STATE_DIRECTORY_ERROR = "invalid local state directory";
+const STATE_SIZE_ERROR = Symbol("stateSizeError");
 const DREAM_TASK_TYPES = new Set(["memory", "profile", "skill"]);
 const DREAM_STATUSES = new Set([
   "queued",
@@ -40,9 +42,76 @@ function hardenMode(target, mode) {
   if (process.platform !== "win32") fs.chmodSync(target, mode);
 }
 
+function invalidStateDirectory() {
+  return new Error(LOCAL_STATE_DIRECTORY_ERROR);
+}
+
+function sameIdentity(left, right) {
+  return left.dev === right.dev && left.ino === right.ino;
+}
+
+function validatePrivateDirectory(dir, { created = false } = {}) {
+  try {
+    let pathStat = fs.lstatSync(dir);
+    const posix = process.platform !== "win32";
+    if (pathStat.isSymbolicLink() || !pathStat.isDirectory()
+      || (posix && pathStat.uid !== process.getuid())) {
+      throw invalidStateDirectory();
+    }
+    if (created && posix) {
+      fs.chmodSync(dir, PRIVATE_DIRECTORY_MODE);
+      const hardened = fs.lstatSync(dir);
+      if (!sameIdentity(pathStat, hardened)) throw invalidStateDirectory();
+      pathStat = hardened;
+    }
+    if (posix && (pathStat.mode & 0o777) !== PRIVATE_DIRECTORY_MODE) {
+      throw invalidStateDirectory();
+    }
+    if (!posix) return { dev: pathStat.dev, ino: pathStat.ino };
+
+    const flags = fs.constants.O_RDONLY
+      | (fs.constants.O_DIRECTORY ?? 0)
+      | (fs.constants.O_NOFOLLOW ?? 0)
+      | (fs.constants.O_NONBLOCK ?? 0);
+    const descriptor = fs.openSync(dir, flags);
+    try {
+      const descriptorStat = fs.fstatSync(descriptor);
+      if (!descriptorStat.isDirectory()
+        || descriptorStat.uid !== process.getuid()
+        || (descriptorStat.mode & 0o777) !== PRIVATE_DIRECTORY_MODE
+        || !sameIdentity(pathStat, descriptorStat)) {
+        throw invalidStateDirectory();
+      }
+    } finally {
+      fs.closeSync(descriptor);
+    }
+    return { dev: pathStat.dev, ino: pathStat.ino };
+  } catch {
+    throw invalidStateDirectory();
+  }
+}
+
 function ensurePrivateDirectory(dir) {
-  fs.mkdirSync(dir, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
-  hardenMode(dir, PRIVATE_DIRECTORY_MODE);
+  let created = false;
+  try {
+    fs.lstatSync(dir);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw invalidStateDirectory();
+    try {
+      created = fs.mkdirSync(dir, {
+        recursive: true,
+        mode: PRIVATE_DIRECTORY_MODE,
+      }) !== undefined;
+    } catch {
+      throw invalidStateDirectory();
+    }
+  }
+  return validatePrivateDirectory(dir, { created });
+}
+
+function verifyPrivateDirectory(dir, identity) {
+  const current = validatePrivateDirectory(dir);
+  if (!sameIdentity(current, identity)) throw invalidStateDirectory();
 }
 
 export function stateDir(home = os.homedir()) {
@@ -52,19 +121,35 @@ export function stateDir(home = os.homedir()) {
 export function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; }
 }
-export function writeJson(file, obj) {
-  ensurePrivateDirectory(path.dirname(file));
+export function writeJson(file, obj, { maxBytes = Number.POSITIVE_INFINITY } = {}) {
+  if ((maxBytes !== Number.POSITIVE_INFINITY
+      && (!Number.isSafeInteger(maxBytes) || maxBytes < 0))) {
+    throw new TypeError("local state JSON size limit must be a non-negative safe integer");
+  }
+  const serialized = JSON.stringify(obj, null, 2);
+  if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
+    const error = new RangeError("local state JSON exceeds its durable size limit");
+    error[STATE_SIZE_ERROR] = true;
+    throw error;
+  }
+  const dir = path.dirname(file);
+  const directoryIdentity = ensurePrivateDirectory(dir);
+  verifyPrivateDirectory(dir, directoryIdentity);
   const tmp = `${file}.tmp.${process.pid}`;
   const descriptor = fs.openSync(tmp, "w", PRIVATE_FILE_MODE);
   try {
     if (process.platform !== "win32") fs.fchmodSync(descriptor, PRIVATE_FILE_MODE);
-    fs.writeFileSync(descriptor, JSON.stringify(obj, null, 2), { encoding: "utf8" });
+    fs.writeFileSync(descriptor, serialized, { encoding: "utf8" });
   } finally {
     fs.closeSync(descriptor);
   }
   hardenMode(tmp, PRIVATE_FILE_MODE);
   fs.renameSync(tmp, file);
   hardenMode(file, PRIVATE_FILE_MODE);
+}
+
+export function isStateSizeError(error) {
+  try { return error?.[STATE_SIZE_ERROR] === true; } catch { return false; }
 }
 
 function lockIdentity() {
@@ -339,12 +424,13 @@ function canonicalLockOptions(options) {
 
 export function withStateLock(dir, fn, options = {}) {
   const { waitMs, staleMs } = canonicalLockOptions(options);
-  ensurePrivateDirectory(dir);
+  const directoryIdentity = ensurePrivateDirectory(dir);
   const lock = path.join(dir, ".state.lock");
   const identity = lockIdentity();
   const deadline = Date.now() + waitMs;
   for (;;) {
     try {
+      verifyPrivateDirectory(dir, directoryIdentity);
       fs.mkdirSync(lock, { mode: PRIVATE_DIRECTORY_MODE });
       hardenMode(lock, PRIVATE_DIRECTORY_MODE);
       try {
@@ -385,10 +471,26 @@ function readStateMap(file) {
   return stateMapFrom(source);
 }
 
-export function readPrivateJson(file, maxBytes) {
+function validPrivateFileStat(stat, posix) {
+  return stat.isFile()
+    && Number.isSafeInteger(stat.size)
+    && stat.size >= 0
+    && (!posix || (stat.uid === process.getuid() && (stat.mode & 0o077) === 0));
+}
+
+export function readPrivateBytes(file, maxBytes) {
+  const posix = process.platform !== "win32";
+  let pathStat;
+  try {
+    pathStat = fs.lstatSync(file);
+    if (pathStat.isSymbolicLink() || !validPrivateFileStat(pathStat, posix)) throw new Error();
+  } catch (error) {
+    if (error?.code === "ENOENT") return undefined;
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+
   let descriptor;
   try {
-    const posix = process.platform !== "win32";
     const flags = fs.constants.O_RDONLY
       | (posix ? (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0) : 0);
     descriptor = fs.openSync(file, flags);
@@ -401,11 +503,10 @@ export function readPrivateJson(file, maxBytes) {
   let failed = false;
   try {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new TypeError();
-    const posix = process.platform !== "win32";
     const before = fs.fstatSync(descriptor);
-    if (!before.isFile()
-      || !Number.isSafeInteger(before.size) || before.size < 0 || before.size > maxBytes
-      || (posix && (before.uid !== process.getuid() || (before.mode & 0o077) !== 0))) {
+    if (!validPrivateFileStat(before, posix)
+      || before.size > maxBytes
+      || !sameIdentity(pathStat, before)) {
       throw new Error();
     }
 
@@ -425,7 +526,7 @@ export function readPrivateJson(file, maxBytes) {
       || after.ctimeMs !== before.ctimeMs) {
       throw new Error();
     }
-    result = JSON.parse(buffer.subarray(0, offset).toString("utf8"));
+    result = buffer.subarray(0, offset);
   } catch {
     failed = true;
   }
@@ -434,8 +535,18 @@ export function readPrivateJson(file, maxBytes) {
   return result;
 }
 
-function readStateMapStrict(file) {
-  const source = readPrivateJson(file, MAX_SESSION_DIAGNOSTIC_BYTES);
+function parsePrivateJson(content) {
+  if (content === undefined) return undefined;
+  try { return JSON.parse(content.toString("utf8")); }
+  catch { throw new Error(LOCAL_STATE_READ_ERROR); }
+}
+
+export function readPrivateJson(file, maxBytes) {
+  return parsePrivateJson(readPrivateBytes(file, maxBytes));
+}
+
+function stateMapFromStrictSnapshot(content) {
+  const source = parsePrivateJson(content);
   if (source === undefined) return Object.create(null);
   if (source == null || typeof source !== "object" || Array.isArray(source)) {
     throw new Error(LOCAL_STATE_READ_ERROR);
@@ -987,10 +1098,15 @@ export function getSessionState(dir, sessionId, taskType = "memory") {
     taskType,
   );
 }
-export function readSessionDiagnostics(dir, taskType = "memory") {
+
+export function snapshotSessionDiagnostics(dir) {
+  return readPrivateBytes(sessionsFile(dir), MAX_SESSION_DIAGNOSTIC_BYTES);
+}
+
+export function sessionDiagnosticsFromSnapshot(snapshot, taskType = "memory") {
   dreamTaskType(taskType);
   try {
-    const sessions = readStateMapStrict(sessionsFile(dir));
+    const sessions = stateMapFromStrictSnapshot(snapshot);
     const diagnostics = Object.create(null);
     for (const sessionId of Object.keys(sessions)) {
       const state = normalizeSessionState(stateMapValue(sessions, sessionId));
@@ -1006,6 +1122,10 @@ export function readSessionDiagnostics(dir, taskType = "memory") {
   } catch {
     throw new Error("invalid local session state");
   }
+}
+
+export function readSessionDiagnostics(dir, taskType = "memory") {
+  return sessionDiagnosticsFromSnapshot(snapshotSessionDiagnostics(dir), taskType);
 }
 export function updateSessionState(dir, sessionId, patch, taskType = "memory") {
   dreamTaskType(taskType);

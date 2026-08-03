@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  MAX_CAPTURE_STATE_BYTES,
+  MAX_CONFIGURED_PENDING_BYTES,
+} from "../src/core/capture-limits.mjs";
 import * as stateModule from "../src/core/state.mjs";
 import {
   withStateLock,
@@ -67,6 +71,101 @@ test("cursor round-trips and defaults to 0", () => {
   assert.equal(getCursor(dir, "s1"), 0);
   setCursor(dir, "s1", 7);
   assert.equal(getCursor(dir, "s1"), 7);
+});
+
+test("state writes enforce an exact serialized byte ceiling atomically", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "bounded.json");
+  const initial = { value: "first" };
+  const replacement = { value: "replacement" };
+  const initialBytes = Buffer.byteLength(JSON.stringify(initial, null, 2), "utf8");
+  const replacementBytes = Buffer.byteLength(JSON.stringify(replacement, null, 2), "utf8");
+
+  stateModule.writeJson(file, initial, { maxBytes: initialBytes });
+  const before = fs.readFileSync(file, "utf8");
+  assert.throws(
+    () => stateModule.writeJson(file, replacement, { maxBytes: replacementBytes - 1 }),
+    (error) => error instanceof RangeError
+      && error.message === "local state JSON exceeds its durable size limit",
+  );
+
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("capture state limit covers worst-case JSON expansion plus structural reserve", () => {
+  assert.equal(MAX_CONFIGURED_PENDING_BYTES, 100 * 1024 * 1024);
+  assert.equal(
+    MAX_CAPTURE_STATE_BYTES,
+    (6 * MAX_CONFIGURED_PENDING_BYTES) + (64 * 1024 * 1024),
+  );
+  assert.equal(Number.isSafeInteger(MAX_CAPTURE_STATE_BYTES), true);
+});
+
+test("state locks remain private and usable under a restrictive umask", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const parent = tmp();
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const dir = path.join(parent, "new-state");
+  const moduleUrl = new URL("../src/core/state.mjs", import.meta.url).href;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import fs from "node:fs";
+    import path from "node:path";
+    import { withStateLock } from ${JSON.stringify(moduleUrl)};
+    const dir = process.argv[1];
+    process.umask(0o777);
+    withStateLock(dir, () => {
+      const lock = path.join(dir, ".state.lock");
+      const owner = path.join(lock, "owner.json");
+      if ((fs.statSync(lock).mode & 0o777) !== 0o700) process.exit(2);
+      if ((fs.statSync(owner).mode & 0o777) !== 0o600) process.exit(3);
+    });
+  `, dir], { encoding: "utf8" });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+});
+
+test("private JSON fallback rejects final-component symlinks", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const target = path.join(dir, "fallback-target-secret-canary.json");
+  const link = path.join(dir, "fallback-link.json");
+  fs.writeFileSync(target, JSON.stringify({ secret: "fallback-content-secret-canary" }), {
+    mode: 0o600,
+  });
+  fs.symlinkSync(target, link);
+  const moduleUrl = new URL("../src/core/state.mjs", import.meta.url).href;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    Object.defineProperty(process, "platform", { value: "win32" });
+    const { readPrivateJson } = await import(${JSON.stringify(moduleUrl)});
+    try {
+      readPrivateJson(process.argv[1], 1024);
+    } catch (error) {
+      if (error?.message === "cannot read local state JSON"
+        && !error.stack.includes("fallback-target-secret-canary")
+        && !error.stack.includes("fallback-content-secret-canary")) process.exit(0);
+      throw error;
+    }
+    throw new Error("fallback reader followed a state-file symlink");
+  `, link], { encoding: "utf8" });
+
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("an existing private real state directory remains usable", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  if (process.platform !== "win32") fs.chmodSync(dir, 0o700);
+
+  let entered = false;
+  withStateLock(dir, () => { entered = true; });
+
+  assert.equal(entered, true);
+  if (process.platform !== "win32") assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
 });
 
 test("dream watermark round-trips", () => {
