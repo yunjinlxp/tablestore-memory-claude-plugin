@@ -152,7 +152,7 @@ function optionalCounter(source, key, location, fallback = 0) {
 
 function rejectUnknownFields(source, allowed, location) {
   if (Reflect.ownKeys(source).some((key) => typeof key !== "string" || !allowed.has(key))) {
-    throw invalidState(`${location} has unknown fields`);
+    throw invalidState("current schema has unknown fields");
   }
 }
 
@@ -372,7 +372,7 @@ function readCaptureRoot(dir) {
     throw new Error("cannot read capture state JSON");
   }
   if (parsed === undefined) return blankRoot();
-  return normalizePersistedRoot(parsed);
+  return normalizePersistedRoot(parsed, { strict: true });
 }
 
 function captureRootFromStrictSnapshot(snapshot) {

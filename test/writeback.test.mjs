@@ -84,6 +84,31 @@ function queuedOutput(sequence, content) {
   };
 }
 
+test("safe writeback rejects unknown current capture fields before SDK work", async (t) => {
+  const dir = tmp(t);
+  registerPrompt(dir, "s1", "prompt", { tokenFactory: () => "token" });
+  const file = path.join(dir, "capture-state.json");
+  const state = JSON.parse(fs.readFileSync(file, "utf8"));
+  state.hook_unknown_secret_canary = true;
+  const serialized = JSON.stringify(state);
+  fs.writeFileSync(file, serialized, { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+  const client = makeFakeClient();
+
+  await assert.rejects(
+    runWriteback({ session_id: "s1", last_assistant_message: "answer" }, {
+      client,
+      config: safeConfig("conversation"),
+      stateDir: dir,
+      logger: recordingLogger(),
+    }),
+    (error) => error.message === "invalid capture state: current schema has unknown fields"
+      && !error.stack.includes("hook_unknown_secret_canary"),
+  );
+  assert.deepEqual(client.calls, []);
+  assert.equal(fs.readFileSync(file, "utf8"), serialized);
+});
+
 function recordingLogger() {
   const warnings = [];
   return {

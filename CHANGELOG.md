@@ -4,6 +4,8 @@
 - Safe Hook-field writeback modes, including assistant-output-only capture.
 - Agent-derived, session-fixed write metadata with durable required-field backlogs.
 - Configurable memory/profile/skill Dream tasks and custom instructions.
+- Automatic permission hardening for same-owner local state created by 0.1.0.
+- Stricter Dream configuration, local-state validation, lock safety, and privacy-preserving doctor diagnostics.
 
 ## 0.1.0
 - Initial release: Claude Code memory plugin backed by Tablestore memory service.

@@ -7,7 +7,7 @@
 - **每轮自动检索**（`UserPromptSubmit` 钩子）：在你提交 prompt 前检索相关长期记忆，以隐藏上下文注入模型，不打印到可见对话。
 - **每轮自动回写**（`Stop` 钩子）：对话结束后，将本轮新增的 user/assistant 消息增量写入记忆库；每个 AddMemories 请求（批次）保持 ≤20 条消息且 ≤32000 UTF-8 字节。
 - **自动记忆整理 Dream**（`Stop` / `SessionEnd` 钩子 + CLI/cron）：去重、改写、合并、淘汰过时记忆。
-- **MCP 工具**（模型可显式调用）：`search_memory`、`add_memory`、`consolidate_memory`。
+- **MCP 工具**（模型可显式调用）：`search_memory`、`add_memory`、`set_memory_metadata`、`consolidate_memory`。
 - **斜杠命令**：`/search`、`/add`、`/doctor`、`/dream`。
 - **CLI**：`search` / `add` / `doctor` / `dream`。
 - 同时支持 **API Key** 与 **AccessKey（AK/SK）** 认证。
@@ -125,6 +125,7 @@ AK/SK 方式：用 `TABLESTORE_ACCESS_KEY_ID` + `TABLESTORE_ACCESS_KEY_SECRET` �
 - Dream 可选择 `memory`、`profile` 或 `skill` 任务类型，并可使用内联或文件形式的自定义 instructions；profile/skill 只通过 Dream 生成，不用于普通回写。
 - `TABLESTORE_MEMORY_DREAM_ENABLED=false` 同时关闭每 20 轮和 SessionEnd 自动 Dream；CLI/MCP 的显式 Dream 不受影响。会话进度记录于 `~/.tablestore-memory/session-state.json`。
 - Dream 配置无效时只禁用 automatic Dream，并在 `/doctor` 中报告；writeback 仍继续工作。
+- 从 0.1.0 升级时，插件会自动将同一用户拥有的旧本地状态目录和文件权限收紧为 `0700` / `0600`，无需手工执行 `chmod`。
 - 由于插件不能常驻后台，周期整理用 cron 调用 CLI：
 
 ```bash
@@ -150,7 +151,7 @@ node dist/cli.mjs dream --uid <tenant> --apply-mode safe_auto --wait
 - `conversation` 和 `assistant_output` 是安全回写模式：只使用 Hook 提供的 prompt/final-output 字段，不读取或解析 transcript 作为 fallback；其中 `assistant_output` 只捕获精确的最终输出。
 - 配置 dynamic metadata 后，Agent 从当前会话推断值并调用 `set_memory_metadata`。缺少 required metadata 时记录会在本地排队，直到 Agent 补全；optional metadata 缺失不会延迟上传。metadata 只附加到 AddMemories，绝不会附加到 SearchMemories。
 - 每个 AddMemories 请求（批次）保持 ≤20 条消息且 ≤32000 UTF-8 字节。
-- `/doctor` 会诊断 paused/expired 待写队列，但不会自动删除过期记录；required metadata 补全或容量条件解除后，安全回写恢复。
+- `/doctor` 会诊断 paused/expired 待写队列并验证远端连通性，但只报告远端样本数和配置的 store 名称，不会输出远端记忆、对话内容或 metadata 值；required metadata 补全或容量条件解除后，安全回写恢复。
 - 钩子 stdout 只输出协议 JSON，日志一律走 stderr。
 - 异步写入（`sync=false`）后约 15 秒内长期记忆可被检索；`--sync` 立即抽取。
 

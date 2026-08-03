@@ -183,6 +183,39 @@ test("capture readers reject unversioned state without rewriting it", (t) => {
   }
 });
 
+test("ordinary capture operations reject unknown current-format fields without rewriting", (t) => {
+  for (const [name, mutate] of [
+    ["root", (state) => { state.root_secret_canary = true; }],
+    ["session", (state) => { state.sessions.s1.session_secret_canary = true; }],
+    ["prompt", (state) => { state.sessions.s1.prompt.prompt_secret_canary = true; }],
+    ["record", (state) => { state.sessions.s1.queue[0].record_secret_canary = true; }],
+    ["message", (state) => { state.sessions.s1.queue[0].messages[0].message_secret_canary = true; }],
+  ]) {
+    const dir = tmp(t);
+    registerPrompt(dir, "s1", "question", { tokenFactory: () => `token-${name}` });
+    enqueueRecord(dir, "s1", record("s1:1"), limits);
+    const file = path.join(dir, "capture-state.json");
+    const state = JSON.parse(fs.readFileSync(file, "utf8"));
+    mutate(state);
+    const serialized = JSON.stringify(state);
+    fs.writeFileSync(file, serialized, { mode: 0o600 });
+    if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+
+    for (const operation of [
+      () => getCaptureSession(dir, "s1"),
+      () => registerPrompt(dir, "s1", "replacement", { tokenFactory: () => "unused" }),
+    ]) {
+      assert.throws(
+        operation,
+        (error) => /invalid capture state/i.test(error.message)
+          && !error.stack.includes(`${name}_secret_canary`),
+        name,
+      );
+      assert.equal(fs.readFileSync(file, "utf8"), serialized, name);
+    }
+  }
+});
+
 test("a missing capture file initializes current version with explicit empty identity", (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "capture-state.json");
@@ -195,6 +228,22 @@ test("a missing capture file initializes current version with explicit empty ide
   assert.deepEqual(persisted.sessions.s1.requiredMetadataKeys, []);
   assert.notEqual(persisted.sessions.s1.prompt.content, "prompt\0中");
   assert.equal(getCaptureSession(dir, "s1").prompt.content, "prompt\0中");
+});
+
+test("a released 0644 current capture state is safely hardened without format migration", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = tmp(t);
+  registerPrompt(dir, "s1", "preserved prompt", { tokenFactory: () => "token" });
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  fs.chmodSync(dir, 0o755);
+  fs.chmodSync(file, 0o644);
+
+  assert.equal(getCaptureSession(dir, "s1").prompt.content, "preserved prompt");
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 
 test("capture persistence rejects non-canonical UTF-16 without materializing state", (t) => {
@@ -534,7 +583,7 @@ test("standalone outputs atomically allocate every invocation and respect limits
   assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 
-test("legacy standalone markers are ignored and cannot create false duplicates", (t) => {
+test("unknown legacy standalone markers fail closed in current state", (t) => {
   const dir = tmp(t);
   captureState.enqueueStandaloneOutput(dir, "s1", "same output", limits);
   const file = path.join(dir, "capture-state.json");
@@ -545,14 +594,9 @@ test("legacy standalone markers are ignored and cannot create false duplicates",
   };
   fs.writeFileSync(file, JSON.stringify(state, null, 2));
 
-  const legacy = getCaptureSession(dir, "s1");
-  assert.equal(Object.hasOwn(legacy, "standaloneEvent"), false);
-  assert.equal(legacy.nextSequence, 1);
-  assert.deepEqual(captureState.enqueueStandaloneOutput(dir, "s1", "same output", limits), {
-    accepted: true,
-    duplicate: false,
-    sequence: 2,
-  });
+  const before = fs.readFileSync(file, "utf8");
+  assert.throws(() => getCaptureSession(dir, "s1"), /invalid capture state.*unknown fields/i);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
 });
 
 test("concurrent standalone enqueues preserve every invocation in sequence order", async (t) => {

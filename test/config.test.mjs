@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { loadFileConfig, resolveConfig } from "../src/core/config.mjs";
 
 const base = {
@@ -294,6 +295,34 @@ test("invalid Dream task type disables only Dream and falls back to memory", () 
   assert.match(r.config.dream.configError, /task type/i);
 });
 
+test("invalid Dream apply mode disables only automatic Dream without promotion", () => {
+  const canary = "propostal-secret-canary";
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_DREAM_APPLY_MODE: canary,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.config.writebackEnabled, true);
+  assert.equal(r.config.dream.enabled, false);
+  assert.equal(r.config.dream.applyMode, "safe_auto");
+  assert.equal(r.config.dream.configError, "Dream apply mode must be proposal or safe_auto");
+  assert.doesNotMatch(JSON.stringify(r.config.dream), new RegExp(canary, "i"));
+});
+
+test("valid Dream apply modes and the default remain enabled", () => {
+  for (const [configured, expected] of [[undefined, "safe_auto"], ["safe_auto", "safe_auto"], ["proposal", "proposal"]]) {
+    const r = resolveConfig({
+      ...base,
+      TABLESTORE_MEMORY_API_KEY: "k",
+      ...(configured === undefined ? {} : { TABLESTORE_MEMORY_DREAM_APPLY_MODE: configured }),
+    });
+    assert.equal(r.config.dream.enabled, true);
+    assert.equal(r.config.dream.applyMode, expected);
+    assert.equal(r.config.dream.configError, "");
+  }
+});
+
 test("invalid Dream instructions disable Dream without disabling writeback", () => {
   const r = resolveConfig({
     ...base,
@@ -344,6 +373,92 @@ test("Dream instruction file errors never expose the absolute path or OS details
     JSON.stringify(r.config.dream),
     /instructions-path-secret-canary|ENOENT|no such file|tsm-config-secret-path/i,
   );
+});
+
+test("Dream instructions files reject symlinks, invalid UTF-8, and oversized input", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-dream-file-safe-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const target = path.join(dir, "target-secret-canary.txt");
+  const link = path.join(dir, "instructions.txt");
+  fs.writeFileSync(target, "target-content-secret-canary");
+  fs.symlinkSync(target, link);
+
+  for (const [name, prepare, expected] of [
+    ["symlink", () => {}, "Dream instructions file is unreadable"],
+    ["invalid UTF-8", () => { fs.unlinkSync(link); fs.writeFileSync(link, Buffer.from([0xff])); }, "Dream instructions file is unreadable"],
+    ["oversized", () => fs.writeFileSync(link, "x".repeat(4001)), "Dream instructions exceed 4000 bytes"],
+  ]) {
+    prepare();
+    const r = resolveConfig({
+      ...base,
+      TABLESTORE_MEMORY_API_KEY: "k",
+      TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE: link,
+    });
+    assert.equal(r.config.dream.enabled, false, name);
+    assert.equal(r.config.dream.configError, expected, name);
+    assert.doesNotMatch(JSON.stringify(r.config.dream), /target-secret-canary|target-content-secret-canary|ELOOP|EINVAL/i);
+  }
+
+  fs.writeFileSync(link, `${"中".repeat(1333)}x`);
+  const exact = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE: link,
+  });
+  assert.equal(Buffer.byteLength(exact.config.dream.instructions, "utf8"), 4000);
+  assert.equal(exact.config.dream.enabled, true);
+});
+
+test("Dream instructions FIFO is rejected without blocking", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-dream-fifo-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fifo = path.join(dir, "instructions-secret-canary");
+  const made = spawnSync("mkfifo", [fifo]);
+  assert.equal(made.status, 0, made.stderr?.toString());
+  const moduleUrl = new URL("../src/core/config.mjs", import.meta.url).href;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const { resolveConfig } = await import(${JSON.stringify(moduleUrl)});
+    const r = resolveConfig({
+      TABLESTORE_MEMORY_ENDPOINT: "https://example.invalid",
+      TABLESTORE_MEMORY_INSTANCE: "i",
+      TABLESTORE_MEMORY_API_KEY: "k",
+      TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE: process.argv[1],
+    });
+    if (r.config.dream.configError !== "Dream instructions file is unreadable") process.exit(2);
+  `, fifo], { encoding: "utf8", timeout: 1000 });
+  assert.equal(child.status, 0, `signal=${child.signal} stderr=${child.stderr}`);
+});
+
+test("Dream instructions reject a file identity read race with a fixed error", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsm-dream-race-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "instructions-secret-canary.txt");
+  fs.writeFileSync(file, "initial");
+  const originalReadSync = fs.readSync;
+  let changed = false;
+  fs.readSync = function changeDuringRead(...args) {
+    const count = Reflect.apply(originalReadSync, this, args);
+    if (!changed) {
+      changed = true;
+      fs.appendFileSync(file, "changed-secret-canary");
+    }
+    return count;
+  };
+  t.after(() => { fs.readSync = originalReadSync; });
+
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE: file,
+  });
+  assert.equal(changed, true);
+  assert.equal(r.config.dream.enabled, false);
+  assert.equal(r.config.dream.configError, "Dream instructions file is unreadable");
+  assert.doesNotMatch(JSON.stringify(r.config.dream), /instructions-secret-canary|changed-secret-canary/);
 });
 
 test("simultaneous inline and file Dream instructions disable only Dream", () => {

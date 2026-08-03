@@ -279,6 +279,35 @@ test("set_memory_metadata rejects oversized capture state without SDK calls or w
   assert.equal(fs.statSync(file).size, MAX_CAPTURE_STATE_BYTES + 1);
 });
 
+test("set_memory_metadata rejects unknown current capture fields without SDK calls or rewrites", async (t) => {
+  const dir = tmp(t);
+  const dynamicMetadata = { cluster: { description: "cluster", required: true } };
+  registerPrompt(dir, "s1", "prompt", {
+    tokenFactory: () => "token-1",
+    metadataSchema: dynamicMetadata,
+  });
+  const file = path.join(dir, "capture-state.json");
+  const state = JSON.parse(fs.readFileSync(file, "utf8"));
+  state.sessions.s1.mcp_unknown_secret_canary = true;
+  const serialized = JSON.stringify(state);
+  fs.writeFileSync(file, serialized, { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+  const client = makeFakeClient();
+  const handlers = createToolHandlers({
+    client,
+    config: { ...config, writeback: { dynamicMetadata } },
+    stateDir: dir,
+  });
+
+  await assert.rejects(
+    handlers.set_memory_metadata({ sessionToken: "token-1", metadata: { cluster: "x" } }),
+    (error) => error.message === "invalid capture state: current schema has unknown fields"
+      && !error.stack.includes("mcp_unknown_secret_canary"),
+  );
+  assert.deepEqual(client.calls, []);
+  assert.equal(fs.readFileSync(file, "utf8"), serialized);
+});
+
 test("search_memory returns formatted text", async () => {
   const client = makeFakeClient({ getMemoryStore: {}, searchMemories: { results: [{ unit: { text: "tea" }, score: 1 }] } });
   const h = createToolHandlers({ client, config });

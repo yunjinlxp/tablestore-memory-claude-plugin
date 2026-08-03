@@ -154,6 +154,75 @@ test("cmdDoctor reports endpoint and store with empty local diagnostics", async 
   assert.equal(out.dreamTaskType, "memory");
   assert.equal(out.dreamConfigError, "");
   assert.deepEqual(out.capture, { sessions: [] });
+  assert.deepEqual(out.sample, []);
+  assert.equal(out.sampleCount, 0);
+});
+
+test("cmdDoctor reports only a count for remote memory samples", async (t) => {
+  const dir = tmp(t);
+  const canaries = ["conversation-secret-canary", "metadata-secret-canary", "nested-secret-canary"];
+  const client = makeFakeClient({
+    getMemoryStore: {
+      memoryStoreName: "s",
+      metadata: { nested: "store-secret-canary" },
+      content: "store-content-secret-canary",
+    },
+    listMemories: {
+      memories: [{
+        content: canaries[0],
+        metadata: { private: canaries[1], nested: [{ value: canaries[2] }] },
+      }, { content: "second-secret-canary" }],
+    },
+  });
+
+  const out = await cmdDoctor({}, { client, config, stateDir: dir });
+
+  assert.deepEqual(out.sample, []);
+  assert.equal(out.sampleCount, 2);
+  assert.doesNotMatch(JSON.stringify(out), /secret-canary/);
+  const call = client.calls.find(({ name }) => name === "listMemories");
+  assert.equal(call.body.limit, 3);
+});
+
+test("cmdDoctor preserves a deep remote error category without retaining raw details", async (t) => {
+  const dir = tmp(t);
+  const transport = new Error("transport-message-secret-canary");
+  transport.code = "ECONNRESET";
+  transport.stack = "transport-stack-secret-canary";
+  const remote = new Error("remote-message-secret-canary", { cause: transport });
+  remote.stack = "remote-stack-secret-canary";
+  const client = makeFakeClient({ getMemoryStore: remote });
+
+  await assert.rejects(
+    cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "remote diagnostics failed: network"
+      && error.category === "network"
+      && error.cause === undefined
+      && !error.stack.includes("secret-canary"),
+  );
+});
+
+test("cmdDoctor reports invalid automatic Dream mode without Dream SDK calls", async (t) => {
+  const dir = tmp(t);
+  const client = makeFakeClient({
+    getMemoryStore: { memoryStoreName: "s" },
+    listMemories: { memories: [] },
+  });
+  const out = await cmdDoctor({}, {
+    client,
+    stateDir: dir,
+    config: {
+      ...config,
+      dream: {
+        enabled: false,
+        applyMode: "safe_auto",
+        taskType: "memory",
+        configError: "Dream apply mode must be proposal or safe_auto",
+      },
+    },
+  });
+  assert.equal(out.dreamConfigError, "Dream apply mode must be proposal or safe_auto");
+  assert.deepEqual(client.calls.map(({ name }) => name), ["getMemoryStore", "listMemories"]);
 });
 
 test("cmdDoctor reports pending metadata and configured Dream state without values", async (t) => {
@@ -608,20 +677,16 @@ test("cmdDoctor rejects a state directory symlink without touching its target", 
   assert.equal(fs.existsSync(path.join(target, ".state.lock")), false);
 });
 
-test("cmdDoctor rejects an existing permissive state directory without hardening it", {
+test("cmdDoctor safely hardens an existing same-owner legacy state directory", {
   skip: process.platform === "win32",
 }, async (t) => {
   const dir = tmp(t);
   fs.chmodSync(dir, 0o755);
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
-  await assert.rejects(
-    () => cmdDoctor({}, { client, config, stateDir: dir }),
-    (error) => error.message === "local diagnostics failed: unknown",
-  );
-
-  assert.deepEqual(client.calls, []);
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o755);
+  const out = await cmdDoctor({}, { client, config, stateDir: dir });
+  assert.equal(out.ok, true);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
 });
 
 test("cmdDoctor rejects symlinked diagnostic state without leaking its target", {
@@ -641,7 +706,7 @@ test("cmdDoctor rejects symlinked diagnostic state without leaking its target", 
   assert.deepEqual(client.calls, []);
 });
 
-test("cmdDoctor rejects group-readable diagnostic state", {
+test("cmdDoctor safely hardens group-readable released diagnostic state", {
   skip: process.platform === "win32",
 }, async (t) => {
   const dir = tmp(t);
@@ -650,11 +715,9 @@ test("cmdDoctor rejects group-readable diagnostic state", {
   fs.chmodSync(file, 0o644);
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
 
-  await assert.rejects(
-    () => cmdDoctor({}, { client, config, stateDir: dir }),
-    (error) => error.message === "local diagnostics failed: unknown",
-  );
-  assert.deepEqual(client.calls, []);
+  const out = await cmdDoctor({}, { client, config, stateDir: dir });
+  assert.equal(out.ok, true);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
 test("cmdDoctor rejects oversized diagnostic state before remote calls", async (t) => {

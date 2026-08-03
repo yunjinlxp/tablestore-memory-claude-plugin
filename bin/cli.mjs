@@ -83,13 +83,20 @@ export async function cmdDoctor(args, { client, config, stateDir = defaultStateD
     dreamConfigError: config.dream?.configError ?? "",
     store: null,
     sample: [],
+    sampleCount: 0,
     capture,
   };
-  await ensureMemoryStore(client, config);
-  result.store = await client.getMemoryStore({ memoryStoreName: config.storeName });
-  const scope = readScope(config, { uid: values.uid });
-  const list = await client.listMemories({ memoryStoreName: config.storeName, scope, limit: 3 });
-  result.sample = list?.memories ?? list?.results ?? [];
+  try {
+    await ensureMemoryStore(client, config);
+    await client.getMemoryStore({ memoryStoreName: config.storeName });
+    result.store = { memoryStoreName: config.storeName };
+    const scope = readScope(config, { uid: values.uid });
+    const list = await client.listMemories({ memoryStoreName: config.storeName, scope, limit: 3 });
+    const samples = list?.memories ?? list?.results;
+    result.sampleCount = Array.isArray(samples) ? samples.length : 0;
+  } catch (error) {
+    throw categorizedError("remote diagnostics failed", error, "RemoteDiagnosticsError");
+  }
   result.ok = true;
   return result;
 }

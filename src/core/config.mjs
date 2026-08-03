@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { TextDecoder } from "node:util";
 import { MAX_CONFIGURED_PENDING_BYTES } from "./capture-limits.mjs";
 
 const bool = (v, d) => v == null ? d : ["1", "true", "yes", "on"].includes(String(v).toLowerCase());
@@ -10,6 +11,51 @@ const str = (v) => { const s = v == null ? "" : String(v).trim(); return s || un
 const boundedInt = (v, d, min, max) => Math.max(min, Math.min(max, Math.trunc(num(v, d))));
 const utf8Bytes = (v) => Buffer.byteLength(String(v ?? ""), "utf8");
 const MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES = 512;
+const MAX_DREAM_INSTRUCTIONS_BYTES = 4000;
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+
+function sameIdentity(left, right) {
+  return left.dev === right.dev && left.ino === right.ino;
+}
+
+function readDreamInstructionsFile(filename) {
+  const posix = process.platform !== "win32";
+  let pathStat;
+  let descriptor;
+  try {
+    pathStat = fs.lstatSync(filename);
+    if (pathStat.isSymbolicLink() || !pathStat.isFile()
+      || (posix && pathStat.uid !== process.getuid())) throw new Error();
+    const flags = fs.constants.O_RDONLY
+      | (posix ? (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0) : 0);
+    descriptor = fs.openSync(filename, flags);
+    const before = fs.fstatSync(descriptor);
+    if (!before.isFile() || !sameIdentity(pathStat, before)
+      || (posix && before.uid !== process.getuid())) throw new Error();
+    const buffer = Buffer.allocUnsafe(MAX_DREAM_INSTRUCTIONS_BYTES + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = fs.readSync(descriptor, buffer, offset, buffer.length - offset, null);
+      if (count === 0) break;
+      offset += count;
+    }
+    const after = fs.fstatSync(descriptor);
+    const current = fs.lstatSync(filename);
+    if (after.size !== before.size || after.dev !== before.dev || after.ino !== before.ino
+      || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs
+      || current.isSymbolicLink() || !sameIdentity(current, before)) throw new Error();
+    if (offset > MAX_DREAM_INSTRUCTIONS_BYTES || before.size > MAX_DREAM_INSTRUCTIONS_BYTES) {
+      return { oversized: true };
+    }
+    return { content: UTF8_DECODER.decode(buffer.subarray(0, offset)) };
+  } catch {
+    throw new Error("Dream instructions file is unreadable");
+  } finally {
+    if (descriptor !== undefined) {
+      try { fs.closeSync(descriptor); } catch { /* Return only a fixed safe error below. */ }
+    }
+  }
+}
 
 function parseJsonObject(value, label) {
   if (value == null || value === "") return {};
@@ -68,8 +114,9 @@ function resolveDreamInstructions(env, file) {
   if (filename) {
     const baseDir = str(file.__configDir) ?? process.cwd();
     const resolved = path.isAbsolute(filename) ? filename : path.join(baseDir, filename);
-    try { instructions = fs.readFileSync(resolved, "utf8").trim(); }
-    catch { throw new Error("Dream instructions file is unreadable"); }
+    const loaded = readDreamInstructionsFile(resolved);
+    if (loaded.oversized) throw new Error("Dream instructions exceed 4000 bytes");
+    instructions = loaded.content.trim();
   }
   if (utf8Bytes(instructions) > 4000) throw new Error("Dream instructions exceed 4000 bytes");
   return instructions;
@@ -127,12 +174,21 @@ export function resolveConfig(env = process.env, file = {}) {
   let dreamTaskType = requestedDreamTaskType;
   let dreamInstructions = "";
   let dreamConfigError = "";
+  const requestedDreamApplyMode = pick(
+    "TABLESTORE_MEMORY_DREAM_APPLY_MODE",
+    "dreamApplyMode",
+  ) ?? "safe_auto";
+  let dreamApplyMode = requestedDreamApplyMode;
   if (!["memory", "profile", "skill"].includes(requestedDreamTaskType)) {
     dreamTaskType = "memory";
     dreamConfigError = "Dream task type must be memory, profile, or skill";
   } else {
     try { dreamInstructions = resolveDreamInstructions(env, file); }
     catch (e) { dreamConfigError = e.message; }
+  }
+  if (!["proposal", "safe_auto"].includes(requestedDreamApplyMode)) {
+    dreamApplyMode = "safe_auto";
+    dreamConfigError ||= "Dream apply mode must be proposal or safe_auto";
   }
 
   const retrievalEnabled = bool(env.TABLESTORE_MEMORY_RETRIEVAL_ENABLED ?? file.retrievalEnabled, true);
@@ -178,7 +234,7 @@ export function resolveConfig(env = process.env, file = {}) {
       taskType: dreamTaskType,
       instructions: dreamInstructions,
       configError: dreamConfigError,
-      applyMode: (pick("TABLESTORE_MEMORY_DREAM_APPLY_MODE", "dreamApplyMode") ?? "safe_auto") === "proposal" ? "proposal" : "safe_auto",
+      applyMode: dreamApplyMode,
       confidence: Math.max(0, Math.min(1, num(env.TABLESTORE_MEMORY_DREAM_CONFIDENCE ?? file.dreamConfidence, 0.9))),
       maxScopes: Math.max(1, Math.min(20, num(env.TABLESTORE_MEMORY_DREAM_MAX_SCOPES ?? file.dreamMaxScopes, 20))),
       minIntervalHours: Math.max(0, num(env.TABLESTORE_MEMORY_DREAM_MIN_INTERVAL_HOURS ?? file.dreamMinIntervalHours, 24)),
