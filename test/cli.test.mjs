@@ -319,15 +319,8 @@ test("cmdDoctor fails closed on corrupt local state without exposing its content
   assert.equal(fs.readFileSync(path.join(dir, "capture-state.json"), "utf8"), corrupt);
 });
 
-test("cmdDoctor fails closed on corrupt Dream state without exposing its content", async (t) => {
+test("cmdDoctor validates corrupt Dream state even when capture is empty", async (t) => {
   const dir = tmp(t);
-  enqueueRecord(dir, "s1", {
-    id: "s1:1",
-    sequence: 1,
-    mode: "assistant_output",
-    capturedAt: Date.now(),
-    messages: [{ role: "assistant", content: "pending-output", messageId: "pending-id" }],
-  }, { pendingMaxRecords: 10, pendingMaxBytes: 1000 });
   const corrupt = "dream-state-secret-canary is not JSON";
   fs.writeFileSync(path.join(dir, "session-state.json"), corrupt);
   const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
@@ -339,6 +332,134 @@ test("cmdDoctor fails closed on corrupt Dream state without exposing its content
   );
   assert.deepEqual(client.calls, []);
   assert.equal(fs.readFileSync(path.join(dir, "session-state.json"), "utf8"), corrupt);
+});
+
+test("cmdDoctor rejects an invalid orphan Dream session before remote calls", async (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", {
+    id: "s1:1",
+    sequence: 1,
+    mode: "assistant_output",
+    capturedAt: Date.now(),
+    messages: [{ role: "assistant", content: "pending-output", messageId: "pending-id" }],
+  }, { pendingMaxRecords: 10, pendingMaxBytes: 1000 });
+  updateSessionState(dir, "s1", {
+    completedTurns: 1,
+    lastDreamTurn: 1,
+    dreamId: "valid-dream",
+    dreamStatus: "completed",
+  });
+  const file = path.join(dir, "session-state.json");
+  const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+  Object.defineProperty(stored, "orphan-session-secret-canary", {
+    value: {
+      completedTurns: 1,
+      dreams: {
+        skill: {
+          lastDreamTurn: 0,
+          dreamLease: {
+            taskType: "skill",
+            ownerId: "orphan-owner-secret-canary",
+            targetTurn: 2,
+            claimedAt: 1,
+          },
+        },
+      },
+    },
+    enumerable: true,
+  });
+  const malformed = JSON.stringify(stored);
+  fs.writeFileSync(file, malformed);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "local diagnostics failed: unknown"
+      && !/orphan-(?:session|owner)-secret-canary/.test(error.stack),
+  );
+  assert.deepEqual(client.calls, []);
+  assert.equal(fs.readFileSync(file, "utf8"), malformed);
+});
+
+test("cmdDoctor preserves prototype-named sessions in its strict Dream snapshot", async (t) => {
+  const dir = tmp(t);
+  for (const [sessionId, lastDreamTurn] of [
+    ["__proto__", 1],
+    ["constructor", 2],
+    ["toString", 3],
+  ]) {
+    enqueueRecord(dir, sessionId, {
+      id: `${sessionId}:1`,
+      sequence: 1,
+      mode: "assistant_output",
+      capturedAt: Date.now(),
+      messages: [{
+        role: "assistant",
+        content: `output-${sessionId}`,
+        messageId: `message-${sessionId}`,
+      }],
+    }, { pendingMaxRecords: 10, pendingMaxBytes: 1000 });
+    updateSessionState(dir, sessionId, {
+      completedTurns: 3,
+      lastDreamTurn,
+      dreamId: `dream-${sessionId}`,
+      dreamStatus: "queued",
+      dreamLastError: "",
+    }, "skill");
+  }
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  const out = await cmdDoctor({}, {
+    client,
+    config: { ...config, dream: { ...config.dream, taskType: "skill" } },
+    stateDir: dir,
+  });
+
+  for (const [sessionId, lastDreamRecord] of [
+    ["__proto__", 1],
+    ["constructor", 2],
+    ["toString", 3],
+  ]) {
+    assert.deepEqual(out.capture.sessions.find((session) => session.sessionId === sessionId).dream, {
+      lastDreamRecord,
+      dreamId: `dream-${sessionId}`,
+      status: "queued",
+      lastError: "",
+    });
+  }
+});
+
+test("cmdDoctor rejects unreadable Dream state before remote calls", async (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "session-state.json");
+  fs.mkdirSync(file);
+  fs.writeFileSync(path.join(file, "file-content-secret-canary"), "secret");
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "local diagnostics failed: unknown"
+      && !error.stack.includes("file-content-secret-canary"),
+  );
+  assert.deepEqual(client.calls, []);
+});
+
+test("cmdDoctor rejects non-object Dream state roots before remote calls", async (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "session-state.json");
+  for (const root of [[], null, "invalid-root-secret-canary"]) {
+    const serialized = JSON.stringify(root);
+    fs.writeFileSync(file, serialized);
+    const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+    await assert.rejects(
+      () => cmdDoctor({}, { client, config, stateDir: dir }),
+      (error) => error.message === "local diagnostics failed: unknown"
+        && !error.stack.includes("invalid-root-secret-canary"),
+    );
+    assert.deepEqual(client.calls, []);
+    assert.equal(fs.readFileSync(file, "utf8"), serialized);
+  }
 });
 
 test("cmdDoctor rejects argument accessors before local or remote work", async (t) => {

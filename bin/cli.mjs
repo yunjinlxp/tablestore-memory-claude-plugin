@@ -16,7 +16,7 @@ import {
 import { summarizeCaptureState } from "../src/core/capture-state.mjs";
 import {
   stateDir as defaultStateDir,
-  getSessionStateForDiagnostics,
+  readSessionDiagnostics,
 } from "../src/core/state.mjs";
 import { categorizedError, safeErrorCategory } from "../src/core/error-category.mjs";
 
@@ -61,19 +61,16 @@ export async function cmdDoctor(args, { client, config, stateDir = defaultStateD
   const taskType = config.dream?.taskType ?? "memory";
   let capture;
   try {
+    const dreams = readSessionDiagnostics(stateDir, taskType);
     capture = summarizeCaptureState(
       stateDir,
       config.writeback?.dynamicMetadata ?? {},
       { retentionHours: config.writeback?.pendingRetentionHours ?? 168 },
     );
     for (const session of capture.sessions) {
-      const dream = getSessionStateForDiagnostics(stateDir, session.sessionId, taskType);
-      session.dream = {
-        lastDreamRecord: dream.lastDreamTurn,
-        ...(Object.hasOwn(dream, "dreamId") ? { dreamId: dream.dreamId } : {}),
-        ...(Object.hasOwn(dream, "dreamStatus") ? { status: dream.dreamStatus } : {}),
-        lastError: dream.dreamLastError ?? "",
-      };
+      session.dream = Object.hasOwn(dreams, session.sessionId)
+        ? dreams[session.sessionId]
+        : { lastDreamRecord: 0, lastError: "" };
     }
   } catch (error) {
     throw categorizedError("local diagnostics failed", error, "LocalDiagnosticsError");

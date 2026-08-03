@@ -947,12 +947,25 @@ export function getSessionState(dir, sessionId, taskType = "memory") {
     taskType,
   );
 }
-export function getSessionStateForDiagnostics(dir, sessionId, taskType = "memory") {
+export function readSessionDiagnostics(dir, taskType = "memory") {
   dreamTaskType(taskType);
-  return publicSessionState(
-    normalizeSessionState(stateMapValue(readStateMapStrict(sessionsFile(dir)), sessionId)),
-    taskType,
-  );
+  try {
+    const sessions = readStateMapStrict(sessionsFile(dir));
+    const diagnostics = Object.create(null);
+    for (const sessionId of Object.keys(sessions)) {
+      const state = normalizeSessionState(stateMapValue(sessions, sessionId));
+      const dream = sessionDreamState(state, taskType);
+      setStateMapValue(diagnostics, sessionId, {
+        lastDreamRecord: dream.lastDreamTurn,
+        ...(Object.hasOwn(dream, "dreamId") ? { dreamId: dream.dreamId } : {}),
+        ...(Object.hasOwn(dream, "dreamStatus") ? { status: dream.dreamStatus } : {}),
+        lastError: dream.dreamLastError ?? "",
+      });
+    }
+    return diagnostics;
+  } catch {
+    throw new Error("invalid local session state");
+  }
 }
 export function updateSessionState(dir, sessionId, patch, taskType = "memory") {
   dreamTaskType(taskType);
