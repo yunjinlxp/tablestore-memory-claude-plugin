@@ -177,6 +177,31 @@ test("validates dynamic metadata schemas and UTF-8 key limits", () => {
   assert.match(invalidJson.error, /valid JSON/i);
 });
 
+test("rejects duplicate normalized dynamic metadata keys", () => {
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON: JSON.stringify({
+      cluster: { description: "required cluster", required: true },
+      " cluster ": { description: "optional cluster", required: false },
+    }),
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /duplicate dynamic metadata key.*cluster/i);
+});
+
+test("rejects non-boolean dynamic metadata required values", () => {
+  const r = resolveConfig({
+    ...base,
+    TABLESTORE_MEMORY_API_KEY: "k",
+    TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON: JSON.stringify({
+      cluster: { description: "current cluster", required: "treu" },
+    }),
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /dynamic metadata cluster\.required.*boolean/i);
+});
+
 test("preserves __proto__ as an own dynamic metadata key", () => {
   const r = resolveConfig({
     ...base,

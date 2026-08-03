@@ -30,13 +30,18 @@ function parseDynamicMetadata(value) {
   for (const [rawKey, rawSpec] of entries) {
     const key = String(rawKey).trim();
     if (!key || utf8Bytes(key) > 64) throw new Error(`invalid dynamic metadata key: ${rawKey}`);
+    if (Object.hasOwn(out, key)) throw new Error(`duplicate dynamic metadata key after trimming: ${key}`);
     if (!rawSpec || typeof rawSpec !== "object" || Array.isArray(rawSpec)) {
       throw new Error(`dynamic metadata ${key} must be an object`);
     }
     const description = str(rawSpec.description);
     if (!description) throw new Error(`dynamic metadata ${key}.description is required`);
+    const hasRequired = Object.hasOwn(rawSpec, "required");
+    if (hasRequired && typeof rawSpec.required !== "boolean") {
+      throw new Error(`dynamic metadata ${key}.required must be a boolean`);
+    }
     Object.defineProperty(out, key, {
-      value: { description, required: bool(rawSpec.required, false) },
+      value: { description, required: hasRequired ? rawSpec.required : false },
       enumerable: true,
       configurable: true,
       writable: true,
