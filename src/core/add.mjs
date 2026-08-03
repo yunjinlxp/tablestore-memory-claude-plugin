@@ -70,6 +70,21 @@ export function chunkCompletedTurns(messages, maxCount = 20, maxBytes = 32000) {
   return batches;
 }
 
+export async function addMemoryBatch(client, config, {
+  messages,
+  scope,
+  metadata,
+  sync = false,
+}) {
+  return client.addMemories({
+    memoryStoreName: config.storeName,
+    scope,
+    messages,
+    ...(metadata && Object.keys(metadata).length ? { metadata } : {}),
+    sync,
+  });
+}
+
 export async function addMemories(client, config, {
   messages,
   text,
@@ -83,12 +98,6 @@ export async function addMemories(client, config, {
   }
   const batches = chunkMessages(messages ?? []);
   for (const batch of batches) {
-    await client.addMemories({
-      memoryStoreName: config.storeName,
-      scope,
-      messages: batch,
-      metadata,
-      sync,
-    });
+    await addMemoryBatch(client, config, { messages: batch, scope, metadata, sync });
   }
 }

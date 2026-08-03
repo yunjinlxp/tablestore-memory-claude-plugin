@@ -1,11 +1,21 @@
 // src/hooks/writeback.mjs
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import { resolveConfig, loadFileConfig } from "../core/config.mjs";
 import { makeLogger } from "../core/log.mjs";
 import { createClient } from "../core/client.mjs";
 import { writeScope } from "../core/scope.mjs";
 import { ensureMemoryStore } from "../core/store.mjs";
-import { addMemories, chunkCompletedTurns } from "../core/add.mjs";
+import { addMemories, addMemoryBatch, chunkCompletedTurns } from "../core/add.mjs";
+import { buildCapturedRecord, batchCapturedRecords } from "../core/capture.mjs";
+import {
+  getCaptureSession,
+  enqueueRecord,
+  claimRecords,
+  acknowledgeMessages,
+  releaseClaim,
+  requiredMetadataReady,
+} from "../core/capture-state.mjs";
 import { runDream, shouldRunTurnDream } from "../core/dream.mjs";
 import { countCompletedTurns, readNewCompletedTurns } from "../core/transcript.mjs";
 import {
@@ -15,10 +25,7 @@ import {
   updateSessionState,
 } from "../core/state.mjs";
 
-export async function runWriteback(input, { client, config, logger = makeLogger(), stateDir }) {
-  if (!config.writebackEnabled) return;
-  const dir = stateDir ?? defaultStateDir();
-  const sessionId = String(input.session_id ?? "").trim() || "__default__";
+async function runLegacyWriteback(input, { client, config, logger, dir, sessionId }) {
   let jsonl = "";
   try { jsonl = fs.readFileSync(input.transcript_path, "utf8"); }
   catch (e) { logger.warn(`cannot read transcript: ${e?.message || e}`); return; }
@@ -51,6 +58,156 @@ export async function runWriteback(input, { client, config, logger = makeLogger(
     dreamId: result?.dreamId,
   });
   logger.debug(`session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${completedTurns}`);
+}
+
+function pendingLimits(config) {
+  return {
+    pendingMaxRecords: config.writeback.pendingMaxRecords,
+    pendingMaxBytes: config.writeback.pendingMaxBytes,
+  };
+}
+
+function resolvedWriteMetadata(schema, metadata) {
+  const output = Object.create(null);
+  for (const key of Object.keys(schema ?? {})) {
+    if (metadata != null && Object.hasOwn(metadata, key)) output[key] = metadata[key];
+  }
+  return output;
+}
+
+async function flushSafeQueue({ client, config, dir, sessionId, scope }) {
+  const session = getCaptureSession(dir, sessionId);
+  const schema = config.writeback.dynamicMetadata ?? {};
+  if (!requiredMetadataReady(session, schema)) {
+    return { uploadedRecords: session.uploadedRecords };
+  }
+
+  const claimId = randomUUID();
+  const claim = claimRecords(dir, sessionId, {
+    claimId,
+    now: Date.now(),
+    claimTtlMs: config.writeback.claimTtlMs,
+  });
+  if (!claim.records.length) return { uploadedRecords: session.uploadedRecords };
+
+  const metadata = resolvedWriteMetadata(schema, claim.metadata);
+  try {
+    let uploadedRecords = session.uploadedRecords;
+    for (const batch of batchCapturedRecords(claim.records)) {
+      await addMemoryBatch(client, config, {
+        messages: batch.messages,
+        scope,
+        metadata,
+        sync: false,
+      });
+      const acknowledged = acknowledgeMessages(
+        dir,
+        sessionId,
+        claimId,
+        batch.messageIds,
+      );
+      uploadedRecords = acknowledged.uploadedRecords;
+    }
+    return { uploadedRecords };
+  } catch (error) {
+    releaseClaim(dir, sessionId, claimId, error);
+    throw error;
+  }
+}
+
+async function runSafeWriteback(input, { client, config, logger, dir, sessionId }) {
+  const session = getCaptureSession(dir, sessionId);
+  const finalOutput = String(input.last_assistant_message ?? "");
+  if (!finalOutput.trim()) {
+    logger.warn("safe writeback skipped: missing trusted final assistant output");
+    return;
+  }
+
+  const needsPrompt = config.writeback.mode === "conversation";
+  const prompt = session.prompt?.content ?? "";
+  if (needsPrompt && !prompt.trim()) {
+    logger.warn("safe writeback skipped: missing trusted user prompt");
+    return;
+  }
+
+  const sequence = session.prompt?.sequence ?? Math.max(session.nextSequence, 1);
+  const record = buildCapturedRecord({
+    sessionId,
+    sequence,
+    mode: config.writeback.mode,
+    prompt,
+    finalOutput,
+  });
+  if (!record) {
+    logger.warn("safe writeback skipped: invalid trusted capture");
+    return;
+  }
+
+  const limits = pendingLimits(config);
+  let queued = enqueueRecord(dir, sessionId, record, limits);
+  if (!queued.accepted) {
+    const pending = getCaptureSession(dir, sessionId);
+    const schema = config.writeback.dynamicMetadata ?? {};
+    if (requiredMetadataReady(pending, schema)) {
+      await ensureMemoryStore(client, config);
+      const recoveryScope = writeScope(config, { sessionId });
+      await flushSafeQueue({
+        client, config, dir, sessionId, scope: recoveryScope,
+      });
+      queued = enqueueRecord(dir, sessionId, record, limits);
+    }
+    if (!queued.accepted) {
+      logger.warn(`safe writeback capture paused: ${queued.reason}`);
+      return;
+    }
+  }
+
+  const pending = getCaptureSession(dir, sessionId);
+  const schema = config.writeback.dynamicMetadata ?? {};
+  if (!requiredMetadataReady(pending, schema)) return;
+
+  const scope = writeScope(config, { sessionId });
+  let uploadedRecords;
+  if (queued.duplicate && pending.queue.length === 0) {
+    uploadedRecords = pending.uploadedRecords;
+  } else {
+    await ensureMemoryStore(client, config);
+    ({ uploadedRecords } = await flushSafeQueue({
+      client, config, dir, sessionId, scope,
+    }));
+  }
+
+  const sessionState = updateSessionState(dir, sessionId, { completedTurns: uploadedRecords });
+  if (!config.dream?.enabled
+    || !shouldRunTurnDream(sessionState.lastDreamTurn, uploadedRecords)) return;
+
+  const result = await runDream(client, config, { scopes: [scope], wait: false });
+  updateSessionState(dir, sessionId, {
+    completedTurns: uploadedRecords,
+    lastDreamTurn: uploadedRecords,
+    dreamId: result?.dreamId,
+  });
+  logger.debug(
+    `session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${uploadedRecords}`,
+  );
+}
+
+export async function runWriteback(input, { client, config, logger = makeLogger(), stateDir }) {
+  if (!config.writebackEnabled) return;
+  const dir = stateDir ?? defaultStateDir();
+  const rawSessionId = String(input.session_id ?? "").trim();
+  const mode = config.writeback?.mode ?? "legacy_transcript";
+  if (mode === "legacy_transcript") {
+    const sessionId = rawSessionId || "__default__";
+    return runLegacyWriteback(input, { client, config, logger, dir, sessionId });
+  }
+  if (!rawSessionId) {
+    logger.warn("safe writeback skipped: missing session_id");
+    return;
+  }
+  return runSafeWriteback(input, {
+    client, config, logger, dir, sessionId: rawSessionId,
+  });
 }
 
 function readStdin() {
