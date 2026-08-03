@@ -1,9 +1,17 @@
+import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { readJson, writeJson, withStateLock } from "./state.mjs";
+import { writeJson, withStateLock } from "./state.mjs";
 
 const fileOf = (dir) => path.join(dir, "capture-state.json");
-const bytes = (value) => Buffer.byteLength(String(value ?? ""), "utf8");
+const bytes = (value) => Buffer.byteLength(value, "utf8");
+const SAFE_MODES = new Set(["conversation", "assistant_output"]);
+
+function isPlainObject(value) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
 
 function ownObject(value) {
   if (value == null || typeof value !== "object" || Array.isArray(value)) {
@@ -18,42 +26,202 @@ function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function normalizeRoot(value) {
-  const source = value != null && typeof value === "object" && !Array.isArray(value)
-    ? value
-    : {};
-  return {
-    sessions: ownObject(Object.hasOwn(source, "sessions") ? source.sessions : undefined),
-    tokens: ownObject(Object.hasOwn(source, "tokens") ? source.tokens : undefined),
-  };
+function blankRoot() {
+  return { sessions: Object.create(null), tokens: Object.create(null) };
 }
 
-function counter(value) {
-  return Number.isInteger(value) && value >= 0 ? value : 0;
+function invalidState(detail) {
+  return new Error(`invalid capture state: ${detail}`);
 }
 
-function normalizeSession(value = {}) {
-  const source = value != null && typeof value === "object" && !Array.isArray(value)
-    ? value
-    : {};
+function safeErrorCategory(error) {
+  if (error === "") return "";
+  const parts = [];
+  if (typeof error === "string") {
+    parts.push(error);
+  } else if (error != null && typeof error === "object") {
+    for (const key of ["code", "name", "message"]) {
+      if (typeof error[key] === "string") parts.push(error[key]);
+    }
+  }
+  const signal = parts.join(" ").toLowerCase();
+  if (["timeout", "network", "auth", "rate_limit", "unknown"].includes(signal)) {
+    return signal;
+  }
+  if (/rate.?limit|throttl|too many requests|\b429\b/.test(signal)) return "rate_limit";
+  if (/unauth|forbidden|access.?denied|credential|api.?key|\b40[13]\b/.test(signal)) {
+    return "auth";
+  }
+  if (/timeout|timed out|etimedout/.test(signal)) return "timeout";
+  if (/network|econn|enet|eai_again|socket|fetch failed|\bdns\b/.test(signal)) {
+    return "network";
+  }
+  return "unknown";
+}
+
+function optionalCounter(source, key, location, fallback = 0) {
+  if (!Object.hasOwn(source, key)) return fallback;
+  if (!Number.isSafeInteger(source[key]) || source[key] < 0) {
+    throw invalidState(`${location}.${key} must be a non-negative safe integer`);
+  }
+  return source[key];
+}
+
+function normalizePersistedSession(source, location) {
+  if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
+  if (Object.hasOwn(source, "token") && typeof source.token !== "string") {
+    throw invalidState(`${location}.token must be a string`);
+  }
+
+  let prompt = null;
+  if (Object.hasOwn(source, "prompt") && source.prompt != null) {
+    if (!isPlainObject(source.prompt)
+      || !Number.isSafeInteger(source.prompt.sequence) || source.prompt.sequence < 1
+      || typeof source.prompt.content !== "string"
+      || !Number.isFinite(source.prompt.capturedAt) || source.prompt.capturedAt < 0) {
+      throw invalidState(`${location}.prompt is malformed`);
+    }
+    prompt = source.prompt;
+  }
+
+  let metadata = Object.create(null);
+  if (Object.hasOwn(source, "metadata")) {
+    if (!isPlainObject(source.metadata)) {
+      throw invalidState(`${location}.metadata must be an object`);
+    }
+    metadata = ownObject(source.metadata);
+    for (const [key, value] of Object.entries(metadata)) {
+      if (typeof value !== "string" || !value.trim() || bytes(value) > 1024) {
+        throw invalidState(`${location}.metadata.${key} must be a non-empty bounded string`);
+      }
+    }
+  }
+
+  let queue = [];
+  if (Object.hasOwn(source, "queue")) {
+    if (!Array.isArray(source.queue)) throw invalidState(`${location}.queue must be an array`);
+    queue = source.queue;
+    let previousSequence = 0;
+    const recordIds = new Set();
+    for (let index = 0; index < queue.length; index += 1) {
+      const record = queue[index];
+      try {
+        validateRecord(record);
+      } catch (error) {
+        throw invalidState(`${location}.queue[${index}] ${error.message}`);
+      }
+      if (record.sequence <= previousSequence) {
+        throw invalidState(`${location}.queue records must have increasing sequences`);
+      }
+      if (recordIds.has(record.id)) {
+        throw invalidState(`${location}.queue record ids must be unique`);
+      }
+      previousSequence = record.sequence;
+      recordIds.add(record.id);
+      const hasClaimId = Object.hasOwn(record, "claimId");
+      const hasClaimedAt = Object.hasOwn(record, "claimedAt");
+      if (hasClaimId !== hasClaimedAt) {
+        throw invalidState(`${location}.queue[${index}] claim fields must appear together`);
+      }
+      if (hasClaimId) {
+        try {
+          validateClaimId(record.claimId);
+        } catch (error) {
+          throw invalidState(`${location}.queue[${index}] ${error.message}`);
+        }
+        if (!Number.isFinite(record.claimedAt) || record.claimedAt < 0) {
+          throw invalidState(`${location}.queue[${index}].claimedAt is malformed`);
+        }
+      }
+    }
+  }
+
+  if (Object.hasOwn(source, "capturePaused") && typeof source.capturePaused !== "boolean") {
+    throw invalidState(`${location}.capturePaused must be a boolean`);
+  }
+  if (Object.hasOwn(source, "lastError") && typeof source.lastError !== "string") {
+    throw invalidState(`${location}.lastError must be a string`);
+  }
+
+  const queueSequence = queue.at(-1)?.sequence ?? 0;
+  const lastCapturedSequence = optionalCounter(
+    source,
+    "lastCapturedSequence",
+    location,
+    queueSequence,
+  );
+  const minimumNextSequence = Math.max(lastCapturedSequence, prompt?.sequence ?? 0);
+  const nextSequence = optionalCounter(source, "nextSequence", location, minimumNextSequence);
+  if (nextSequence < minimumNextSequence
+    || queue.some((record) => record.sequence > lastCapturedSequence)) {
+    throw invalidState(`${location} sequence counters are inconsistent with its queue`);
+  }
   return {
     token: typeof source.token === "string" ? source.token : "",
-    nextSequence: counter(source.nextSequence),
-    prompt: source.prompt != null && typeof source.prompt === "object"
-      && !Array.isArray(source.prompt) ? source.prompt : null,
-    metadata: ownObject(source.metadata),
-    queue: Array.isArray(source.queue) ? source.queue : [],
-    lastCapturedSequence: counter(source.lastCapturedSequence),
-    uploadedRecords: counter(source.uploadedRecords),
-    uploadedBatches: counter(source.uploadedBatches),
+    nextSequence,
+    prompt,
+    metadata,
+    queue,
+    lastCapturedSequence,
+    uploadedRecords: optionalCounter(source, "uploadedRecords", location),
+    uploadedBatches: optionalCounter(source, "uploadedBatches", location),
     capturePaused: source.capturePaused === true,
-    lastError: typeof source.lastError === "string" ? source.lastError : "",
+    lastError: typeof source.lastError === "string" ? safeErrorCategory(source.lastError) : "",
   };
+}
+
+function normalizePersistedRoot(value) {
+  if (!isPlainObject(value)) throw invalidState("root must be an object");
+  if (Object.hasOwn(value, "sessions") && !isPlainObject(value.sessions)) {
+    throw invalidState("sessions must be an object");
+  }
+  if (Object.hasOwn(value, "tokens") && !isPlainObject(value.tokens)) {
+    throw invalidState("tokens must be an object");
+  }
+
+  const root = blankRoot();
+  for (const [sessionId, source] of Object.entries(value.sessions ?? {})) {
+    root.sessions[sessionId] = normalizePersistedSession(source, `sessions.${sessionId}`);
+  }
+  for (const [token, sessionId] of Object.entries(value.tokens ?? {})) {
+    if (!token || typeof sessionId !== "string" || !Object.hasOwn(root.sessions, sessionId)) {
+      throw invalidState(`token ${token} does not identify a stored session`);
+    }
+    if (root.sessions[sessionId].token !== token) {
+      throw invalidState(`token ${token} does not match its stored session`);
+    }
+    root.tokens[token] = sessionId;
+  }
+  for (const [sessionId, session] of Object.entries(root.sessions)) {
+    if (session.token
+      && (!Object.hasOwn(root.tokens, session.token) || root.tokens[session.token] !== sessionId)) {
+      throw invalidState(`sessions.${sessionId}.token has no matching token mapping`);
+    }
+  }
+  return root;
+}
+
+function readCaptureRoot(dir) {
+  const file = fileOf(dir);
+  let source;
+  try {
+    source = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return blankRoot();
+    throw new Error(`cannot read capture state JSON: ${error?.message || error}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(source);
+  } catch (error) {
+    throw new Error(`cannot read capture state JSON: invalid JSON (${error.message})`);
+  }
+  return normalizePersistedRoot(parsed);
 }
 
 function mutate(dir, operation) {
   return withStateLock(dir, () => {
-    const root = normalizeRoot(readJson(fileOf(dir)));
+    const root = readCaptureRoot(dir);
     const result = operation(root);
     writeJson(fileOf(dir), root);
     return result;
@@ -61,11 +229,12 @@ function mutate(dir, operation) {
 }
 
 function sessionFrom(root, sessionId) {
-  return normalizeSession(root.sessions[sessionId]);
+  if (Object.hasOwn(root.sessions, sessionId)) return root.sessions[sessionId];
+  return normalizePersistedSession({}, `sessions.${sessionId}`);
 }
 
 export function getCaptureSession(dir, sessionId) {
-  const root = normalizeRoot(readJson(fileOf(dir)));
+  const root = readCaptureRoot(dir);
   return cloneJson(sessionFrom(root, sessionId));
 }
 
@@ -149,7 +318,82 @@ function queueBytes(queue) {
     ), 0);
 }
 
+function validateRecord(record) {
+  if (!isPlainObject(record)) throw new TypeError("record must be a plain object");
+  if (typeof record.id !== "string" || record.id.length === 0) {
+    throw new TypeError("record id must be a non-empty string");
+  }
+  if (!Number.isSafeInteger(record.sequence) || record.sequence < 1) {
+    throw new TypeError("record sequence must be a positive safe integer");
+  }
+  if (!Number.isFinite(record.capturedAt) || record.capturedAt < 0) {
+    throw new TypeError("record capturedAt must be a finite non-negative number");
+  }
+  if (!SAFE_MODES.has(record.mode)) {
+    throw new TypeError("record mode must be conversation or assistant_output");
+  }
+  if (!Array.isArray(record.messages) || record.messages.length === 0) {
+    throw new TypeError("record messages must be a non-empty array");
+  }
+
+  const messageIds = new Set();
+  for (const message of record.messages) {
+    if (!isPlainObject(message)) throw new TypeError("record message must be a plain object");
+    if (message.role !== "user" && message.role !== "assistant") {
+      throw new TypeError("record message role must be user or assistant");
+    }
+    if (typeof message.content !== "string") {
+      throw new TypeError("record message content must be a string");
+    }
+    if (typeof message.messageId !== "string" || message.messageId.length === 0) {
+      throw new TypeError("record messageId must be a non-empty string");
+    }
+    if (messageIds.has(message.messageId)) {
+      throw new TypeError("record messageIds must be unique");
+    }
+    messageIds.add(message.messageId);
+    if (Object.hasOwn(message, "metadata")) {
+      if (!isPlainObject(message.metadata)
+        || Object.values(message.metadata).some((value) => typeof value !== "string")) {
+        throw new TypeError("record message metadata must be an object with string values");
+      }
+    }
+  }
+}
+
+function validateLimits(limits) {
+  if (limits == null || typeof limits !== "object"
+    || !Number.isSafeInteger(limits.pendingMaxRecords) || limits.pendingMaxRecords < 1
+    || !Number.isSafeInteger(limits.pendingMaxBytes) || limits.pendingMaxBytes < 1) {
+    throw new TypeError("pending limits must be positive safe integers");
+  }
+}
+
+function validateClaimId(claimId) {
+  if (typeof claimId !== "string" || claimId.length === 0) {
+    throw new TypeError("claimId must be a non-empty string");
+  }
+}
+
+function validateClaimTiming(now, claimTtlMs) {
+  if (!Number.isFinite(now) || now < 0) {
+    throw new TypeError("claim now must be a finite non-negative number");
+  }
+  if (!Number.isFinite(claimTtlMs) || claimTtlMs <= 0) {
+    throw new TypeError("claim TTL must be a finite positive number");
+  }
+}
+
+function validateMessageIds(messageIds) {
+  if (!Array.isArray(messageIds)
+    || messageIds.some((messageId) => typeof messageId !== "string" || messageId.length === 0)) {
+    throw new TypeError("message IDs must be an array of non-empty strings");
+  }
+}
+
 export function enqueueRecord(dir, sessionId, record, limits) {
+  validateRecord(record);
+  validateLimits(limits);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     if (record.sequence <= session.lastCapturedSequence
@@ -177,6 +421,8 @@ export function enqueueRecord(dir, sessionId, record, limits) {
 }
 
 export function claimRecords(dir, sessionId, { claimId, now, claimTtlMs }) {
+  validateClaimId(claimId);
+  validateClaimTiming(now, claimTtlMs);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     const claimed = [];
@@ -201,13 +447,17 @@ export function claimRecords(dir, sessionId, { claimId, now, claimTtlMs }) {
 }
 
 export function acknowledgeMessages(dir, sessionId, claimId, messageIds) {
+  validateClaimId(claimId);
+  validateMessageIds(messageIds);
   const requested = new Set(messageIds);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     const completed = new Set();
     let acknowledgedMessages = 0;
     for (const record of session.queue) {
-      if (record.claimId !== claimId || !Array.isArray(record.messages)) continue;
+      if (!Object.hasOwn(record, "claimId")
+        || record.claimId !== claimId
+        || !Array.isArray(record.messages)) continue;
       const remaining = [];
       let recordAcknowledgedMessages = 0;
       for (const message of record.messages) {
@@ -235,14 +485,15 @@ export function acknowledgeMessages(dir, sessionId, claimId, messageIds) {
 }
 
 export function releaseClaim(dir, sessionId, claimId, error = "") {
+  validateClaimId(claimId);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     for (const record of session.queue) {
-      if (record.claimId !== claimId) continue;
+      if (!Object.hasOwn(record, "claimId") || record.claimId !== claimId) continue;
       delete record.claimId;
       delete record.claimedAt;
     }
-    session.lastError = String(error);
+    session.lastError = safeErrorCategory(error);
     root.sessions[sessionId] = session;
     return { released: true };
   });
@@ -252,7 +503,11 @@ export function requiredMetadataReady(session, schema) {
   const metadata = session?.metadata;
   return Object.entries(schema ?? {}).every(([key, specification]) =>
     specification?.required !== true
-      || (metadata != null && typeof metadata === "object" && Object.hasOwn(metadata, key)));
+      || (metadata != null
+        && typeof metadata === "object"
+        && Object.hasOwn(metadata, key)
+        && typeof metadata[key] === "string"
+        && metadata[key].trim().length > 0));
 }
 
 export function summarizeCaptureState(
@@ -260,12 +515,12 @@ export function summarizeCaptureState(
   schema,
   { now = Date.now(), retentionHours = 168 } = {},
 ) {
-  const root = normalizeRoot(readJson(fileOf(dir)));
+  const root = readCaptureRoot(dir);
   const retentionMs = retentionHours * 60 * 60 * 1000;
   const sessions = Object.entries(root.sessions)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([sessionId, rawSession]) => {
-      const session = normalizeSession(rawSession);
+      const session = rawSession;
       return {
         sessionId,
         resolvedKeys: Object.keys(session.metadata).sort(),

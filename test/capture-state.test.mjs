@@ -217,7 +217,7 @@ test("enqueue, claim, release, acknowledge, and duplicate handling form a durabl
 
   assert.deepEqual(releaseClaim(dir, "s1", "claim-1", "network failed"), { released: true });
   assert.equal(getCaptureSession(dir, "s1").queue[0].claimId, undefined);
-  assert.equal(getCaptureSession(dir, "s1").lastError, "network failed");
+  assert.equal(getCaptureSession(dir, "s1").lastError, "network");
 
   claimRecords(dir, "s1", { claimId: "claim-2", now: 2000, claimTtlMs: 300000 });
   assert.deepEqual(acknowledgeMessages(dir, "s1", "claim-2", ["s1:1:m"]), {
@@ -309,9 +309,88 @@ test("unknown acknowledgement IDs do not count a batch or clear another error or
   });
   const unchanged = getCaptureSession(dir, "s1");
   assert.equal(unchanged.uploadedBatches, 0);
-  assert.equal(unchanged.lastError, "upload failed");
+  assert.equal(unchanged.lastError, "unknown");
   assert.equal(unchanged.queue[0].claimId, "claim-2");
   assert.equal(unchanged.queue[0].claimedAt, 1100);
+});
+
+test("claim operations reject invalid identifiers and timing before mutating state", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  claimRecords(dir, "s1", { claimId: "claim-1", now: 1000, claimTtlMs: 100 });
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  const invalidClaims = [
+    { claimId: "", now: 1100, claimTtlMs: 100 },
+    { claimId: undefined, now: 1100, claimTtlMs: 100 },
+    { claimId: "claim-2", now: Number.NaN, claimTtlMs: 100 },
+    { claimId: "claim-2", now: -1, claimTtlMs: 100 },
+    { claimId: "claim-2", now: Number.POSITIVE_INFINITY, claimTtlMs: 100 },
+    { claimId: "claim-2", now: 1100, claimTtlMs: 0 },
+    { claimId: "claim-2", now: 1100, claimTtlMs: Number.NaN },
+    { claimId: "claim-2", now: 1100, claimTtlMs: Number.POSITIVE_INFINITY },
+  ];
+  for (const options of invalidClaims) {
+    assert.throws(() => claimRecords(dir, "s1", options), /claim|now|TTL/i);
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+
+  for (const invalidClaimId of [undefined, null, "", 123]) {
+    assert.throws(
+      () => releaseClaim(dir, "s1", invalidClaimId, "error"),
+      /claim/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  assert.equal(getCaptureSession(dir, "s1").queue[0].claimId, "claim-1");
+});
+
+test("acknowledgement validates IDs and never treats unclaimed records as an undefined claim", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+
+  assert.throws(
+    () => acknowledgeMessages(dir, "s1", undefined, ["s1:1:m"]),
+    /claim/i,
+  );
+  for (const invalidMessageIds of [undefined, "s1:1:m", [""], [123], ["valid", null]]) {
+    assert.throws(
+      () => acknowledgeMessages(dir, "s1", "claim-1", invalidMessageIds),
+      /message IDs/i,
+    );
+  }
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  assert.equal(getCaptureSession(dir, "s1").queue.length, 1);
+  assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 0);
+});
+
+test("release stores only a bounded safe error category and diagnostics cannot reveal secrets", (t) => {
+  const dir = tmp(t);
+  const secretPrompt = "secret prompt body";
+  const secretCluster = "secret-cluster-value";
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  claimRecords(dir, "s1", { claimId: "claim-1", now: 1000, claimTtlMs: 100 });
+
+  const error = new Error(`ETIMEDOUT while uploading\n${secretPrompt}\n${secretCluster}`);
+  error.code = "ETIMEDOUT";
+  releaseClaim(dir, "s1", "claim-1", error);
+
+  assert.equal(getCaptureSession(dir, "s1").lastError, "timeout");
+  claimRecords(dir, "s1", { claimId: "claim-2", now: 1100, claimTtlMs: 100 });
+  releaseClaim(dir, "s1", "claim-2", { code: "401", message: secretCluster });
+  assert.equal(getCaptureSession(dir, "s1").lastError, "auth");
+  claimRecords(dir, "s1", { claimId: "claim-3", now: 1200, claimTtlMs: 100 });
+  releaseClaim(dir, "s1", "claim-3", `429 throttled: ${secretPrompt}`);
+  assert.equal(getCaptureSession(dir, "s1").lastError, "rate_limit");
+  const fileContent = fs.readFileSync(path.join(dir, "capture-state.json"), "utf8");
+  const summaryContent = JSON.stringify(summarizeCaptureState(dir, {}));
+  for (const secret of [secretPrompt, secretCluster, "ETIMEDOUT while uploading"]) {
+    assert.doesNotMatch(fileContent, new RegExp(secret));
+    assert.doesNotMatch(summaryContent, new RegExp(secret));
+  }
+  assert.ok(Buffer.byteLength(getCaptureSession(dir, "s1").lastError, "utf8") <= 32);
 });
 
 test("record and UTF-8 byte limits pause capture without eviction", (t) => {
@@ -340,6 +419,76 @@ test("record and UTF-8 byte limits pause capture without eviction", (t) => {
   assert.equal(byteLimited.capturePaused, true);
   assert.equal(byteLimited.lastCapturedSequence, 1);
   assert.equal(byteLimited.nextSequence, 1);
+});
+
+test("enqueue rejects malformed records and limits atomically without stringifying content", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  const valid = () => record("s1:2");
+  let contentStringifications = 0;
+  const objectContent = {
+    toString() {
+      contentStringifications += 1;
+      return "must not be measured";
+    },
+  };
+  const malformedRecords = [
+    null,
+    [],
+    Object.assign(new Date(), valid()),
+    { ...valid(), id: "" },
+    { ...valid(), sequence: 0 },
+    { ...valid(), sequence: 1.5 },
+    { ...valid(), sequence: Number.MAX_SAFE_INTEGER + 1 },
+    { ...valid(), capturedAt: -1 },
+    { ...valid(), capturedAt: Number.NaN },
+    { ...valid(), mode: "legacy_transcript" },
+    { ...valid(), messages: [] },
+    { ...valid(), messages: [new Date()] },
+    { ...valid(), messages: [{ role: "system", content: "x", messageId: "m1" }] },
+    { ...valid(), messages: [{ role: "assistant", content: objectContent, messageId: "m1" }] },
+    { ...valid(), messages: [{ role: "assistant", content: "x", messageId: "" }] },
+    {
+      ...valid(),
+      messages: [
+        { role: "assistant", content: "one", messageId: "duplicate" },
+        { role: "assistant", content: "two", messageId: "duplicate" },
+      ],
+    },
+    {
+      ...valid(),
+      messages: [{ role: "assistant", content: "x", messageId: "m1", metadata: [] }],
+    },
+    {
+      ...valid(),
+      messages: [{ role: "assistant", content: "x", messageId: "m1", metadata: { key: 1 } }],
+    },
+  ];
+  for (const malformed of malformedRecords) {
+    assert.throws(() => enqueueRecord(dir, "s1", malformed, limits));
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  assert.equal(contentStringifications, 0);
+
+  const malformedLimits = [
+    null,
+    {},
+    { pendingMaxRecords: 0, pendingMaxBytes: 1000 },
+    { pendingMaxRecords: 1.5, pendingMaxBytes: 1000 },
+    { pendingMaxRecords: Number.MAX_SAFE_INTEGER + 1, pendingMaxBytes: 1000 },
+    { pendingMaxRecords: 10, pendingMaxBytes: 0 },
+    { pendingMaxRecords: 10, pendingMaxBytes: Number.NaN },
+  ];
+  for (const malformed of malformedLimits) {
+    assert.throws(
+      () => enqueueRecord(dir, "s1", valid(), malformed),
+      /pending.*positive safe integer/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  assert.deepEqual(getCaptureSession(dir, "s1").queue.map(({ id }) => id), ["s1:1"]);
 });
 
 test("required metadata and diagnostics reveal names, counts, and errors but no values or content", (t) => {
@@ -382,7 +531,7 @@ test("required metadata and diagnostics reveal names, counts, and errors but no 
       uploadedRecords: 0,
       uploadedBatches: 0,
       capturePaused: false,
-      lastError: "network failed",
+      lastError: "network",
     }],
   });
   const serialized = JSON.stringify(summary);
@@ -396,4 +545,126 @@ test("required metadata and diagnostics reveal names, counts, and errors but no 
     assert.doesNotMatch(serialized, new RegExp(secret));
   }
   assert.equal(getCaptureSession(dir, "s1").queue.length, 2);
+});
+
+test("corrupt JSON and malformed persisted queues fail closed without overwriting the file", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const corrupt = "{ definitely not valid JSON";
+  fs.writeFileSync(file, corrupt);
+
+  assert.throws(() => getCaptureSession(dir, "s1"), /capture state.*JSON/i);
+  assert.throws(
+    () => registerPrompt(dir, "s1", "prompt", { tokenFactory: () => "token" }),
+    /capture state.*JSON/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), corrupt);
+
+  const malformedQueue = JSON.stringify({
+    sessions: {
+      s1: {
+        token: "",
+        nextSequence: 1,
+        prompt: null,
+        metadata: {},
+        queue: [{
+          id: "s1:1",
+          sequence: 1,
+          mode: "assistant_output",
+          capturedAt: 1,
+          messages: [{ role: "assistant", content: { secret: true }, messageId: "m1" }],
+        }],
+        lastCapturedSequence: 1,
+        uploadedRecords: 0,
+        uploadedBatches: 0,
+        capturePaused: false,
+        lastError: "",
+      },
+    },
+    tokens: {},
+  }, null, 2);
+  fs.writeFileSync(file, malformedQueue);
+
+  assert.throws(() => summarizeCaptureState(dir, {}), /invalid capture state.*message content/i);
+  assert.throws(
+    () => registerPrompt(dir, "s2", "prompt", { tokenFactory: () => "token" }),
+    /invalid capture state.*message content/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), malformedQueue);
+});
+
+test("malformed persisted roots, sessions, counters, metadata, and token mappings are rejected", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  const seed = JSON.parse(fs.readFileSync(file, "utf8"));
+  const malformedStates = [
+    { ...seed, sessions: [] },
+    { ...seed, tokens: [] },
+    { ...seed, sessions: { s1: null } },
+    { ...seed, sessions: { s1: { ...seed.sessions.s1, nextSequence: -1 } } },
+    { ...seed, sessions: { s1: { ...seed.sessions.s1, uploadedRecords: "1" } } },
+    { ...seed, sessions: { s1: { ...seed.sessions.s1, metadata: { cluster: 1 } } } },
+    { ...seed, sessions: { s1: { ...seed.sessions.s1, queue: [null] } } },
+    { ...seed, tokens: { ghost: "missing-session" } },
+    {
+      ...seed,
+      sessions: { s1: { ...seed.sessions.s1, token: "missing-mapping" } },
+      tokens: {},
+    },
+  ];
+
+  for (const malformed of malformedStates) {
+    const serialized = JSON.stringify(malformed, null, 2);
+    fs.writeFileSync(file, serialized);
+    assert.throws(() => getCaptureSession(dir, "s1"), /invalid capture state/i);
+    assert.throws(
+      () => registerPrompt(dir, "s2", "prompt", { tokenFactory: () => "token-2" }),
+      /invalid capture state/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), serialized);
+  }
+});
+
+test("valid persisted sessions with missing optional fields are normalized", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  fs.writeFileSync(file, JSON.stringify({
+    sessions: {
+      older: {
+        prompt: { sequence: 2, content: "older prompt", capturedAt: 10 },
+        metadata: {},
+        queue: [record("older:1")],
+      },
+    },
+    tokens: {},
+  }));
+
+  assert.deepEqual(getCaptureSession(dir, "older"), {
+    token: "",
+    nextSequence: 2,
+    prompt: { sequence: 2, content: "older prompt", capturedAt: 10 },
+    metadata: {},
+    queue: [record("older:1")],
+    lastCapturedSequence: 1,
+    uploadedRecords: 0,
+    uploadedBatches: 0,
+    capturePaused: false,
+    lastError: "",
+  });
+});
+
+test("required metadata readiness needs an own non-empty string value", () => {
+  const required = { cluster: { description: "cluster", required: true } };
+  for (const metadata of [
+    {},
+    Object.create({ cluster: "inherited" }),
+    { cluster: null },
+    { cluster: "" },
+    { cluster: "   \n" },
+    { cluster: 123 },
+  ]) {
+    assert.equal(requiredMetadataReady({ metadata }, required), false);
+  }
+  assert.equal(requiredMetadataReady({ metadata: { cluster: "cluster-a" } }, required), true);
 });
