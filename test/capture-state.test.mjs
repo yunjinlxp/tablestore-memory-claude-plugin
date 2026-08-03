@@ -396,7 +396,10 @@ test("enqueue, claim, release, acknowledge, and duplicate handling form a durabl
   assert.equal(getCaptureSession(dir, "s1").queue[0].messages[0].content, "answer");
   assert.equal(getCaptureSession(dir, "s1").metadata.cluster, "cluster-a");
 
-  assert.deepEqual(releaseClaim(dir, "s1", "claim-1", "network failed"), { released: true });
+  assert.deepEqual(
+    releaseClaim(dir, "s1", "claim-1", { code: "ECONNRESET", message: "network failed" }),
+    { released: true },
+  );
   assert.equal(getCaptureSession(dir, "s1").queue[0].claimId, undefined);
   assert.equal(getCaptureSession(dir, "s1").lastError, "network");
 
@@ -704,7 +707,7 @@ test("release stores only a bounded safe error category and diagnostics cannot r
   releaseClaim(dir, "s1", "claim-2", { code: "401", message: secretCluster });
   assert.equal(getCaptureSession(dir, "s1").lastError, "auth");
   claimRecords(dir, "s1", { claimId: "claim-3", now: 1200, claimTtlMs: 100 });
-  releaseClaim(dir, "s1", "claim-3", `429 throttled: ${secretPrompt}`);
+  releaseClaim(dir, "s1", "claim-3", { status: 429, message: secretPrompt });
   assert.equal(getCaptureSession(dir, "s1").lastError, "rate_limit");
   const fileContent = fs.readFileSync(path.join(dir, "capture-state.json"), "utf8");
   const summaryContent = JSON.stringify(summarizeCaptureState(dir, {}));
@@ -1031,7 +1034,7 @@ test("required metadata and diagnostics reveal names, counts, and errors but no 
   );
   enqueueRecord(dir, "s1", record("s1:2", "中", now - 1000), limits);
   claimRecords(dir, "s1", { claimId: "claim-1", now, claimTtlMs: 100 });
-  releaseClaim(dir, "s1", "claim-1", "network failed");
+  releaseClaim(dir, "s1", "claim-1", { code: "ECONNRESET", message: "network failed" });
 
   const summary = summarizeCaptureState(dir, diagnosticSchema, { now, retentionHours });
   assert.deepEqual(summary, {

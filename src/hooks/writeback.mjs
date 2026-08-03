@@ -20,7 +20,7 @@ import {
 } from "../core/capture-state.mjs";
 import { shouldRunTurnDream } from "../core/dream.mjs";
 import { runSessionDreams } from "../core/session-dream.mjs";
-import { SAFE_ERROR_CATEGORIES, isCategorizedError } from "../core/error-category.mjs";
+import { isCategorizedError, isSafeErrorCategory } from "../core/error-category.mjs";
 import { countCompletedTurns, readNewCompletedTurns } from "../core/transcript.mjs";
 import {
   stateDir as defaultStateDir,
@@ -38,7 +38,7 @@ const MAX_DRAIN_BATCHES = 8;
 const MAX_DRAIN_ADMISSION_MS = 20000;
 
 function safeWritebackFailure(category = "unknown") {
-  const safeCategory = SAFE_ERROR_CATEGORIES.has(category) ? category : "unknown";
+  const safeCategory = isSafeErrorCategory(category) ? category : "unknown";
   const error = new Error(`safe writeback failed: ${safeCategory}`);
   error.name = "SafeWritebackError";
   error.category = safeCategory;

@@ -1654,9 +1654,11 @@ test("safe SDK failures expose only a fixed category and never log sensitive val
   const schema = { cluster: { description: "cluster", required: true } };
   registerPrompt(dir, "s1", "secret-prompt-canary", { tokenFactory: () => token });
   setMetadataByToken(dir, token, { cluster: metadata }, schema);
+  const sdkError = new Error(`network failure ${output} ${metadata} ${token}`);
+  sdkError.code = "ECONNRESET";
   const client = makeFakeClient({
     getMemoryStore: {},
-    addMemories: new Error(`network failure ${output} ${metadata} ${token}`),
+    addMemories: sdkError,
   });
   const logger = recordingLogger();
 
@@ -1704,9 +1706,11 @@ test("a full queue survives first-batch failure and retries the same current out
   const current = { session_id: "s1", last_assistant_message: "current-output-canary" };
   const rawError = "network sdk-error-canary current-output-canary";
   const logger = recordingLogger();
+  const sdkError = new Error(rawError);
+  sdkError.code = "ECONNRESET";
   const failed = makeFakeClient({
     getMemoryStore: {},
-    addMemories: new Error(rawError),
+    addMemories: sdkError,
   });
 
   await assert.rejects(

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { SAFE_ERROR_CATEGORIES, safeErrorCategory } from "./error-category.mjs";
+import { isSafeErrorCategory, safeErrorCategory } from "./error-category.mjs";
 
 const LOCK_WAIT_MS = 5000;
 const LOCK_STALE_MS = 30000;
@@ -452,7 +452,7 @@ function dreamStatus(value) {
 }
 
 function dreamLastError(value) {
-  if (value !== "" && !SAFE_ERROR_CATEGORIES.has(value)) {
+  if (value !== "" && !isSafeErrorCategory(value)) {
     throw new TypeError("Dream last error must be empty or a safe category");
   }
   return value;

@@ -24,24 +24,49 @@ function deferred() {
   return { promise, resolve };
 }
 
-function runConsolidateMain(t, home, stdin, rawFailure) {
+function runConsolidateMain(t, home, stdin, {
+  scenario = "dream",
+  rawFailure = "network failure",
+} = {}) {
   const script = fileURLToPath(new URL("../src/hooks/consolidate.mjs", import.meta.url));
   const clientModuleUrl = new URL("../src/core/client.mjs", import.meta.url).href;
+  const configModuleUrl = new URL("../src/core/config.mjs", import.meta.url).href;
   const loaderPath = path.join(home, ".test-dream-client-loader.mjs");
   fs.writeFileSync(loaderPath, `
     export async function load(url, context, nextLoad) {
+      if (url === process.env.TEST_CONFIG_MODULE_URL
+        && process.env.TEST_CONSOLIDATE_SCENARIO === "config") {
+        return {
+          format: "module",
+          shortCircuit: true,
+          source: \`
+            export function loadFileConfig() { return {}; }
+            export function resolveConfig() {
+              return { ok: false, error: process.env.TEST_CONSOLIDATE_FAILURE };
+            }
+          \`,
+        };
+      }
       if (url !== process.env.TEST_CLIENT_MODULE_URL) return nextLoad(url, context);
       return {
         format: "module",
         shortCircuit: true,
         source: \`
           export async function createClient() {
+            const scenario = process.env.TEST_CONSOLIDATE_SCENARIO;
+            const failure = () => {
+              const error = new Error(process.env.TEST_CONSOLIDATE_FAILURE);
+              error.code = scenario === "store" ? "401" : "ECONNRESET";
+              return error;
+            };
+            if (scenario === "client") throw failure();
             return {
-              async getMemoryStore() { return {}; },
+              async getMemoryStore() {
+                if (scenario === "store") throw failure();
+                return {};
+              },
               async createMemoryDreamTask() {
-                const error = new Error(process.env.TEST_DREAM_FAILURE_CANARY);
-                error.code = "ECONNRESET";
-                throw error;
+                throw failure();
               },
             };
           }
@@ -64,9 +89,11 @@ function runConsolidateMain(t, home, stdin, rawFailure) {
       TABLESTORE_MEMORY_TENANT_ID: "test-tenant",
       TABLESTORE_MEMORY_DREAM_TASK_TYPE: "skill",
       TABLESTORE_MEMORY_DREAM_INSTRUCTIONS: "instruction-canary",
-      TABLESTORE_MEMORY_DEBUG: "",
+      TABLESTORE_MEMORY_DEBUG: scenario === "config" ? "1" : "",
       TEST_CLIENT_MODULE_URL: clientModuleUrl,
-      TEST_DREAM_FAILURE_CANARY: rawFailure,
+      TEST_CONFIG_MODULE_URL: configModuleUrl,
+      TEST_CONSOLIDATE_SCENARIO: scenario,
+      TEST_CONSOLIDATE_FAILURE: rawFailure,
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -177,14 +204,14 @@ test("production SessionEnd logs and persists only a safe Dream failure category
     t,
     home,
     JSON.stringify({ session_id: "s1" }),
-    `network ${canaries.join(" ")}`,
+    { rawFailure: canaries.join(" ") },
   );
 
   assert.equal(result.code, 0);
   assert.equal(result.stdout, "");
   assert.equal(
     result.stderr,
-    "tablestore-memory: consolidate failed: dream failed: network\n",
+    "tablestore-memory: consolidate failed: network\n",
   );
   assert.deepEqual(getSessionState(stateDir, "s1", "skill"), {
     completedTurns: 20,
@@ -199,6 +226,60 @@ test("production SessionEnd logs and persists only a safe Dream failure category
     "skill",
   ) });
   for (const canary of canaries) assert.doesNotMatch(exposed, new RegExp(canary));
+});
+
+test("production SessionEnd sanitizes malformed JSON before logging", async (t) => {
+  const home = tmp(t);
+  const canary = "MALFORMED_JSON_CANARY";
+  const result = await runConsolidateMain(t, home, canary, { scenario: "malformed" });
+
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr, "tablestore-memory: consolidate failed: unknown\n");
+  assert.doesNotMatch(result.stderr, /MALFORMED|Unexpected|JSON/i);
+});
+
+for (const [scenario, category] of [["client", "network"], ["store", "auth"]]) {
+  test(`production SessionEnd sanitizes ${scenario} failures before logging`, async (t) => {
+    const home = tmp(t);
+    const stateDir = path.join(home, ".tablestore-memory");
+    updateSessionState(
+      stateDir,
+      "s1",
+      { completedTurns: 20, lastDreamTurn: 0 },
+      "skill",
+    );
+    const canaries = ["instruction-canary", "api-key-canary", "token-canary"];
+    const result = await runConsolidateMain(
+      t,
+      home,
+      JSON.stringify({ session_id: "s1" }),
+      { scenario, rawFailure: canaries.join(" ") },
+    );
+
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, `tablestore-memory: consolidate failed: ${category}\n`);
+    const exposed = JSON.stringify({
+      stderr: result.stderr,
+      state: getSessionState(stateDir, "s1", "skill"),
+    });
+    for (const canary of canaries) assert.doesNotMatch(exposed, new RegExp(canary));
+  });
+}
+
+test("production SessionEnd uses a fixed debug message for invalid configuration", async (t) => {
+  const home = tmp(t);
+  const canary = "config-error-canary";
+  const result = await runConsolidateMain(t, home, "{}", {
+    scenario: "config",
+    rawFailure: canary,
+  });
+
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr, "tablestore-memory: disabled: config error\n");
+  assert.doesNotMatch(result.stderr, new RegExp(canary));
 });
 
 test("concurrent SessionEnd hooks reserve one tail Dream", async (t) => {

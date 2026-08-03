@@ -5,6 +5,7 @@ import { createClient } from "../core/client.mjs";
 import { ensureMemoryStore } from "../core/store.mjs";
 import { writeScope } from "../core/scope.mjs";
 import { runSessionDreams } from "../core/session-dream.mjs";
+import { safeErrorCategory } from "../core/error-category.mjs";
 import {
   stateDir as defaultStateDir,
   getSessionState,
@@ -50,12 +51,12 @@ export async function main() {
   const logger = makeLogger();
   try {
     const input = JSON.parse(await readStdin());
-    const { ok, config, error } = resolveConfig(process.env, loadFileConfig());
-    if (!ok) { logger.debug(`disabled: ${error}`); return; }
+    const { ok, config } = resolveConfig(process.env, loadFileConfig());
+    if (!ok) { logger.debug("disabled: config error"); return; }
     const client = await createClient(config);
     await runConsolidate(input, { client, config, logger });
-  } catch (e) {
-    logger.warn(`consolidate failed: ${e?.message || e}`);
+  } catch (error) {
+    logger.warn(`consolidate failed: ${safeErrorCategory(error)}`);
   }
 }
 
