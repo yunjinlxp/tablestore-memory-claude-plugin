@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { TextDecoder } from "node:util";
 import { buildCapturedRecord } from "./capture.mjs";
 import {
   CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES,
@@ -12,6 +13,7 @@ import {
 import {
   isStateSizeError,
   readPrivateBytes,
+  readPrivateJson,
   sessionDiagnosticsFromSnapshot,
   snapshotSessionDiagnostics,
   writeJson,
@@ -49,6 +51,7 @@ const PERSISTED_SESSION_FIELDS = new Set([
   "lastError",
 ]);
 const PERSISTED_PROMPT_FIELDS = new Set(["sequence", "content", "capturedAt"]);
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 function isPlainObject(value) {
   if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -89,11 +92,11 @@ function invalidState(detail) {
 }
 
 function encodeContent(value) {
-  const encoded = Buffer.from(value, "utf8").toString("base64");
-  if (Buffer.from(encoded, "base64").toString("utf8") !== value) {
+  const content = Buffer.from(value, "utf8");
+  if (UTF8_DECODER.decode(content) !== value) {
     throw new TypeError("capture content must be valid UTF-8");
   }
-  return encoded;
+  return content.toString("base64");
 }
 
 function base64Value(code) {
@@ -132,11 +135,11 @@ function decodeContent(value) {
     throw invalidState("encoded content is malformed");
   }
   const encodedBytes = Buffer.from(value, "base64");
-  const decoded = encodedBytes.toString("utf8");
-  if (!Buffer.from(decoded, "utf8").equals(encodedBytes)) {
+  try {
+    return UTF8_DECODER.decode(encodedBytes);
+  } catch {
     throw invalidState("encoded content is malformed");
   }
-  return decoded;
 }
 
 function optionalCounter(source, key, location, fallback = 0) {
@@ -362,20 +365,13 @@ function normalizePersistedRoot(value, { strict = false } = {}) {
 }
 
 function readCaptureRoot(dir) {
-  const file = fileOf(dir);
-  let source;
-  try {
-    source = fs.readFileSync(file, "utf8");
-  } catch (error) {
-    if (error?.code === "ENOENT") return blankRoot();
-    throw new Error(`cannot read capture state JSON: ${error?.message || error}`);
-  }
   let parsed;
   try {
-    parsed = JSON.parse(source);
-  } catch (error) {
-    throw new Error(`cannot read capture state JSON: invalid JSON (${error.message})`);
+    parsed = readPrivateJson(fileOf(dir), MAX_CAPTURE_STATE_BYTES);
+  } catch {
+    throw new Error("cannot read capture state JSON");
   }
+  if (parsed === undefined) return blankRoot();
   return normalizePersistedRoot(parsed);
 }
 

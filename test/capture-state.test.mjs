@@ -197,6 +197,67 @@ test("a missing capture file initializes current version with explicit empty ide
   assert.equal(getCaptureSession(dir, "s1").prompt.content, "prompt\0中");
 });
 
+test("capture persistence rejects non-canonical UTF-16 without materializing state", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+
+  assert.throws(
+    () => registerPrompt(dir, "s1", "unpaired-\ud800-surrogate", {
+      tokenFactory: () => "token",
+      metadataSchema: {},
+    }),
+    /valid UTF-8/i,
+  );
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("ordinary capture reads reject a final symlink without reading or replacing its target", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const target = path.join(dir, "capture-target-secret-canary.json");
+  const serialized = JSON.stringify({ version: 2, sessions: {}, tokens: {} });
+  fs.writeFileSync(target, serialized, { mode: 0o600 });
+  fs.symlinkSync(target, file);
+
+  for (const operation of [
+    () => getCaptureSession(dir, "s1"),
+    () => registerPrompt(dir, "s1", "must not persist", {
+      tokenFactory: () => "must-not-persist-token",
+      metadataSchema: {},
+    }),
+  ]) {
+    assert.throws(
+      operation,
+      (error) => error.message === "cannot read capture state JSON"
+        && !error.stack.includes("capture-target-secret-canary"),
+    );
+    assert.equal(fs.readFileSync(target, "utf8"), serialized);
+    assert.equal(fs.lstatSync(file).isSymbolicLink(), true);
+  }
+});
+
+test("ordinary capture reads reject the durable bound before parsing or rewriting", (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const descriptor = fs.openSync(file, "w", 0o600);
+  try { fs.ftruncateSync(descriptor, MAX_CAPTURE_STATE_BYTES + 1); }
+  finally { fs.closeSync(descriptor); }
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+
+  for (const operation of [
+    () => getCaptureSession(dir, "s1"),
+    () => registerPrompt(dir, "s1", "must not persist", {
+      tokenFactory: () => "must-not-persist-token",
+      metadataSchema: {},
+    }),
+  ]) {
+    assert.throws(operation, (error) => error.message === "cannot read capture state JSON");
+    assert.equal(fs.statSync(file).size, MAX_CAPTURE_STATE_BYTES + 1);
+  }
+});
+
 test("capture readers reject unknown versions and non-canonical base64 without leaking content", (t) => {
   const dir = tmp(t);
   const file = path.join(dir, "capture-state.json");
@@ -2047,7 +2108,8 @@ test("corrupt JSON and malformed persisted queues fail closed without overwritin
   const dir = tmp(t);
   const file = path.join(dir, "capture-state.json");
   const corrupt = "{ definitely not valid JSON";
-  fs.writeFileSync(file, corrupt);
+  fs.writeFileSync(file, corrupt, { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
 
   assert.throws(() => getCaptureSession(dir, "s1"), /capture state.*JSON/i);
   assert.throws(
@@ -2155,7 +2217,8 @@ test("valid versioned sessions with missing optional fields are normalized", (t)
       },
     },
     tokens: {},
-  }));
+  }), { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
 
   assert.deepEqual(getCaptureSession(dir, "older"), {
     token: "",

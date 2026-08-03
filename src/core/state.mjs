@@ -20,6 +20,7 @@ const PROCESS_IDENTITY_FALLBACK_GRACE_MS = 5 * 60 * 1000;
 const MAX_DREAM_OWNER_BYTES = 128;
 const MAX_DREAM_ID_BYTES = 512;
 const MAX_DREAM_ERROR_BYTES = 2000;
+const MAX_STATE_TEMP_ATTEMPTS = 8;
 export const MAX_SESSION_STATE_BYTES = 8 * 1024 * 1024;
 const LOCAL_STATE_READ_ERROR = "cannot read local state JSON";
 const LOCAL_STATE_DIRECTORY_ERROR = "invalid local state directory";
@@ -124,10 +125,51 @@ export function stateDir(home = os.homedir()) {
   return path.join(home, ".tablestore-memory");
 }
 
-export function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; }
+export function readJson(file, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
+  const source = readPrivateJson(file, maxBytes);
+  return source === undefined ? {} : source;
 }
-export function writeJson(file, obj, { maxBytes = Number.POSITIVE_INFINITY } = {}) {
+
+function stateTempFlags() {
+  return fs.constants.O_WRONLY
+    | fs.constants.O_CREAT
+    | fs.constants.O_EXCL
+    | (process.platform !== "win32" ? (fs.constants.O_NOFOLLOW ?? 0) : 0);
+}
+
+function openStateTemp(file) {
+  for (let attempt = 0; attempt < MAX_STATE_TEMP_ATTEMPTS; attempt += 1) {
+    const temporary = `${file}.tmp.${process.pid}.${randomUUID()}`;
+    let descriptor;
+    try {
+      descriptor = fs.openSync(temporary, stateTempFlags(), PRIVATE_FILE_MODE);
+      return {
+        descriptor,
+        identity: fs.fstatSync(descriptor),
+        temporary,
+      };
+    } catch (error) {
+      if (descriptor !== undefined) {
+        try { fs.closeSync(descriptor); } catch { /* Preserve the creation failure. */ }
+      }
+      if (error?.code === "EEXIST") continue;
+      throw error;
+    }
+  }
+  throw new Error("cannot create local state temporary file");
+}
+
+function removeOwnedStateTemp(temporary, identity) {
+  try {
+    const current = fs.lstatSync(temporary);
+    if (!sameIdentity(current, identity)) return;
+    fs.unlinkSync(temporary);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+}
+
+export function writeJson(file, obj, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
   if ((maxBytes !== Number.POSITIVE_INFINITY
       && (!Number.isSafeInteger(maxBytes) || maxBytes < 0))) {
     throw new TypeError("local state JSON size limit must be a non-negative safe integer");
@@ -147,17 +189,39 @@ export function writeJson(file, obj, { maxBytes = Number.POSITIVE_INFINITY } = {
   const dir = path.dirname(file);
   const directoryIdentity = ensurePrivateDirectory(dir);
   verifyPrivateDirectory(dir, directoryIdentity);
-  const tmp = `${file}.tmp.${process.pid}`;
-  const descriptor = fs.openSync(tmp, "w", PRIVATE_FILE_MODE);
+  const { descriptor, identity: temporaryIdentity, temporary } = openStateTemp(file);
+  let descriptorOpen = true;
+  let failure;
   try {
     if (process.platform !== "win32") fs.fchmodSync(descriptor, PRIVATE_FILE_MODE);
     fs.writeFileSync(descriptor, serialized, { encoding: "utf8" });
-  } finally {
     fs.closeSync(descriptor);
+    descriptorOpen = false;
+  } catch (error) {
+    failure = error;
   }
-  hardenMode(tmp, PRIVATE_FILE_MODE);
-  fs.renameSync(tmp, file);
-  hardenMode(file, PRIVATE_FILE_MODE);
+  if (descriptorOpen) {
+    try { fs.closeSync(descriptor); }
+    catch (error) { failure ??= error; }
+  }
+  if (failure) {
+    try { removeOwnedStateTemp(temporary, temporaryIdentity); }
+    catch { /* Preserve the write failure. */ }
+    throw failure;
+  }
+  try {
+    verifyPrivateDirectory(dir, directoryIdentity);
+    const current = fs.lstatSync(temporary);
+    if (!validPrivateFileStat(current, process.platform !== "win32")
+      || !sameIdentity(current, temporaryIdentity)) {
+      throw new Error("local state temporary file identity changed");
+    }
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    try { removeOwnedStateTemp(temporary, temporaryIdentity); }
+    catch { /* Preserve the commit failure. */ }
+    throw error;
+  }
 }
 
 export function isStateSizeError(error) {
@@ -483,7 +547,10 @@ function writeSessionState(dir, sessions) {
 }
 
 function readStateMap(file) {
-  const source = readJson(file);
+  const source = readJson(file, { maxBytes: MAX_SESSION_STATE_BYTES });
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
   return stateMapFrom(source);
 }
 
@@ -495,13 +562,35 @@ function validPrivateFileStat(stat, posix) {
 }
 
 export function readPrivateBytes(file, maxBytes) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+    throw new TypeError("local state JSON read limit must be a non-negative safe integer");
+  }
   const posix = process.platform !== "win32";
+  const dir = path.dirname(file);
+  let directoryIdentity;
+  try {
+    try {
+      fs.lstatSync(dir);
+    } catch (error) {
+      if (error?.code === "ENOENT") return undefined;
+      throw error;
+    }
+    directoryIdentity = validatePrivateDirectory(dir);
+  } catch (error) {
+    if (error?.message === LOCAL_STATE_DIRECTORY_ERROR) throw error;
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+
   let pathStat;
   try {
     pathStat = fs.lstatSync(file);
     if (pathStat.isSymbolicLink() || !validPrivateFileStat(pathStat, posix)) throw new Error();
   } catch (error) {
-    if (error?.code === "ENOENT") return undefined;
+    if (error?.code === "ENOENT") {
+      try { verifyPrivateDirectory(dir, directoryIdentity); }
+      catch { throw new Error(LOCAL_STATE_READ_ERROR); }
+      return undefined;
+    }
     throw new Error(LOCAL_STATE_READ_ERROR);
   }
 
@@ -511,14 +600,17 @@ export function readPrivateBytes(file, maxBytes) {
       | (posix ? (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0) : 0);
     descriptor = fs.openSync(file, flags);
   } catch (error) {
-    if (error?.code === "ENOENT") return undefined;
+    if (error?.code === "ENOENT") {
+      try { verifyPrivateDirectory(dir, directoryIdentity); }
+      catch { throw new Error(LOCAL_STATE_READ_ERROR); }
+      return undefined;
+    }
     throw new Error(LOCAL_STATE_READ_ERROR);
   }
 
   let result;
   let failed = false;
   try {
-    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new TypeError();
     const before = fs.fstatSync(descriptor);
     if (!validPrivateFileStat(before, posix)
       || before.size > maxBytes
@@ -526,7 +618,7 @@ export function readPrivateBytes(file, maxBytes) {
       throw new Error();
     }
 
-    const buffer = Buffer.alloc(before.size + 1);
+    const buffer = Buffer.allocUnsafe(before.size);
     let offset = 0;
     while (offset < buffer.length) {
       const count = fs.readSync(descriptor, buffer, offset, buffer.length - offset, null);
@@ -542,11 +634,12 @@ export function readPrivateBytes(file, maxBytes) {
       || after.ctimeMs !== before.ctimeMs) {
       throw new Error();
     }
-    result = buffer.subarray(0, offset);
+    result = buffer;
   } catch {
     failed = true;
   }
   try { fs.closeSync(descriptor); } catch { failed = true; }
+  try { verifyPrivateDirectory(dir, directoryIdentity); } catch { failed = true; }
   if (failed) throw new Error(LOCAL_STATE_READ_ERROR);
   return result;
 }
@@ -1094,7 +1187,7 @@ export function setCursor(dir, sessionId, n) {
   withStateLock(dir, () => {
     const all = readStateMap(cursorsFile(dir));
     setStateMapValue(all, sessionId, n);
-    writeJson(cursorsFile(dir), all);
+    writeJson(cursorsFile(dir), all, { maxBytes: MAX_SESSION_STATE_BYTES });
   });
 }
 export function getDreamWatermark(dir, key) {
@@ -1104,7 +1197,7 @@ export function setDreamWatermark(dir, key, value) {
   withStateLock(dir, () => {
     const all = readStateMap(dreamFile(dir));
     setStateMapValue(all, key, value);
-    writeJson(dreamFile(dir), all);
+    writeJson(dreamFile(dir), all, { maxBytes: MAX_SESSION_STATE_BYTES });
   });
 }
 export function getSessionState(dir, sessionId, taskType = "memory") {
@@ -1234,7 +1327,7 @@ export function checkpointLegacyWritebackCursor(dir, sessionId, options) {
     }
     const cursors = readStateMap(cursorsFile(dir));
     setStateMapValue(cursors, sessionId, checkpoint.cursor);
-    writeJson(cursorsFile(dir), cursors);
+    writeJson(cursorsFile(dir), cursors, { maxBytes: MAX_SESSION_STATE_BYTES });
     return { status: "updated" };
   });
 }
@@ -1303,7 +1396,7 @@ function finalizeLegacySessionResetLocked(
 
   const cursors = readStateMap(cursorsFile(dir));
   setStateMapValue(cursors, sessionId, pending.cursor);
-  writeJson(cursorsFile(dir), cursors);
+  writeJson(cursorsFile(dir), cursors, { maxBytes: MAX_SESSION_STATE_BYTES });
 
   const next = { ...current };
   delete next.pendingLegacyReset;

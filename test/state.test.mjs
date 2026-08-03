@@ -26,6 +26,11 @@ const SESSION_STATE_LIMIT_BYTES = stateModule.MAX_SESSION_STATE_BYTES;
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), "tsm-")); }
 
+function writePrivateStateFixture(file, content) {
+  fs.writeFileSync(file, content, { mode: 0o600 });
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+}
+
 function waitForFile(file, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   const waiter = new Int32Array(new SharedArrayBuffer(4));
@@ -93,6 +98,189 @@ test("state writes enforce an exact serialized byte ceiling atomically", (t) => 
   );
 
   assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("state writes ignore the old predictable temp symlink and atomically replace a regular file", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "state.json");
+  const target = path.join(dir, "temp-target-canary.txt");
+  const predictable = `${file}.tmp.${process.pid}`;
+  fs.writeFileSync(file, "ORIGINAL STATE", { mode: 0o600 });
+  fs.writeFileSync(target, "ORIGINAL CANARY", { mode: 0o600 });
+  fs.symlinkSync(target, predictable);
+
+  stateModule.writeJson(file, { replacement: true });
+
+  assert.equal(fs.readFileSync(target, "utf8"), "ORIGINAL CANARY");
+  assert.equal(fs.lstatSync(predictable).isSymbolicLink(), true);
+  assert.equal(fs.lstatSync(file).isFile(), true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { replacement: true });
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test("state writes retry an exclusive temp collision without unlinking an attacker path", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "state.json");
+  const target = path.join(dir, "collision-target-canary.txt");
+  fs.writeFileSync(file, "ORIGINAL STATE", { mode: 0o600 });
+  fs.writeFileSync(target, "ORIGINAL CANARY", { mode: 0o600 });
+  const originalOpenSync = fs.openSync;
+  let collisionPath = "";
+  let successfulFlags = 0;
+  fs.openSync = function collideOnce(candidate, flags, ...args) {
+    if (typeof candidate === "string" && candidate.startsWith(`${file}.tmp.`)) {
+      if (!collisionPath) {
+        collisionPath = candidate;
+        fs.symlinkSync(target, collisionPath);
+      } else {
+        successfulFlags = flags;
+      }
+    }
+    return Reflect.apply(originalOpenSync, this, [candidate, flags, ...args]);
+  };
+  t.after(() => { fs.openSync = originalOpenSync; });
+
+  stateModule.writeJson(file, { replacement: true });
+
+  assert.ok(collisionPath);
+  assert.equal(fs.lstatSync(collisionPath).isSymbolicLink(), true);
+  assert.equal(fs.readFileSync(target, "utf8"), "ORIGINAL CANARY");
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { replacement: true });
+  assert.equal(successfulFlags & fs.constants.O_CREAT, fs.constants.O_CREAT);
+  assert.equal(successfulFlags & fs.constants.O_EXCL, fs.constants.O_EXCL);
+  assert.equal(successfulFlags & fs.constants.O_WRONLY, fs.constants.O_WRONLY);
+  if (fs.constants.O_NOFOLLOW) {
+    assert.equal(successfulFlags & fs.constants.O_NOFOLLOW, fs.constants.O_NOFOLLOW);
+  }
+});
+
+function assertFailedStateWriteCleansOwnedTemp(t, phase, installFailure) {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "state.json");
+  fs.writeFileSync(file, "ORIGINAL STATE", { mode: 0o600 });
+  const restore = installFailure(file);
+  t.after(restore);
+
+  assert.throws(
+    () => stateModule.writeJson(file, { replacement: phase }),
+    new RegExp(`forced ${phase} failure`),
+  );
+
+  restore();
+  assert.equal(fs.readFileSync(file, "utf8"), "ORIGINAL STATE");
+  assert.deepEqual(
+    fs.readdirSync(dir).filter((name) => name.startsWith("state.json.tmp.")),
+    [],
+  );
+}
+
+test("state write failure removes only its owned temp before replacing the destination", (t) => {
+  const originalWriteFileSync = fs.writeFileSync;
+  assertFailedStateWriteCleansOwnedTemp(t, "write", () => {
+    fs.writeFileSync = function failTempWrite(target, ...args) {
+      if (typeof target === "number") throw new Error("forced write failure");
+      return Reflect.apply(originalWriteFileSync, this, [target, ...args]);
+    };
+    return () => { fs.writeFileSync = originalWriteFileSync; };
+  });
+});
+
+test("state close failure removes its owned temp before replacing the destination", (t) => {
+  const originalOpenSync = fs.openSync;
+  const originalCloseSync = fs.closeSync;
+  let tempDescriptor = -1;
+  assertFailedStateWriteCleansOwnedTemp(t, "close", (file) => {
+    fs.openSync = function rememberTemp(candidate, ...args) {
+      const descriptor = Reflect.apply(originalOpenSync, this, [candidate, ...args]);
+      if (typeof candidate === "string" && candidate.startsWith(`${file}.tmp.`)) {
+        tempDescriptor = descriptor;
+      }
+      return descriptor;
+    };
+    fs.closeSync = function failTempClose(descriptor) {
+      const result = Reflect.apply(originalCloseSync, this, [descriptor]);
+      if (descriptor === tempDescriptor) throw new Error("forced close failure");
+      return result;
+    };
+    return () => {
+      fs.openSync = originalOpenSync;
+      fs.closeSync = originalCloseSync;
+    };
+  });
+});
+
+test("state harden failure removes its owned temp before replacing the destination", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const originalOpenSync = fs.openSync;
+  const originalFchmodSync = fs.fchmodSync;
+  let tempDescriptor = -1;
+  assertFailedStateWriteCleansOwnedTemp(t, "harden", (file) => {
+    fs.openSync = function rememberTemp(candidate, ...args) {
+      const descriptor = Reflect.apply(originalOpenSync, this, [candidate, ...args]);
+      if (typeof candidate === "string" && candidate.startsWith(`${file}.tmp.`)) {
+        tempDescriptor = descriptor;
+      }
+      return descriptor;
+    };
+    fs.fchmodSync = function failTempHarden(descriptor, ...args) {
+      if (descriptor === tempDescriptor) throw new Error("forced harden failure");
+      return Reflect.apply(originalFchmodSync, this, [descriptor, ...args]);
+    };
+    return () => {
+      fs.openSync = originalOpenSync;
+      fs.fchmodSync = originalFchmodSync;
+    };
+  });
+});
+
+test("state rename failure cleans its owned temp and preserves the destination", (t) => {
+  const originalRenameSync = fs.renameSync;
+  assertFailedStateWriteCleansOwnedTemp(t, "rename", (file) => {
+    fs.renameSync = function failTempRename(source, destination) {
+      if (typeof source === "string"
+        && source.startsWith(`${file}.tmp.`)
+        && destination === file) {
+        throw new Error("forced rename failure");
+      }
+      return Reflect.apply(originalRenameSync, this, [source, destination]);
+    };
+    return () => { fs.renameSync = originalRenameSync; };
+  });
+});
+
+test("state temp creation remains exclusive without O_NOFOLLOW on the Windows fallback", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const moduleUrl = new URL("../src/core/state.mjs", import.meta.url).href;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import fs from "node:fs";
+    import path from "node:path";
+    Object.defineProperty(process, "platform", { value: "win32" });
+    const { writeJson } = await import(${JSON.stringify(moduleUrl)});
+    const file = path.join(process.argv[1], "fallback.json");
+    const originalOpenSync = fs.openSync;
+    let tempFlags = 0;
+    fs.openSync = function observe(candidate, flags, ...args) {
+      if (typeof candidate === "string" && candidate.startsWith(file + ".tmp.")) {
+        tempFlags = flags;
+      }
+      return Reflect.apply(originalOpenSync, this, [candidate, flags, ...args]);
+    };
+    writeJson(file, { ok: true });
+    if ((tempFlags & fs.constants.O_CREAT) !== fs.constants.O_CREAT
+      || (tempFlags & fs.constants.O_EXCL) !== fs.constants.O_EXCL
+      || (tempFlags & fs.constants.O_WRONLY) !== fs.constants.O_WRONLY) process.exit(2);
+  `, dir], { encoding: "utf8" });
+
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("session-state writers accept the ceiling and atomically reject bytes beyond it", (t) => {
@@ -202,6 +390,29 @@ test("state locks remain private and usable under a restrictive umask", {
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
 });
 
+test("atomic state writes harden their directory and file under an extreme umask", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const parent = tmp();
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const dir = path.join(parent, "new-state");
+  const moduleUrl = new URL("../src/core/state.mjs", import.meta.url).href;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import fs from "node:fs";
+    import path from "node:path";
+    import { writeJson } from ${JSON.stringify(moduleUrl)};
+    const dir = process.argv[1];
+    const file = path.join(dir, "state.json");
+    process.umask(0o777);
+    writeJson(file, { safe: true });
+    if ((fs.statSync(dir).mode & 0o777) !== 0o700) process.exit(2);
+    if ((fs.statSync(file).mode & 0o777) !== 0o600) process.exit(3);
+    if (fs.readdirSync(dir).some((name) => name.startsWith("state.json.tmp."))) process.exit(4);
+  `, dir], { encoding: "utf8" });
+
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test("private JSON fallback rejects final-component symlinks", {
   skip: process.platform === "win32",
 }, (t) => {
@@ -229,6 +440,164 @@ test("private JSON fallback rejects final-component symlinks", {
   `, link], { encoding: "utf8" });
 
   assert.equal(result.status, 0, result.stderr);
+});
+
+function assertFixedLocalStateReadError(operation, canary = "") {
+  assert.throws(
+    operation,
+    (error) => error.message === "cannot read local state JSON"
+      && (!canary || !error.stack.includes(canary)),
+  );
+}
+
+test("ordinary state reads reject corrupt, non-file, oversized, and non-private state", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const cases = [
+    ["corrupt", (file) => fs.writeFileSync(file, "state-content-secret-canary", { mode: 0o600 })],
+    ["non-object-root", (file) => fs.writeFileSync(file, "[]", { mode: 0o600 })],
+    ["non-file", (file) => fs.mkdirSync(file, { mode: 0o700 })],
+    ["oversized", (file) => {
+      const descriptor = fs.openSync(file, "w", 0o600);
+      try { fs.ftruncateSync(descriptor, SESSION_STATE_LIMIT_BYTES + 1); }
+      finally { fs.closeSync(descriptor); }
+    }],
+    ["non-private", (file) => {
+      fs.writeFileSync(file, "{}", { mode: 0o600 });
+      fs.chmodSync(file, 0o644);
+    }],
+  ];
+
+  for (const [name, prepare] of cases) {
+    const dir = tmp();
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, "session-state.json");
+    prepare(file);
+    const before = name === "non-file" ? null : fs.statSync(file).size;
+
+    assertFixedLocalStateReadError(
+      () => getSessionState(dir, "s1"),
+      "state-content-secret-canary",
+    );
+
+    if (before !== null) assert.equal(fs.statSync(file).size, before);
+  }
+});
+
+test("ordinary state reads reject final symlinks without touching their target", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const target = path.join(dir, "state-target-secret-canary.json");
+  const link = path.join(dir, "session-state.json");
+  const serialized = JSON.stringify({ s1: { completedTurns: 9, dreams: {} } });
+  fs.writeFileSync(target, serialized, { mode: 0o600 });
+  fs.symlinkSync(target, link);
+
+  assertFixedLocalStateReadError(
+    () => getSessionState(dir, "s1"),
+    "state-target-secret-canary",
+  );
+  assert.equal(fs.readFileSync(target, "utf8"), serialized);
+  assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+});
+
+test("ordinary state reads reject an untrusted parent without chmod or file access", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "permissive-state-secret-canary");
+  fs.mkdirSync(dir, { mode: 0o755 });
+  fs.chmodSync(dir, 0o755);
+  const file = path.join(dir, "session-state.json");
+  fs.writeFileSync(file, JSON.stringify({ s1: { completedTurns: 4 } }), { mode: 0o600 });
+
+  assert.throws(
+    () => getSessionState(dir, "s1"),
+    (error) => error.message === "invalid local state directory"
+      && !error.stack.includes("permissive-state-secret-canary"),
+  );
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o755);
+  assert.equal(fs.existsSync(path.join(dir, ".state.lock")), false);
+});
+
+test("ordinary missing state reads keep their defaults without creating the directory", (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "missing-state");
+
+  assert.equal(getCursor(dir, "s1"), 0);
+  assert.equal(getDreamWatermark(dir, "s1"), null);
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 0,
+    lastDreamTurn: 0,
+  });
+  assert.equal(fs.existsSync(dir), false);
+});
+
+test("ordinary state reads reject a parent identity swap after the file snapshot", {
+  skip: process.platform === "win32",
+}, (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "state");
+  const moved = path.join(root, "state-original");
+  fs.mkdirSync(dir, { mode: 0o700 });
+  const file = path.join(dir, "session-state.json");
+  fs.writeFileSync(file, JSON.stringify({ s1: { completedTurns: 7 } }), { mode: 0o600 });
+  const originalOpenSync = fs.openSync;
+  const originalCloseSync = fs.closeSync;
+  let stateDescriptor = -1;
+  let swapped = false;
+  fs.openSync = function rememberStateFile(candidate, ...args) {
+    const descriptor = Reflect.apply(originalOpenSync, this, [candidate, ...args]);
+    if (candidate === file) stateDescriptor = descriptor;
+    return descriptor;
+  };
+  fs.closeSync = function swapAfterSnapshot(descriptor) {
+    const result = Reflect.apply(originalCloseSync, this, [descriptor]);
+    if (descriptor === stateDescriptor && !swapped) {
+      fs.renameSync(dir, moved);
+      fs.mkdirSync(dir, { mode: 0o700 });
+      swapped = true;
+    }
+    return result;
+  };
+  t.after(() => {
+    fs.openSync = originalOpenSync;
+    fs.closeSync = originalCloseSync;
+  });
+
+  assertFixedLocalStateReadError(() => getSessionState(dir, "s1"));
+  assert.equal(swapped, true);
+  assert.equal(fs.existsSync(path.join(dir, "session-state.json")), false);
+  assert.equal(fs.readFileSync(path.join(moved, "session-state.json"), "utf8"),
+    JSON.stringify({ s1: { completedTurns: 7 } }));
+});
+
+test("cursor and Dream state writers reject the same 8 MiB bound their readers enforce", (t) => {
+  for (const [name, write, read] of [
+    ["cursor", (dir, key) => setCursor(dir, key, 1), (dir) => getCursor(dir, "retained")],
+    ["dream", (dir, key) => setDreamWatermark(dir, key, { ok: true }),
+      (dir) => getDreamWatermark(dir, "retained")],
+  ]) {
+    const dir = tmp();
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    if (name === "cursor") setCursor(dir, "retained", 3);
+    else setDreamWatermark(dir, "retained", { ok: true });
+    const file = path.join(dir, name === "cursor" ? "writeback-state.json" : "dream-state.json");
+    const before = fs.readFileSync(file, "utf8");
+
+    assert.throws(
+      () => write(dir, "x".repeat(SESSION_STATE_LIMIT_BYTES)),
+      (error) => error instanceof RangeError
+        && error.message === "local state JSON exceeds its durable size limit",
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+    assert.deepEqual(read(dir), name === "cursor" ? 3 : { ok: true });
+  }
 });
 
 test("an existing private real state directory remains usable", (t) => {
@@ -352,7 +721,7 @@ test("legacy flat session state migrates losslessly to dreams.memory on the next
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "session-state.json");
   const epoch = "00000000-0000-4000-8000-000000000001";
-  fs.writeFileSync(file, JSON.stringify({
+  writePrivateStateFixture(file, JSON.stringify({
     s1: {
       completedTurns: 20,
       lastDreamTurn: 10,
@@ -443,10 +812,13 @@ test("per-type Dream state rejects unknown keys and accessor patches fail closed
   const dir = tmp();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "session-state.json");
-  fs.writeFileSync(file, '{"s1":{"completedTurns":20,"dreams":{"__proto__":{"lastDreamTurn":1}}}}');
+  writePrivateStateFixture(
+    file,
+    '{"s1":{"completedTurns":20,"dreams":{"__proto__":{"lastDreamTurn":1}}}}',
+  );
   assert.throws(() => getSessionState(dir, "s1"), /Dream task type|dreams/i);
 
-  fs.writeFileSync(file, JSON.stringify({ s1: { completedTurns: 20, dreams: {} } }));
+  writePrivateStateFixture(file, JSON.stringify({ s1: { completedTurns: 20, dreams: {} } }));
   let accessed = false;
   const patch = { lastDreamTurn: 10 };
   Object.defineProperty(patch, "dreamStatus", {
@@ -914,7 +1286,7 @@ test("persisted pending legacy reset markers are strict, bounded, and epoch-owne
     { legacyTranscriptEpoch: otherEpoch, cursor: 4 },
     { legacyTranscriptEpoch: epoch, cursor: 4, extra: true },
   ]) {
-    fs.writeFileSync(file, JSON.stringify({
+    writePrivateStateFixture(file, JSON.stringify({
       s1: {
         completedTurns: 2,
         lastDreamTurn: 0,
@@ -1145,7 +1517,7 @@ test("session Dream lease arguments and persisted schema are strict and atomic",
       extra: true,
     },
   };
-  fs.writeFileSync(file, JSON.stringify(persisted));
+  writePrivateStateFixture(file, JSON.stringify(persisted));
   assert.throws(() => getSessionState(dir, "s1"), /Dream lease/i);
 });
 
@@ -1494,7 +1866,7 @@ test("concurrent processes preserve every session cursor", async () => {
   const baseline = Object.fromEntries(
     Array.from({ length: 10000 }, (_, i) => [`seed-${i}`, i]),
   );
-  fs.writeFileSync(path.join(dir, "writeback-state.json"), JSON.stringify(baseline));
+  writePrivateStateFixture(path.join(dir, "writeback-state.json"), JSON.stringify(baseline));
   const moduleUrl = new URL("../src/core/state.mjs", import.meta.url).href;
   const code = `
     import fs from "node:fs";

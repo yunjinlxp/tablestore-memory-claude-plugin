@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { runRetrieve } from "../src/hooks/retrieve.mjs";
 import { getCaptureSession } from "../src/core/capture-state.mjs";
+import { MAX_CAPTURE_STATE_BYTES } from "../src/core/capture-limits.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 
 const config = { storeName: "s", appId: "a", tenantId: "t", agentId: "g",
@@ -325,6 +326,61 @@ test("capture state failure logs safely and does not block retrieval", async (t)
   assert.match(out.hookSpecificOutput.additionalContext, /retrieval survives/);
   assert.deepEqual(warnings, ["safe writeback prompt capture failed"]);
   assert.doesNotMatch(warnings.join("\n"), /secret|diagnose|cluster alpha/);
+});
+
+test("safe retrieve leaves a symlinked capture target untouched without SDK calls", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const target = path.join(dir, "retrieve-target-secret-canary.json");
+  const serialized = JSON.stringify({ version: 2, sessions: {}, tokens: {} });
+  fs.writeFileSync(target, serialized, { mode: 0o600 });
+  fs.symlinkSync(target, file);
+  const warnings = [];
+  const client = makeFakeClient({});
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "trusted prompt" },
+    {
+      client,
+      config: safeConfig({ retrievalEnabled: false }),
+      logger: loggerFor(warnings),
+      stateDir: dir,
+    },
+  );
+
+  assert.equal(out, null);
+  assert.deepEqual(client.calls, []);
+  assert.deepEqual(warnings, ["safe writeback prompt capture failed"]);
+  assert.equal(fs.readFileSync(target, "utf8"), serialized);
+  assert.equal(fs.lstatSync(file).isSymbolicLink(), true);
+});
+
+test("safe retrieve rejects oversized capture state without SDK calls or state writes", async (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const descriptor = fs.openSync(file, "w", 0o600);
+  try { fs.ftruncateSync(descriptor, MAX_CAPTURE_STATE_BYTES + 1); }
+  finally { fs.closeSync(descriptor); }
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+  const warnings = [];
+  const client = makeFakeClient({});
+
+  const out = await runRetrieve(
+    { session_id: "s1", prompt: "trusted prompt" },
+    {
+      client,
+      config: safeConfig({ retrievalEnabled: false }),
+      logger: loggerFor(warnings),
+      stateDir: dir,
+    },
+  );
+
+  assert.equal(out, null);
+  assert.deepEqual(client.calls, []);
+  assert.deepEqual(warnings, ["safe writeback prompt capture failed"]);
+  assert.equal(fs.statSync(file).size, MAX_CAPTURE_STATE_BYTES + 1);
 });
 
 test("retrieval failure logs safely and preserves metadata instructions", async (t) => {

@@ -9,6 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createToolHandlers, main as mcpMain } from "../src/mcp/server.mjs";
 import { getCaptureSession, registerPrompt } from "../src/core/capture-state.mjs";
+import { MAX_CAPTURE_STATE_BYTES } from "../src/core/capture-limits.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
 
 const config = { storeName: "s", appId: "a", tenantId: "t", agentId: "g",
@@ -220,6 +221,62 @@ test("set_memory_metadata rejects metadata keys that are not configured", async 
     /unknown metadata key/i,
   );
   assert.equal(client.calls.length, 0);
+});
+
+test("set_memory_metadata rejects a symlinked capture file without touching its target", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  const dir = tmp(t);
+  const dynamicMetadata = { cluster: { description: "cluster", required: true } };
+  registerPrompt(dir, "s1", "prompt", {
+    tokenFactory: () => "token-1",
+    metadataSchema: dynamicMetadata,
+  });
+  const file = path.join(dir, "capture-state.json");
+  const target = path.join(dir, "mcp-target-secret-canary.json");
+  fs.renameSync(file, target);
+  fs.symlinkSync(target, file);
+  const before = fs.readFileSync(target, "utf8");
+  const client = makeFakeClient();
+  const handlers = createToolHandlers({
+    client,
+    config: { ...config, writeback: { dynamicMetadata } },
+    stateDir: dir,
+  });
+
+  await assert.rejects(
+    handlers.set_memory_metadata({
+      sessionToken: "token-1",
+      metadata: { cluster: "must-not-persist" },
+    }),
+    (error) => error.message === "cannot read capture state JSON"
+      && !error.stack.includes("mcp-target-secret-canary"),
+  );
+  assert.deepEqual(client.calls, []);
+  assert.equal(fs.readFileSync(target, "utf8"), before);
+  assert.equal(fs.lstatSync(file).isSymbolicLink(), true);
+});
+
+test("set_memory_metadata rejects oversized capture state without SDK calls or writes", async (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, "capture-state.json");
+  const descriptor = fs.openSync(file, "w", 0o600);
+  try { fs.ftruncateSync(descriptor, MAX_CAPTURE_STATE_BYTES + 1); }
+  finally { fs.closeSync(descriptor); }
+  if (process.platform !== "win32") fs.chmodSync(file, 0o600);
+  const client = makeFakeClient();
+  const handlers = createToolHandlers({
+    client,
+    config: { ...config, writeback: { dynamicMetadata: {} } },
+    stateDir: dir,
+  });
+
+  await assert.rejects(
+    handlers.set_memory_metadata({ sessionToken: "token-1", metadata: {} }),
+    (error) => error.message === "cannot read capture state JSON",
+  );
+  assert.deepEqual(client.calls, []);
+  assert.equal(fs.statSync(file).size, MAX_CAPTURE_STATE_BYTES + 1);
 });
 
 test("search_memory returns formatted text", async () => {
