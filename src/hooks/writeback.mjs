@@ -25,12 +25,16 @@ import {
   getCursor,
   setCursor,
   updateSessionState,
+  advanceSessionCompletedTurns,
+  claimSessionDream,
+  releaseSessionDream,
+  completeSessionDream,
 } from "../core/state.mjs";
 
 const SAFE_WRITEBACK_FAILURE = Symbol("safeWritebackFailure");
 const SAFE_ERROR_CATEGORIES = new Set(["timeout", "network", "auth", "rate_limit", "unknown"]);
 const MAX_DRAIN_BATCHES = 8;
-const MAX_DRAIN_MS = 20000;
+const MAX_DRAIN_ADMISSION_MS = 20000;
 
 function safeWritebackFailure(category = "unknown") {
   const safeCategory = SAFE_ERROR_CATEGORIES.has(category) ? category : "unknown";
@@ -43,6 +47,49 @@ function safeWritebackFailure(category = "unknown") {
 
 function sanitizedWritebackFailure(error) {
   return error?.[SAFE_WRITEBACK_FAILURE] === true ? error : safeWritebackFailure();
+}
+
+async function queueAutomaticDream({
+  client,
+  config,
+  logger,
+  dir,
+  sessionId,
+  scope,
+  targetTurn,
+}) {
+  const taskType = "memory";
+  const ownerId = randomUUID();
+  const reservation = claimSessionDream(dir, sessionId, {
+    taskType,
+    ownerId,
+    targetTurn,
+    now: Date.now(),
+    leaseTtlMs: config.writeback.claimTtlMs,
+  });
+  if (reservation.status !== "claimed") return reservation;
+
+  let result;
+  try {
+    result = await runDream(client, config, { scopes: [scope], wait: false });
+  } catch (error) {
+    try {
+      releaseSessionDream(dir, sessionId, { taskType, ownerId, targetTurn });
+    } catch { /* The original remote failure remains the useful error. */ }
+    throw error;
+  }
+  const committed = completeSessionDream(dir, sessionId, {
+    taskType,
+    ownerId,
+    targetTurn,
+    dreamId: result?.dreamId,
+  });
+  if (committed.status === "committed") {
+    logger.debug(
+      `session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${targetTurn}`,
+    );
+  }
+  return committed;
 }
 
 async function runLegacyWriteback(input, { client, config, logger, dir, sessionId }) {
@@ -71,13 +118,15 @@ async function runLegacyWriteback(input, { client, config, logger, dir, sessionI
   const sessionState = updateSessionState(dir, sessionId, { completedTurns });
   if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
 
-  const result = await runDream(client, config, { scopes: [scope], wait: false });
-  updateSessionState(dir, sessionId, {
-    completedTurns,
-    lastDreamTurn: completedTurns,
-    dreamId: result?.dreamId,
+  await queueAutomaticDream({
+    client,
+    config,
+    logger,
+    dir,
+    sessionId,
+    scope,
+    targetTurn: sessionState.completedTurns,
   });
-  logger.debug(`session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${completedTurns}`);
 }
 
 function pendingLimits(config) {
@@ -135,8 +184,9 @@ async function uploadClaimedBatch({
   } finally {
     clearInterval(heartbeat);
   }
-  // The SDK call cannot be cancelled after acceptance. If the lease was lost,
-  // keep the record durable and rely on its stable messageId for safe retry.
+  // This layer cannot cancel an SDK call already accepted by the client. If
+  // ownership is lost, keep the record durable: remote-success/local-ack is
+  // still at-least-once. Stable IDs help only if the service offers idempotency.
   if (ownershipLost
     || !renewOwnedRecords(dir, sessionId, claimId, recordIds)) {
     return { status: "lost" };
@@ -170,7 +220,9 @@ async function flushSafeQueue({ client, config, dir, sessionId, scope }) {
   }
 
   const claimId = randomUUID();
-  const deadline = Date.now() + MAX_DRAIN_MS;
+  // Soft admission budget: an Add already in flight may finish after this time.
+  // The budget is checked again immediately before every new Add begins.
+  const admissionDeadline = Date.now() + MAX_DRAIN_ADMISSION_MS;
   let completedBatches = 0;
   let uploadedRecords = session.uploadedRecords;
   try {
@@ -182,7 +234,7 @@ async function flushSafeQueue({ client, config, dir, sessionId, scope }) {
       });
       if (claim.status === "empty") return { status: "empty", uploadedRecords };
       if (claim.status === "blocked") return { status: "blocked", uploadedRecords };
-      if (completedBatches >= MAX_DRAIN_BATCHES || Date.now() >= deadline) {
+      if (completedBatches >= MAX_DRAIN_BATCHES || Date.now() >= admissionDeadline) {
         releaseClaim(dir, sessionId, claimId);
         return { status: "budget", uploadedRecords };
       }
@@ -194,7 +246,7 @@ async function flushSafeQueue({ client, config, dir, sessionId, scope }) {
       const messageOwners = new Map(claim.records.flatMap((record) =>
         record.messages.map((message) => [message.messageId, record.id])));
       for (const batch of batchCapturedRecords(claim.records)) {
-        if (completedBatches >= MAX_DRAIN_BATCHES || Date.now() >= deadline) {
+        if (completedBatches >= MAX_DRAIN_BATCHES || Date.now() >= admissionDeadline) {
           releaseClaim(dir, sessionId, claimId);
           return { status: "budget", uploadedRecords };
         }
@@ -326,26 +378,25 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
     }
   }
 
-  const sessionState = updateSessionState(dir, sessionId, { completedTurns: uploadedRecords });
+  const sessionState = advanceSessionCompletedTurns(dir, sessionId, uploadedRecords);
   if (!config.dream?.enabled
-    || !shouldRunTurnDream(sessionState.lastDreamTurn, uploadedRecords)) return;
+    || !shouldRunTurnDream(sessionState.lastDreamTurn, sessionState.completedTurns)) return;
 
-  let result;
   try {
-    result = await runDream(client, config, { scopes: [scope], wait: false });
+    await queueAutomaticDream({
+      client,
+      config,
+      logger,
+      dir,
+      sessionId,
+      scope,
+      targetTurn: sessionState.completedTurns,
+    });
   } catch (error) {
     const safeError = sanitizedWritebackFailure(error);
     logger.warn(safeError.message);
     throw safeError;
   }
-  updateSessionState(dir, sessionId, {
-    completedTurns: uploadedRecords,
-    lastDreamTurn: uploadedRecords,
-    dreamId: result?.dreamId,
-  });
-  logger.debug(
-    `session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${uploadedRecords}`,
-  );
 }
 
 export async function runWriteback(input, { client, config, logger = makeLogger(), stateDir }) {

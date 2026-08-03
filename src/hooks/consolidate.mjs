@@ -1,4 +1,5 @@
 // src/hooks/consolidate.mjs
+import { randomUUID } from "node:crypto";
 import { resolveConfig, loadFileConfig } from "../core/config.mjs";
 import { makeLogger } from "../core/log.mjs";
 import { createClient } from "../core/client.mjs";
@@ -8,8 +9,12 @@ import { runDream } from "../core/dream.mjs";
 import {
   stateDir as defaultStateDir,
   getSessionState,
-  updateSessionState,
+  claimSessionDream,
+  releaseSessionDream,
+  completeSessionDream,
 } from "../core/state.mjs";
+
+const DEFAULT_DREAM_LEASE_TTL_MS = 300000;
 
 export async function runConsolidate(input, { client, config, logger = makeLogger(), stateDir }) {
   if (!config.dream.enabled) return;
@@ -22,13 +27,38 @@ export async function runConsolidate(input, { client, config, logger = makeLogge
   }
   await ensureMemoryStore(client, config);
   const scope = writeScope(config, { sessionId });
-  const result = await runDream(client, config, { scopes: [scope], wait: false });
-  updateSessionState(dir, sessionId, {
-    completedTurns: sessionState.completedTurns,
-    lastDreamTurn: sessionState.completedTurns,
+  const taskType = "memory";
+  const ownerId = randomUUID();
+  const targetTurn = sessionState.completedTurns;
+  const reservation = claimSessionDream(dir, sessionId, {
+    taskType,
+    ownerId,
+    targetTurn,
+    now: Date.now(),
+    leaseTtlMs: config.writeback?.claimTtlMs ?? DEFAULT_DREAM_LEASE_TTL_MS,
+  });
+  if (reservation.status !== "claimed") return;
+
+  let result;
+  try {
+    result = await runDream(client, config, { scopes: [scope], wait: false });
+  } catch (error) {
+    try {
+      releaseSessionDream(dir, sessionId, { taskType, ownerId, targetTurn });
+    } catch { /* Preserve the original remote error. */ }
+    throw error;
+  }
+  const committed = completeSessionDream(dir, sessionId, {
+    taskType,
+    ownerId,
+    targetTurn,
     dreamId: result?.dreamId,
   });
-  logger.debug(`session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${sessionState.completedTurns}`);
+  if (committed.status === "committed") {
+    logger.debug(
+      `session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${targetTurn}`,
+    );
+  }
 }
 
 function readStdin() {

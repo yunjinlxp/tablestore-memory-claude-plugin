@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runWriteback } from "../src/hooks/writeback.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
-import { getCursor, getSessionState } from "../src/core/state.mjs";
+import { getCursor, getSessionState, updateSessionState } from "../src/core/state.mjs";
 import {
   claimRecords,
   getCaptureSession,
@@ -694,6 +694,74 @@ test("prompt-backed duplicate Stops remain idempotent by prompt sequence", async
     ["same output"],
   );
   assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 1);
+});
+
+test("a stale safe-mode uploaded snapshot cannot regress completed turns", async (t) => {
+  const dir = tmp(t);
+  const client = makeFakeClient({ getMemoryStore: {}, addMemories: {} });
+  const cfg = safeConfig("assistant_output");
+  registerPrompt(dir, "s1", "trusted prompt");
+  const stop = { session_id: "s1", last_assistant_message: "answer" };
+  await runWriteback(stop, { client, config: cfg, stateDir: dir });
+  assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 1);
+
+  updateSessionState(dir, "s1", { completedTurns: 2 });
+  await runWriteback(stop, { client, config: cfg, stateDir: dir });
+
+  assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 1);
+  assert.equal(getSessionState(dir, "s1").completedTurns, 2);
+});
+
+test("concurrent duplicate Stops reserve one Dream boundary before remote creation", async (t) => {
+  const dir = tmp(t);
+  const firstDreamStarted = deferred();
+  const releaseFirstDream = deferred();
+  let dreamAttempt = 0;
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: {},
+    createMemoryDreamTask: async () => {
+      dreamAttempt += 1;
+      if (dreamAttempt === 1) {
+        firstDreamStarted.resolve();
+        await releaseFirstDream.promise;
+      }
+      return { dreamId: `dream-${dreamAttempt}`, status: "queued" };
+    },
+  });
+  const seedConfig = safeConfig("assistant_output");
+  let lastStop;
+  for (let turn = 1; turn <= 20; turn += 1) {
+    registerPrompt(dir, "s1", `u${turn}`);
+    lastStop = { session_id: "s1", last_assistant_message: `a${turn}` };
+    await runWriteback(lastStop, { client, config: seedConfig, stateDir: dir });
+  }
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 20,
+    lastDreamTurn: 0,
+  });
+
+  const dreamConfig = {
+    ...seedConfig,
+    dream: { enabled: true, applyMode: "safe_auto", confidence: 0.9 },
+  };
+  const firstRun = runWriteback(lastStop, {
+    client, config: dreamConfig, stateDir: dir,
+  });
+  t.after(async () => {
+    releaseFirstDream.resolve();
+    await firstRun.catch(() => {});
+  });
+  await firstDreamStarted.promise;
+  await runWriteback(lastStop, { client, config: dreamConfig, stateDir: dir });
+
+  assert.equal(
+    client.calls.filter((call) => call.name === "createMemoryDreamTask").length,
+    1,
+  );
+  releaseFirstDream.resolve();
+  await firstRun;
+  assert.equal(getSessionState(dir, "s1").lastDreamTurn, 20);
 });
 
 test("the active drain owner uploads records enqueued behind its live claim", async (t) => {

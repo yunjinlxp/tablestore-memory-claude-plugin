@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import * as stateModule from "../src/core/state.mjs";
 import {
   withStateLock,
   getCursor,
@@ -92,6 +93,157 @@ test("session Dream progress defaults and merges atomically", () => {
   });
 });
 
+test("safe completed-turn advances are atomic, monotonic, and reject invalid snapshots", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const advance = stateModule.advanceSessionCompletedTurns;
+  assert.equal(typeof advance, "function");
+
+  updateSessionState(dir, "s1", { completedTurns: 5, lastDreamTurn: 4 });
+  assert.deepEqual(advance(dir, "s1", 2), {
+    completedTurns: 5,
+    lastDreamTurn: 4,
+  });
+  assert.deepEqual(advance(dir, "s1", 8), {
+    completedTurns: 8,
+    lastDreamTurn: 4,
+  });
+  assert.deepEqual(advance(dir, "s1", Number.MAX_SAFE_INTEGER), {
+    completedTurns: Number.MAX_SAFE_INTEGER,
+    lastDreamTurn: 4,
+  });
+
+  const file = path.join(dir, "session-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  for (const invalid of [-1, 1.5, "9", Number.NaN, Number.POSITIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => advance(dir, "s1", invalid),
+      /completed turns.*non-negative safe integer/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+
+  // Legacy transcript reset semantics remain an explicit non-monotonic patch.
+  assert.equal(updateSessionState(dir, "s1", { completedTurns: 3 }).completedTurns, 3);
+});
+
+test("session Dream leases are atomic, expirable, retryable, and owner-committed", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const claim = stateModule.claimSessionDream;
+  const release = stateModule.releaseSessionDream;
+  const complete = stateModule.completeSessionDream;
+  assert.equal(typeof claim, "function");
+  assert.equal(typeof release, "function");
+  assert.equal(typeof complete, "function");
+
+  updateSessionState(dir, "s1", { completedTurns: 20 });
+  assert.deepEqual(claim(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-1",
+    targetTurn: 20,
+    now: 1000,
+    leaseTtlMs: 100,
+  }), { status: "claimed", targetTurn: 20 });
+  assert.deepEqual(getSessionState(dir, "s1").dreamLease, {
+    taskType: "memory",
+    ownerId: "owner-1",
+    targetTurn: 20,
+    claimedAt: 1000,
+  });
+  assert.deepEqual(claim(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-2",
+    targetTurn: 20,
+    now: 1099,
+    leaseTtlMs: 100,
+  }), { status: "blocked", targetTurn: 20 });
+  assert.deepEqual(claim(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-2",
+    targetTurn: 20,
+    now: 1100,
+    leaseTtlMs: 100,
+  }), { status: "claimed", targetTurn: 20 });
+
+  assert.deepEqual(complete(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-1",
+    targetTurn: 20,
+    dreamId: "stale-dream",
+  }), { status: "lost" });
+  assert.deepEqual(complete(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-2",
+    targetTurn: 20,
+    dreamId: "d20",
+  }), { status: "committed", lastDreamTurn: 20 });
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 20,
+    lastDreamTurn: 20,
+    dreamId: "d20",
+  });
+  assert.deepEqual(claim(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-3",
+    targetTurn: 20,
+    now: 1200,
+    leaseTtlMs: 100,
+  }), { status: "complete", targetTurn: 20 });
+
+  updateSessionState(dir, "s1", { completedTurns: 40 });
+  assert.deepEqual(claim(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-3",
+    targetTurn: 40,
+    now: 1300,
+    leaseTtlMs: 100,
+  }), { status: "claimed", targetTurn: 40 });
+  assert.deepEqual(release(dir, "s1", {
+    taskType: "memory",
+    ownerId: "wrong-owner",
+    targetTurn: 40,
+  }), { status: "lost" });
+  assert.deepEqual(release(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-3",
+    targetTurn: 40,
+  }), { status: "released" });
+  assert.equal(getSessionState(dir, "s1").lastDreamTurn, 20);
+  assert.equal(Object.hasOwn(getSessionState(dir, "s1"), "dreamLease"), false);
+});
+
+test("session Dream lease arguments and persisted schema are strict and atomic", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  updateSessionState(dir, "s1", { completedTurns: 20 });
+  const file = path.join(dir, "session-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  for (const options of [
+    { taskType: "profile", ownerId: "owner", targetTurn: 20, now: 1, leaseTtlMs: 10 },
+    { taskType: "memory", ownerId: "", targetTurn: 20, now: 1, leaseTtlMs: 10 },
+    { taskType: "memory", ownerId: "owner", targetTurn: 21, now: 1, leaseTtlMs: 10 },
+    { taskType: "memory", ownerId: "owner", targetTurn: 20.5, now: 1, leaseTtlMs: 10 },
+    { taskType: "memory", ownerId: "owner", targetTurn: 20, now: -1, leaseTtlMs: 10 },
+    { taskType: "memory", ownerId: "owner", targetTurn: 20, now: 1, leaseTtlMs: 0 },
+  ]) {
+    assert.throws(() => stateModule.claimSessionDream(dir, "s1", options), /Dream|lease|target/i);
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+
+  const persisted = JSON.parse(before);
+  persisted.s1.dreamLease = {
+    taskType: "memory",
+    ownerId: "owner",
+    targetTurn: 20,
+    claimedAt: 1,
+    extra: true,
+  };
+  fs.writeFileSync(file, JSON.stringify(persisted));
+  assert.throws(() => getSessionState(dir, "s1"), /Dream lease/i);
+});
+
 test("separate keys do not collide", () => {
   const dir = tmp();
   setCursor(dir, "s1", 1);
@@ -127,7 +279,45 @@ test("state locks persist private owner identity", (t) => {
     }
   });
   assert.equal(owner.pid, process.pid);
-  assert.match(owner.nonce, /^[0-9a-f-]{16,}$/i);
+  assert.match(owner.nonce, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  if (process.platform === "linux") {
+    assert.match(owner.processStartIdentity, /^linux:[0-9a-f-]{16,}:[0-9]+$/i);
+  } else {
+    assert.match(owner.processStartIdentity, /^pid-only:/);
+  }
+});
+
+test("a reused live PID with a different Linux start identity is reclaimed", {
+  skip: process.platform !== "linux",
+}, (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const probe = path.join(dir, "probe");
+  let currentOwner;
+  withStateLock(probe, () => {
+    currentOwner = JSON.parse(fs.readFileSync(
+      path.join(probe, ".state.lock", "owner.json"),
+      "utf8",
+    ));
+  });
+  assert.equal(typeof currentOwner.processStartIdentity, "string");
+  const match = /^(linux:[0-9a-f-]+:)([0-9]+)$/i.exec(currentOwner.processStartIdentity);
+  assert.ok(match);
+
+  const lock = path.join(dir, ".state.lock");
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock, "owner.json"), JSON.stringify({
+    ...currentOwner,
+    processStartIdentity: `${match[1]}${BigInt(match[2]) + 1n}`,
+  }));
+  const old = new Date(Date.now() - 60000);
+  fs.utimesSync(lock, old, old);
+
+  let entered = false;
+  withStateLock(dir, () => { entered = true; }, { waitMs: 100, staleMs: 30000 });
+
+  assert.equal(entered, true);
+  assert.equal(fs.existsSync(lock), false);
 });
 
 test("a live owner cannot be displaced by an artificially stale mtime", async (t) => {
@@ -169,7 +359,15 @@ test("a dead owner lock is recovered without waiting for stale age", async (t) =
 test("lock release leaves a replacement owner untouched", (t) => {
   const dir = tmp();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const replacement = { pid: process.pid, nonce: "replacement-owner-nonce" };
+  const probe = path.join(dir, "probe");
+  let replacement;
+  withStateLock(probe, () => {
+    replacement = JSON.parse(fs.readFileSync(
+      path.join(probe, ".state.lock", "owner.json"),
+      "utf8",
+    ));
+  });
+  replacement.nonce = "00000000-0000-4000-8000-000000000001";
   const lock = path.join(dir, ".state.lock");
   const ownerFile = path.join(lock, "owner.json");
 
@@ -178,6 +376,55 @@ test("lock release leaves a replacement owner untouched", (t) => {
   });
 
   assert.equal(fs.existsSync(lock), true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(ownerFile, "utf8")), replacement);
+});
+
+test("owner creation failure cannot delete or enter over a successor lock", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const probe = path.join(dir, "probe");
+  let replacement;
+  withStateLock(probe, () => {
+    replacement = JSON.parse(fs.readFileSync(
+      path.join(probe, ".state.lock", "owner.json"),
+      "utf8",
+    ));
+  });
+  replacement.nonce = "00000000-0000-4000-8000-000000000002";
+
+  const lock = path.join(dir, ".state.lock");
+  const displaced = path.join(dir, ".state.lock.displaced");
+  const ownerFile = path.join(lock, "owner.json");
+  const originalOpenSync = fs.openSync;
+  let injected = false;
+  fs.openSync = function injectSuccessor(target, flags, ...args) {
+    if (!injected && target === ownerFile && flags === "wx") {
+      injected = true;
+      fs.renameSync(lock, displaced);
+      fs.mkdirSync(lock, { mode: 0o700 });
+      const descriptor = Reflect.apply(originalOpenSync, fs, [ownerFile, "wx", 0o600]);
+      try {
+        fs.writeFileSync(descriptor, JSON.stringify(replacement), { encoding: "utf8" });
+      } finally {
+        fs.closeSync(descriptor);
+      }
+    }
+    return Reflect.apply(originalOpenSync, this, [target, flags, ...args]);
+  };
+
+  let entered = false;
+  let acquisitionError;
+  try {
+    withStateLock(dir, () => { entered = true; }, { waitMs: 20, staleMs: 0 });
+  } catch (error) {
+    acquisitionError = error;
+  } finally {
+    fs.openSync = originalOpenSync;
+  }
+
+  assert.equal(injected, true);
+  assert.equal(entered, false);
+  assert.match(acquisitionError?.message ?? "", /timed out acquiring state lock/i);
   assert.deepEqual(JSON.parse(fs.readFileSync(ownerFile, "utf8")), replacement);
 });
 

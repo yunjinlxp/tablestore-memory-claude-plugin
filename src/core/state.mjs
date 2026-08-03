@@ -11,6 +11,9 @@ const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
 const LOCK_OWNER_FILE = "owner.json";
 const LOCK_RECLAIM_FILE = "reclaim.json";
+const MAX_PROCESS_STAT_BYTES = 4096;
+const MAX_DREAM_OWNER_BYTES = 128;
+const MAX_DREAM_ID_BYTES = 512;
 const WAITER = new Int32Array(new SharedArrayBuffer(4));
 
 function hardenMode(target, mode) {
@@ -45,7 +48,11 @@ export function writeJson(file, obj) {
 }
 
 function lockIdentity() {
-  return { pid: process.pid, nonce: randomUUID() };
+  return {
+    pid: process.pid,
+    nonce: randomUUID(),
+    processStartIdentity: processStartIdentity(process.pid),
+  };
 }
 
 function writeLockIdentity(file, identity) {
@@ -60,31 +67,86 @@ function writeLockIdentity(file, identity) {
 }
 
 function readLockIdentity(file) {
-  let parsed;
   try {
-    parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    const source = ownDataObject(
+      parsed,
+      ["pid", "nonce", "processStartIdentity"],
+      "state lock owner",
+    );
+    if (!Number.isSafeInteger(source.pid) || source.pid < 1
+      || typeof source.nonce !== "string"
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(source.nonce)
+      || typeof source.processStartIdentity !== "string"
+      || Buffer.byteLength(source.processStartIdentity, "utf8") > 256
+      || (!/^linux:[0-9a-f-]{16,64}:[0-9]{1,32}$/i.test(source.processStartIdentity)
+        && !/^pid-only:[a-z0-9._-]{1,32}$/i.test(source.processStartIdentity))) {
+      return { status: "invalid" };
+    }
+    return {
+      status: "valid",
+      identity: {
+        pid: source.pid,
+        nonce: source.nonce,
+        processStartIdentity: source.processStartIdentity,
+      },
+    };
   } catch (error) {
     return { status: error?.code === "ENOENT" ? "missing" : "invalid" };
   }
-  if (parsed == null || typeof parsed !== "object" || Array.isArray(parsed)
-    || !Number.isSafeInteger(parsed.pid) || parsed.pid < 1
-    || typeof parsed.nonce !== "string" || parsed.nonce.length < 16
-    || parsed.nonce.length > 128) {
-    return { status: "invalid" };
-  }
-  return { status: "valid", identity: { pid: parsed.pid, nonce: parsed.nonce } };
 }
 
 function sameLockIdentity(left, right) {
-  return left?.pid === right?.pid && left?.nonce === right?.nonce;
+  return left?.pid === right?.pid
+    && left?.nonce === right?.nonce
+    && left?.processStartIdentity === right?.processStartIdentity;
 }
 
-function processIsAlive(pid) {
+function processExists(pid) {
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
     if (error?.code === "ESRCH") return false;
+    return true;
+  }
+}
+
+function linuxProcessStartIdentity(pid) {
+  const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+  if (Buffer.byteLength(stat, "utf8") > MAX_PROCESS_STAT_BYTES) {
+    throw new Error("process stat exceeds the bounded identity size");
+  }
+  // `comm` is parenthesized and may itself contain spaces or `)` characters.
+  // Field 3 starts after the final `)`, so field 22 is remainder token 19.
+  const close = stat.lastIndexOf(")");
+  if (close < 2) throw new Error("process stat has no bounded comm field");
+  const fields = stat.slice(close + 1).trim().split(/\s+/);
+  const startTime = fields[19];
+  if (!/^[0-9]{1,32}$/.test(startTime ?? "")) {
+    throw new Error("process stat has no valid start time");
+  }
+  const bootId = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  if (!/^[0-9a-f-]{16,64}$/i.test(bootId)) throw new Error("invalid Linux boot ID");
+  return `linux:${bootId}:${startTime}`;
+}
+
+function processStartIdentity(pid) {
+  if (process.platform === "linux") {
+    try { return linuxProcessStartIdentity(pid); } catch { /* Safe fallback below. */ }
+  }
+  // Platforms without a trustworthy process-start source use a conservative
+  // PID-only identity: a live PID is never reclaimed merely because of age.
+  return `pid-only:${process.platform}`;
+}
+
+function lockOwnerIsLive(identity) {
+  if (!processExists(identity.pid)) return false;
+  if (!identity.processStartIdentity.startsWith("linux:")) return true;
+  try {
+    return linuxProcessStartIdentity(identity.pid) === identity.processStartIdentity;
+  } catch {
+    // If procfs becomes unreadable, conservatively retain a live PID's lock.
     return true;
   }
 }
@@ -106,7 +168,7 @@ function acquireReclaimMarker(lock, identity) {
       throw error;
     }
     const existing = readLockIdentity(marker);
-    if (existing.status === "valid" && !processIsAlive(existing.identity.pid)) {
+    if (existing.status === "valid" && !lockOwnerIsLive(existing.identity)) {
       removeIdentityFile(marker, existing.identity);
     }
     return false;
@@ -123,7 +185,7 @@ function recoverableLock(lock, staleMs) {
   }
   const owner = readLockIdentity(path.join(lock, LOCK_OWNER_FILE));
   if (owner.status === "valid") {
-    return { recoverable: !processIsAlive(owner.identity.pid), stat };
+    return { recoverable: !lockOwnerIsLive(owner.identity), stat };
   }
   return { recoverable: Date.now() - stat.mtimeMs > staleMs, stat };
 }
@@ -143,7 +205,7 @@ function reclaimLock(lock, staleMs, identity) {
   }
   const currentOwner = readLockIdentity(path.join(lock, LOCK_OWNER_FILE));
   const currentRecoverable = currentOwner.status !== "valid"
-    || !processIsAlive(currentOwner.identity.pid);
+    || !lockOwnerIsLive(currentOwner.identity);
   if (!currentRecoverable
     || currentStat.dev !== candidate.stat.dev
     || currentStat.ino !== candidate.stat.ino) {
@@ -200,8 +262,16 @@ export function withStateLock(dir, fn, options = {}) {
       hardenMode(lock, PRIVATE_DIRECTORY_MODE);
       try {
         writeLockIdentity(path.join(lock, LOCK_OWNER_FILE), identity);
+        const owner = readLockIdentity(path.join(lock, LOCK_OWNER_FILE));
+        if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) {
+          const lost = new Error(`state lock ownership changed during acquisition: ${lock}`);
+          lost.code = "EEXIST";
+          throw lost;
+        }
       } catch (error) {
-        fs.rmSync(lock, { recursive: true, force: true });
+        // Another contender may have reclaimed the ownerless mkdir/open gap.
+        // Only nonce-checked release is allowed to clean up this path.
+        releaseLock(lock, identity);
         throw error;
       }
       break;
@@ -223,12 +293,127 @@ const cursorsFile = (dir) => path.join(dir, "writeback-state.json");
 const dreamFile = (dir) => path.join(dir, "dream-state.json");
 const sessionsFile = (dir) => path.join(dir, "session-state.json");
 
-function normalizeSessionState(value = {}) {
-  const state = {
-    completedTurns: Number.isInteger(value.completedTurns) ? value.completedTurns : 0,
-    lastDreamTurn: Number.isInteger(value.lastDreamTurn) ? value.lastDreamTurn : 0,
+function ownDataObject(source, expectedKeys, location) {
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    throw new TypeError(`${location} must be an object`);
+  }
+  const expected = new Set(expectedKeys);
+  const keys = Reflect.ownKeys(source);
+  if (keys.length !== expected.size
+    || keys.some((key) => typeof key !== "string" || !expected.has(key))) {
+    throw new TypeError(`${location} has invalid fields`);
+  }
+  const output = Object.create(null);
+  for (const key of expectedKeys) {
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+
+function dreamTaskType(value) {
+  if (value !== "memory") throw new TypeError("Dream task type must be memory");
+  return value;
+}
+
+function dreamOwnerId(value) {
+  if (typeof value !== "string" || value.length === 0
+    || Buffer.byteLength(value, "utf8") > MAX_DREAM_OWNER_BYTES) {
+    throw new TypeError("Dream lease ownerId must be a bounded non-empty string");
+  }
+  return value;
+}
+
+function dreamTargetTurn(value) {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new TypeError("Dream target turn must be a positive safe integer");
+  }
+  return value;
+}
+
+function dreamClaimedAt(value) {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new TypeError("Dream lease claimedAt must be a finite non-negative number");
+  }
+  return value;
+}
+
+function dreamLeaseTtl(value) {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new TypeError("Dream lease TTL must be a finite positive number");
+  }
+  return value;
+}
+
+function normalizeDreamLease(value, location = "Dream lease") {
+  const source = ownDataObject(
+    value,
+    ["taskType", "ownerId", "targetTurn", "claimedAt"],
+    location,
+  );
+  return {
+    taskType: dreamTaskType(source.taskType),
+    ownerId: dreamOwnerId(source.ownerId),
+    targetTurn: dreamTargetTurn(source.targetTurn),
+    claimedAt: dreamClaimedAt(source.claimedAt),
   };
-  if (typeof value.dreamId === "string" && value.dreamId) state.dreamId = value.dreamId;
+}
+
+function canonicalDreamClaimOptions(options) {
+  const source = ownDataObject(
+    options,
+    ["taskType", "ownerId", "targetTurn", "now", "leaseTtlMs"],
+    "Dream claim options",
+  );
+  return {
+    taskType: dreamTaskType(source.taskType),
+    ownerId: dreamOwnerId(source.ownerId),
+    targetTurn: dreamTargetTurn(source.targetTurn),
+    now: dreamClaimedAt(source.now),
+    leaseTtlMs: dreamLeaseTtl(source.leaseTtlMs),
+  };
+}
+
+function canonicalDreamOwnerOptions(options, { completion = false } = {}) {
+  const keys = completion
+    ? ["taskType", "ownerId", "targetTurn", "dreamId"]
+    : ["taskType", "ownerId", "targetTurn"];
+  const source = ownDataObject(options, keys, "Dream lease options");
+  const canonical = {
+    taskType: dreamTaskType(source.taskType),
+    ownerId: dreamOwnerId(source.ownerId),
+    targetTurn: dreamTargetTurn(source.targetTurn),
+  };
+  if (completion) {
+    if (source.dreamId != null
+      && (typeof source.dreamId !== "string" || source.dreamId.length === 0
+        || Buffer.byteLength(source.dreamId, "utf8") > MAX_DREAM_ID_BYTES)) {
+      throw new TypeError("Dream ID must be a bounded non-empty string");
+    }
+    canonical.dreamId = source.dreamId;
+  }
+  return canonical;
+}
+
+function normalizeSessionState(value = {}) {
+  const source = value != null && typeof value === "object" && !Array.isArray(value)
+    ? value
+    : {};
+  const state = {
+    completedTurns: Number.isSafeInteger(source.completedTurns) && source.completedTurns >= 0
+      ? source.completedTurns
+      : 0,
+    lastDreamTurn: Number.isSafeInteger(source.lastDreamTurn) && source.lastDreamTurn >= 0
+      ? source.lastDreamTurn
+      : 0,
+  };
+  if (typeof source.dreamId === "string" && source.dreamId) state.dreamId = source.dreamId;
+  if (Object.hasOwn(source, "dreamLease")) {
+    state.dreamLease = normalizeDreamLease(source.dreamLease);
+  }
   return state;
 }
 
@@ -266,5 +451,83 @@ export function updateSessionState(dir, sessionId, patch) {
     all[sessionId] = next;
     writeJson(sessionsFile(dir), all);
     return next;
+  });
+}
+
+export function advanceSessionCompletedTurns(dir, sessionId, completedTurns) {
+  if (!Number.isSafeInteger(completedTurns) || completedTurns < 0) {
+    throw new TypeError("completed turns must be a non-negative safe integer");
+  }
+  return withStateLock(dir, () => {
+    const all = readJson(sessionsFile(dir));
+    const current = normalizeSessionState(all[sessionId]);
+    const next = normalizeSessionState({
+      ...current,
+      completedTurns: Math.max(current.completedTurns, completedTurns),
+    });
+    all[sessionId] = next;
+    writeJson(sessionsFile(dir), all);
+    return next;
+  });
+}
+
+function sameDreamLease(lease, options) {
+  return lease?.taskType === options.taskType
+    && lease?.ownerId === options.ownerId
+    && lease?.targetTurn === options.targetTurn;
+}
+
+export function claimSessionDream(dir, sessionId, options) {
+  const claim = canonicalDreamClaimOptions(options);
+  return withStateLock(dir, () => {
+    const all = readJson(sessionsFile(dir));
+    const current = normalizeSessionState(all[sessionId]);
+    if (claim.targetTurn > current.completedTurns) {
+      throw new RangeError("Dream target turn cannot exceed completed turns");
+    }
+    if (current.lastDreamTurn >= claim.targetTurn) {
+      return { status: "complete", targetTurn: claim.targetTurn };
+    }
+    if (current.dreamLease
+      && claim.now - current.dreamLease.claimedAt < claim.leaseTtlMs) {
+      return { status: "blocked", targetTurn: current.dreamLease.targetTurn };
+    }
+    current.dreamLease = {
+      taskType: claim.taskType,
+      ownerId: claim.ownerId,
+      targetTurn: claim.targetTurn,
+      claimedAt: claim.now,
+    };
+    all[sessionId] = current;
+    writeJson(sessionsFile(dir), all);
+    return { status: "claimed", targetTurn: claim.targetTurn };
+  });
+}
+
+export function releaseSessionDream(dir, sessionId, options) {
+  const owner = canonicalDreamOwnerOptions(options);
+  return withStateLock(dir, () => {
+    const all = readJson(sessionsFile(dir));
+    const current = normalizeSessionState(all[sessionId]);
+    if (!sameDreamLease(current.dreamLease, owner)) return { status: "lost" };
+    delete current.dreamLease;
+    all[sessionId] = current;
+    writeJson(sessionsFile(dir), all);
+    return { status: "released" };
+  });
+}
+
+export function completeSessionDream(dir, sessionId, options) {
+  const owner = canonicalDreamOwnerOptions(options, { completion: true });
+  return withStateLock(dir, () => {
+    const all = readJson(sessionsFile(dir));
+    const current = normalizeSessionState(all[sessionId]);
+    if (!sameDreamLease(current.dreamLease, owner)) return { status: "lost" };
+    current.lastDreamTurn = Math.max(current.lastDreamTurn, owner.targetTurn);
+    if (owner.dreamId != null) current.dreamId = owner.dreamId;
+    delete current.dreamLease;
+    all[sessionId] = current;
+    writeJson(sessionsFile(dir), all);
+    return { status: "committed", lastDreamTurn: current.lastDreamTurn };
   });
 }

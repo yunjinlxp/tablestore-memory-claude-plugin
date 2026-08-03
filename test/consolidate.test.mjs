@@ -12,6 +12,12 @@ function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), "tsm-dr-")); }
 const config = { storeName: "s", appId: "a", tenantId: "t", agentId: "g",
   dream: { enabled: true, applyMode: "safe_auto", confidence: 0.9, minIntervalHours: 24 } };
 
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 test("SessionEnd consolidates only the current session tail", async () => {
   const dir = tmp();
   updateSessionState(dir, "s1", { completedTurns: 25, lastDreamTurn: 20 });
@@ -44,4 +50,46 @@ test("SessionEnd Dream disabled is a no-op", async () => {
   );
   assert.equal(client.calls.length, 0);
   assert.equal(getSessionState(dir, "s1").lastDreamTurn, 0);
+});
+
+test("concurrent SessionEnd hooks reserve one tail Dream", async (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  updateSessionState(dir, "s1", { completedTurns: 25, lastDreamTurn: 20 });
+  const firstStarted = deferred();
+  const releaseFirst = deferred();
+  let attempt = 0;
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    createMemoryDreamTask: async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+      }
+      return { dreamId: `d${attempt}`, status: "queued" };
+    },
+  });
+
+  const firstRun = runConsolidate(
+    { session_id: "s1" },
+    { client, config, stateDir: dir },
+  );
+  t.after(async () => {
+    releaseFirst.resolve();
+    await firstRun.catch(() => {});
+  });
+  await firstStarted.promise;
+  await runConsolidate(
+    { session_id: "s1" },
+    { client, config, stateDir: dir },
+  );
+
+  assert.equal(
+    client.calls.filter((call) => call.name === "createMemoryDreamTask").length,
+    1,
+  );
+  releaseFirst.resolve();
+  await firstRun;
+  assert.equal(getSessionState(dir, "s1").lastDreamTurn, 25);
 });
