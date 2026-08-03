@@ -6,6 +6,10 @@ import { writeJson, withStateLock } from "./state.mjs";
 const fileOf = (dir) => path.join(dir, "capture-state.json");
 const bytes = (value) => Buffer.byteLength(value, "utf8");
 const SAFE_MODES = new Set(["conversation", "assistant_output"]);
+const MAX_RECORD_ID_BYTES = 512;
+const MAX_MESSAGE_ID_BYTES = 512;
+const MAX_CHUNK_GROUP_BYTES = 128;
+const CHUNK_METADATA_KEYS = new Set(["chunk_group_id", "chunk_index", "chunk_count"]);
 
 function isPlainObject(value) {
   if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -270,6 +274,9 @@ export function registerPrompt(dir, sessionId, prompt, { tokenFactory = randomUU
     }
 
     root.tokens[session.token] = sessionId;
+    if (session.nextSequence === Number.MAX_SAFE_INTEGER) {
+      throw new RangeError("nextSequence cannot exceed the maximum safe integer");
+    }
     session.nextSequence += 1;
     session.prompt = {
       sequence: session.nextSequence,
@@ -357,7 +364,13 @@ function canonicalizeMetadata(metadata) {
     throw new TypeError("record message metadata must be a plain object");
   }
   const output = Object.create(null);
-  for (const key of Reflect.ownKeys(metadata)) {
+  const keys = Reflect.ownKeys(metadata);
+  if (keys.length !== 0
+    && (keys.length !== CHUNK_METADATA_KEYS.size
+      || keys.some((key) => typeof key !== "string" || !CHUNK_METADATA_KEYS.has(key)))) {
+    throw new TypeError("record message metadata must contain only complete chunk fields");
+  }
+  for (const key of keys) {
     if (typeof key !== "string") {
       throw new TypeError("record message metadata keys must be strings");
     }
@@ -367,6 +380,21 @@ function canonicalizeMetadata(metadata) {
       throw new TypeError("record message metadata must contain enumerable string values");
     }
     output[key] = descriptor.value;
+  }
+  if (keys.length === 0) return output;
+  const group = output.chunk_group_id;
+  const indexText = output.chunk_index;
+  const countText = output.chunk_count;
+  if (!group || bytes(group) > MAX_CHUNK_GROUP_BYTES) {
+    throw new TypeError("record chunk_group_id must be a bounded non-empty string");
+  }
+  if (!/^(0|[1-9]\d*)$/.test(indexText) || !/^[1-9]\d*$/.test(countText)) {
+    throw new TypeError("record chunk index and count must be canonical integers");
+  }
+  const index = Number(indexText);
+  const count = Number(countText);
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(count) || index >= count) {
+    throw new TypeError("record chunk index must be less than its safe chunk count");
   }
   return output;
 }
@@ -384,8 +412,9 @@ function canonicalizeMessage(message) {
   if (typeof values.content !== "string") {
     throw new TypeError("record message content must be a string");
   }
-  if (typeof values.messageId !== "string" || values.messageId.length === 0) {
-    throw new TypeError("record messageId must be a non-empty string");
+  if (typeof values.messageId !== "string" || values.messageId.length === 0
+    || bytes(values.messageId) > MAX_MESSAGE_ID_BYTES) {
+    throw new TypeError("record messageId must be a bounded non-empty string");
   }
   const output = Object.assign(Object.create(null), {
     role: values.role,
@@ -432,8 +461,9 @@ function canonicalizeRecord(record, { allowOperationalFields = false } = {}) {
     ["id", "sequence", "mode", "capturedAt", "messages"],
     "record",
   );
-  if (typeof values.id !== "string" || values.id.length === 0) {
-    throw new TypeError("record id must be a non-empty string");
+  if (typeof values.id !== "string" || values.id.length === 0
+    || bytes(values.id) > MAX_RECORD_ID_BYTES) {
+    throw new TypeError("record id must be a bounded non-empty string");
   }
   if (!Number.isSafeInteger(values.sequence) || values.sequence < 1) {
     throw new TypeError("record sequence must be a positive safe integer");
@@ -477,12 +507,26 @@ function canonicalizeRecord(record, { allowOperationalFields = false } = {}) {
   return output;
 }
 
-function validateLimits(limits) {
-  if (limits == null || typeof limits !== "object"
-    || !Number.isSafeInteger(limits.pendingMaxRecords) || limits.pendingMaxRecords < 1
-    || !Number.isSafeInteger(limits.pendingMaxBytes) || limits.pendingMaxBytes < 1) {
+function canonicalizeLimits(limits) {
+  let values;
+  try {
+    values = dataValues(
+      limits,
+      new Set(["pendingMaxRecords", "pendingMaxBytes"]),
+      ["pendingMaxRecords", "pendingMaxBytes"],
+      "pending limits",
+    );
+  } catch (error) {
+    throw new TypeError(`pending limits are invalid: ${error.message}`);
+  }
+  if (!Number.isSafeInteger(values.pendingMaxRecords) || values.pendingMaxRecords < 1
+    || !Number.isSafeInteger(values.pendingMaxBytes) || values.pendingMaxBytes < 1) {
     throw new TypeError("pending limits must be positive safe integers");
   }
+  return {
+    pendingMaxRecords: values.pendingMaxRecords,
+    pendingMaxBytes: values.pendingMaxBytes,
+  };
 }
 
 function validateSessionId(sessionId) {
@@ -512,17 +556,27 @@ function validateClaimTiming(now, claimTtlMs) {
   }
 }
 
-function validateMessageIds(messageIds) {
-  if (!Array.isArray(messageIds)
-    || messageIds.some((messageId) => typeof messageId !== "string" || messageId.length === 0)) {
-    throw new TypeError("message IDs must be an array of non-empty strings");
+function canonicalizeMessageIds(messageIds) {
+  if (!Array.isArray(messageIds) || messageIds.length > 10000) {
+    throw new TypeError("message IDs must be a bounded array");
   }
+  const output = [];
+  for (let index = 0; index < messageIds.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(messageIds, String(index));
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")
+      || typeof descriptor.value !== "string" || descriptor.value.length === 0
+      || bytes(descriptor.value) > MAX_MESSAGE_ID_BYTES) {
+      throw new TypeError("message IDs must contain own bounded non-empty string values");
+    }
+    output.push(descriptor.value);
+  }
+  return new Set(output);
 }
 
 export function enqueueRecord(dir, sessionId, record, limits) {
   validateSessionId(sessionId);
   const canonicalRecord = canonicalizeRecord(record);
-  validateLimits(limits);
+  const canonicalLimits = canonicalizeLimits(limits);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     if (canonicalRecord.sequence <= session.lastCapturedSequence
@@ -534,12 +588,13 @@ export function enqueueRecord(dir, sessionId, record, limits) {
     if (canonicalRecord.messages.some((message) => pendingMessageIds.has(message.messageId))) {
       throw new Error("record messageId already exists in the pending queue");
     }
-    if (session.queue.length >= limits.pendingMaxRecords) {
+    if (session.queue.length >= canonicalLimits.pendingMaxRecords) {
       session.capturePaused = true;
       root.sessions[sessionId] = session;
       return { accepted: false, reason: "pending record limit reached" };
     }
-    if (queueBytes(session.queue) + queueBytes([canonicalRecord]) > limits.pendingMaxBytes) {
+    if (queueBytes(session.queue) + queueBytes([canonicalRecord])
+      > canonicalLimits.pendingMaxBytes) {
       session.capturePaused = true;
       root.sessions[sessionId] = session;
       return { accepted: false, reason: "pending byte limit reached" };
@@ -584,8 +639,7 @@ export function claimRecords(dir, sessionId, { claimId, now, claimTtlMs }) {
 export function acknowledgeMessages(dir, sessionId, claimId, messageIds) {
   validateSessionId(sessionId);
   validateClaimId(claimId);
-  validateMessageIds(messageIds);
-  const requested = new Set(messageIds);
+  const requested = canonicalizeMessageIds(messageIds);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     const completed = new Set();
@@ -607,10 +661,16 @@ export function acknowledgeMessages(dir, sessionId, claimId, messageIds) {
 
     const completedRecords = completed.size;
     if (completedRecords > 0) {
+      if (session.uploadedRecords > Number.MAX_SAFE_INTEGER - completedRecords) {
+        throw new RangeError("uploadedRecords cannot exceed the maximum safe integer");
+      }
       session.queue = session.queue.filter((record) => !completed.has(record));
       session.uploadedRecords += completedRecords;
     }
     if (acknowledgedMessages > 0) {
+      if (session.uploadedBatches === Number.MAX_SAFE_INTEGER) {
+        throw new RangeError("uploadedBatches cannot exceed the maximum safe integer");
+      }
       session.uploadedBatches += 1;
       session.capturePaused = false;
       session.lastError = "";

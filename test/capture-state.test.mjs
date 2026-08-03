@@ -110,6 +110,24 @@ test("a token factory collision cannot cross-wire two sessions", (t) => {
   );
 });
 
+test("registerPrompt rejects nextSequence overflow without changing persisted state", (t) => {
+  const dir = tmp(t);
+  registerPrompt(dir, "s1", "first", { tokenFactory: () => "t1" });
+  const file = path.join(dir, "capture-state.json");
+  const state = JSON.parse(fs.readFileSync(file, "utf8"));
+  state.sessions.s1.nextSequence = Number.MAX_SAFE_INTEGER;
+  fs.writeFileSync(file, JSON.stringify(state, null, 2));
+  const before = fs.readFileSync(file, "utf8");
+
+  assert.throws(
+    () => registerPrompt(dir, "s1", "overflow", {
+      tokenFactory: () => { throw new Error("must reuse the existing token"); },
+    }),
+    /nextSequence|safe integer|overflow/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
 test("metadata validation is configured-only, fixed, byte-bounded, and atomic", (t) => {
   const dir = tmp(t);
   registerPrompt(dir, "s1", "prompt", { tokenFactory: () => "t1" });
@@ -366,6 +384,78 @@ test("acknowledgement validates IDs and never treats unclaimed records as an und
   assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 0);
 });
 
+test("acknowledgement uses only a bounded snapshot of own indexed message IDs", (t) => {
+  const dir = tmp(t);
+  const first = record("s1:1");
+  first.messages[0].messageId = "m1";
+  const second = record("s1:2");
+  second.messages[0].messageId = "m2";
+  enqueueRecord(dir, "s1", first, limits);
+  enqueueRecord(dir, "s1", second, limits);
+  claimRecords(dir, "s1", { claimId: "claim-1", now: 1000, claimTtlMs: 100 });
+
+  const ids = ["m2"];
+  ids[Symbol.iterator] = function* misleadingIterator() { yield "m1"; };
+  assert.deepEqual(acknowledgeMessages(dir, "s1", "claim-1", ids), {
+    completedRecords: 1,
+    uploadedRecords: 1,
+  });
+  assert.deepEqual(getCaptureSession(dir, "s1").queue.map(({ id }) => id), ["s1:1"]);
+
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  const hole = new Array(1);
+  const accessor = ["unused"];
+  Object.defineProperty(accessor, "0", { get: () => "m1", enumerable: true });
+  const oversized = Array.from({ length: 10001 }, (_, index) => `unknown-${index}`);
+  for (const invalidIds of [hole, accessor, oversized]) {
+    assert.throws(
+      () => acknowledgeMessages(dir, "s1", "claim-1", invalidIds),
+      /message IDs/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+});
+
+test("acknowledgement rejects uploadedRecords overflow without changing persisted state", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  claimRecords(dir, "s1", { claimId: "claim-1", now: 1000, claimTtlMs: 100 });
+  const file = path.join(dir, "capture-state.json");
+  const state = JSON.parse(fs.readFileSync(file, "utf8"));
+  state.sessions.s1.uploadedRecords = Number.MAX_SAFE_INTEGER;
+  fs.writeFileSync(file, JSON.stringify(state, null, 2));
+  const before = fs.readFileSync(file, "utf8");
+
+  assert.throws(
+    () => acknowledgeMessages(dir, "s1", "claim-1", ["s1:1:m"]),
+    /uploadedRecords|safe integer|overflow/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("acknowledgement rejects uploadedBatches overflow without changing persisted state", (t) => {
+  const dir = tmp(t);
+  const split = record("s1:1");
+  split.messages = [
+    { role: "assistant", content: "part one", messageId: "m1" },
+    { role: "assistant", content: "part two", messageId: "m2" },
+  ];
+  enqueueRecord(dir, "s1", split, limits);
+  claimRecords(dir, "s1", { claimId: "claim-1", now: 1000, claimTtlMs: 100 });
+  const file = path.join(dir, "capture-state.json");
+  const state = JSON.parse(fs.readFileSync(file, "utf8"));
+  state.sessions.s1.uploadedBatches = Number.MAX_SAFE_INTEGER;
+  fs.writeFileSync(file, JSON.stringify(state, null, 2));
+  const before = fs.readFileSync(file, "utf8");
+
+  assert.throws(
+    () => acknowledgeMessages(dir, "s1", "claim-1", ["m1"]),
+    /uploadedBatches|safe integer|overflow/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
 test("release stores only a bounded safe error category and diagnostics cannot reveal secrets", (t) => {
   const dir = tmp(t);
   const secretPrompt = "secret prompt body";
@@ -419,6 +509,70 @@ test("record and UTF-8 byte limits pause capture without eviction", (t) => {
   assert.equal(byteLimited.capturePaused, true);
   assert.equal(byteLimited.lastCapturedSequence, 1);
   assert.equal(byteLimited.nextSequence, 1);
+});
+
+test("enqueue canonicalizes plain data limits once and rejects getter-backed limits", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  enqueueRecord(dir, "s1", record("s1:2"), limits);
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  let reads = 0;
+  const getterLimits = {
+    get pendingMaxRecords() {
+      reads += 1;
+      return reads === 1 ? 2 : 1000;
+    },
+    pendingMaxBytes: 1000,
+  };
+  const inheritedLimits = Object.create({ pendingMaxRecords: 2, pendingMaxBytes: 1000 });
+  const unknownLimits = { pendingMaxRecords: 2, pendingMaxBytes: 1000, extra: 1 };
+
+  for (const invalidLimits of [getterLimits, inheritedLimits, unknownLimits]) {
+    assert.throws(
+      () => enqueueRecord(dir, "s1", record("s1:3"), invalidLimits),
+      /pending limits/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  assert.ok(reads <= 1);
+  assert.deepEqual(getCaptureSession(dir, "s1").queue.map(({ id }) => id), ["s1:1", "s1:2"]);
+});
+
+test("queued metadata and retained identifiers are bounded to safe capture fields", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  const withMetadata = (metadata) => {
+    const next = record("s1:2", "x");
+    next.messages[0].metadata = metadata;
+    return next;
+  };
+  const invalidRecords = [
+    withMetadata({ secret: "x".repeat(5000) }),
+    withMetadata({ chunk_group_id: "group" }),
+    withMetadata({ chunk_group_id: "g", chunk_index: "2", chunk_count: "2" }),
+    withMetadata({ chunk_group_id: "g".repeat(129), chunk_index: "0", chunk_count: "1" }),
+    { ...record("s1:2"), id: "r".repeat(513) },
+    {
+      ...record("s1:2"),
+      messages: [{ role: "assistant", content: "x", messageId: "m".repeat(513) }],
+    },
+  ];
+
+  for (const invalidRecord of invalidRecords) {
+    assert.throws(() => enqueueRecord(dir, "s1", invalidRecord, limits));
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+
+  const validChunk = record("chunk:1", "x");
+  validChunk.messages[0].metadata = {
+    chunk_group_id: "0123456789abcdef01234567",
+    chunk_index: "0",
+    chunk_count: "1",
+  };
+  assert.equal(enqueueRecord(dir, "chunk", validChunk, limits).accepted, true);
 });
 
 test("enqueue rejects malformed records and limits atomically without stringifying content", (t) => {
@@ -484,7 +638,7 @@ test("enqueue rejects malformed records and limits atomically without stringifyi
   for (const malformed of malformedLimits) {
     assert.throws(
       () => enqueueRecord(dir, "s1", valid(), malformed),
-      /pending.*positive safe integer/i,
+      /pending limits/i,
     );
     assert.equal(fs.readFileSync(file, "utf8"), before);
   }
@@ -540,10 +694,12 @@ test("enqueue rejects operational, unknown, accessor, and serialization-hook fie
   }
 });
 
-test("enqueue canonicalizes null-prototype records and prototype-named metadata", (t) => {
+test("enqueue canonicalizes null-prototype records and chunk metadata", (t) => {
   const dir = tmp(t);
   const metadata = Object.create(null);
-  metadata.__proto__ = "safe";
+  metadata.chunk_group_id = "0123456789abcdef01234567";
+  metadata.chunk_index = "0";
+  metadata.chunk_count = "1";
   const message = Object.assign(Object.create(null), {
     role: "assistant",
     content: "answer",
@@ -561,14 +717,13 @@ test("enqueue canonicalizes null-prototype records and prototype-named metadata"
   enqueueRecord(dir, "s1", input, limits);
   input.id = "caller-mutated";
   message.content = "caller-mutated";
-  metadata.__proto__ = "caller-mutated";
+  metadata.chunk_group_id = "caller-mutated";
 
   const stored = getCaptureSession(dir, "s1").queue[0];
   assert.deepEqual(Object.keys(stored), ["id", "sequence", "mode", "capturedAt", "messages"]);
   assert.equal(stored.id, "s1:1");
   assert.equal(stored.messages[0].content, "answer");
-  assert.equal(Object.hasOwn(stored.messages[0].metadata, "__proto__"), true);
-  assert.equal(stored.messages[0].metadata.__proto__, "safe");
+  assert.equal(stored.messages[0].metadata.chunk_group_id, "0123456789abcdef01234567");
 });
 
 test("message IDs must be unique across the entire pending session queue", (t) => {
