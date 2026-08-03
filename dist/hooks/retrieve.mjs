@@ -14,10 +14,10 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js
+// node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js
 var OTSClientError;
 var init_client_error = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js"() {
     OTSClientError = class extends Error {
       constructor(message) {
         super(message);
@@ -27,10 +27,10 @@ var init_client_error = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js
+// node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js
 var OTSServiceError;
 var init_service_error = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js"() {
     OTSServiceError = class extends Error {
       statusCode;
       requestId;
@@ -46,10 +46,10 @@ var init_service_error = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js
 var RequestContext;
 var init_request_context = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js"() {
     RequestContext = class {
       #credentials;
       #signDate;
@@ -70,7 +70,7 @@ var init_request_context = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js
 import { createHmac } from "node:crypto";
 function hmacSha1Base64(signingKey, content) {
   return createHmac("sha1", signingKey).update(content, "utf8").digest("base64");
@@ -108,7 +108,7 @@ function splitQuery(query) {
 }
 var OTS_HEADER_PREFIX, SignBase;
 var init_sign_base = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js"() {
     init_client_error();
     OTS_HEADER_PREFIX = "x-ots-";
     SignBase = class {
@@ -142,10 +142,10 @@ ${uri}`);
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js
 var SignV2;
 var init_sign_v2 = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js"() {
     init_sign_base();
     SignV2 = class extends SignBase {
       getSigningKey(requestContext) {
@@ -158,14 +158,14 @@ var init_sign_v2 = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js
 import { createHmac as createHmac2 } from "node:crypto";
 function hmacSha256Bytes(signingKey, content) {
   return createHmac2("sha256", signingKey).update(content, "utf8").digest();
 }
 var V4_SIGNATURE_PRODUCT, V4_SIGNATURE_SEED, V4_SIGNATURE_PREFIX, V4_SIGNATURE_CONSTANT, V4_SIGNATURE_SALT, SignV4;
 var init_sign_v4 = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js"() {
     init_client_error();
     init_sign_base();
     V4_SIGNATURE_PRODUCT = "ots";
@@ -210,21 +210,21 @@ var init_sign_v4 = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js
 function isUnset(value) {
   return value === UNSET || value === void 0;
 }
 var UNSET;
 var init_unset = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js"() {
     UNSET = /* @__PURE__ */ Symbol("UNSET");
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js
 var MetadataFieldType, SearchType, RerankingType, RetrievalQueryType;
 var init_enums = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js"() {
     (function(MetadataFieldType2) {
       MetadataFieldType2["STRING"] = "string";
       MetadataFieldType2["LONG"] = "long";
@@ -252,10 +252,10 @@ var init_enums = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js
 var MetadataFilter, MetadataFilterBuilder;
 var init_metadata_filter = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js"() {
     MetadataFilter = class _MetadataFilter {
       payload;
       constructor(payload) {
@@ -377,7 +377,7 @@ var init_metadata_filter = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/base.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/base.js
 function assignIfPresent(target, key, value) {
   if (!isUnset(value)) {
     target[key] = value;
@@ -393,15 +393,15 @@ function toJsonValue(value) {
   return value;
 }
 var init_base = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/base.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/base.js"() {
     init_unset();
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js
 var MetadataField, EmbeddingConfiguration, CreateKnowledgeBaseRequest, DeleteKnowledgeBaseRequest, DescribeKnowledgeBaseRequest, ListKnowledgeBaseRequest, UpdateKnowledgeBaseRequest;
 var init_knowledge_base = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js"() {
     init_base();
     MetadataField = class {
       name;
@@ -513,10 +513,10 @@ var init_knowledge_base = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/document.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/document.js
 var AddDocumentItem, UploadDocumentItem, DeleteDocumentItem, AddDocumentsRequest, UploadDocumentsRequest, GetDocumentRequest, ListDocumentsRequest, DeleteDocumentsRequest, UpdateDocumentRequest;
 var init_document = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/document.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/document.js"() {
     init_base();
     AddDocumentItem = class {
       ossKey;
@@ -671,10 +671,10 @@ var init_document = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js
 var UpdateChunkItem, UpdateChunksRequest, ListChunksRequest;
 var init_chunk = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js"() {
     init_base();
     UpdateChunkItem = class {
       chunkId;
@@ -739,10 +739,10 @@ var init_chunk = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js
 var RetrievalQuery, DenseVectorSearchConfiguration, FullTextSearchConfiguration, RRFConfiguration, ModelConfiguration, WeightConfiguration, RerankingConfiguration, RetrievalConfiguration, RetrieveRequest;
 var init_retrieve = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js"() {
     init_base();
     init_enums();
     RetrievalQuery = class {
@@ -886,10 +886,10 @@ var init_retrieve = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js
 var Scope, MessagePayload, CreateMemoryStoreRequest, GetMemoryStoreRequest, ListMemoryStoresRequest, UpdateMemoryStoreRequest, DeleteMemoryStoreRequest, AddMemoriesRequest, SearchMemoriesRequest, ListMemoriesRequest, GetMemoryRequest, UpdateMemoryRequest, DeleteMemoryRequest, ListMemoryStoreMessagesRequest, ListMemoryStoreRequestsRequest, GetMemoryTaskRequest, ListMemoryTasksRequest, ListMemoryStoreScopesRequest, CreateMemoryDreamTaskRequest, GetMemoryDreamTaskRequest, ListMemoryDreamTasksRequest, CancelMemoryDreamTaskRequest, ListMemoryDreamActionsRequest, ApplyMemoryDreamActionsRequest;
 var init_memory = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js"() {
     init_base();
     Scope = class {
       appId;
@@ -1384,7 +1384,7 @@ var init_memory = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js
+// node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js
 function toJSONRequest(value) {
   if (value && typeof value === "object" && "toJSONRequest" in value && typeof value.toJSONRequest === "function") {
     return value.toJSONRequest();
@@ -1392,11 +1392,11 @@ function toJSONRequest(value) {
   return value;
 }
 var init_to_json_request = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js"() {
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js
+// node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js
 import { createHash } from "node:crypto";
 function md5Base64(content) {
   const hash = createHash("md5");
@@ -1404,20 +1404,20 @@ function md5Base64(content) {
   return hash.digest("base64");
 }
 var init_md5 = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js"() {
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/version.js
+// node_modules/@tablestore/agent-storage/dist/src/core/version.js
 var SDK_VERSION, DEFAULT_USER_AGENT;
 var init_version = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/version.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/version.js"() {
     SDK_VERSION = "0.0.8";
     DEFAULT_USER_AGENT = `@tablestore/agent-storage/${SDK_VERSION}`;
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js
+// node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js
 function buildDateHeader(date = /* @__PURE__ */ new Date()) {
   const iso = date.toISOString();
   return `${iso.slice(0, 19)}.000Z`;
@@ -1444,14 +1444,14 @@ function buildRequestHeaders(options) {
 }
 var API_VERSION;
 var init_headers = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js"() {
     init_md5();
     init_version();
     API_VERSION = "2015-12-31";
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js
+// node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js
 function normalizeHeaders(headers) {
   const normalized = {};
   headers.forEach((value, key) => {
@@ -1461,7 +1461,7 @@ function normalizeHeaders(headers) {
 }
 var OTSJSONClient;
 var init_ots_json_client = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js"() {
     init_client_error();
     init_service_error();
     init_sign_v2();
@@ -1598,10 +1598,10 @@ var init_ots_json_client = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js
+// node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js
 var AgentStorageClient;
 var init_agent_storage_client = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js"() {
     init_ots_json_client();
     init_version();
     init_to_json_request();
@@ -1738,7 +1738,7 @@ var init_agent_storage_client = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/index.js
+// node_modules/@tablestore/agent-storage/dist/src/index.js
 var src_exports = {};
 __export(src_exports, {
   AddDocumentItem: () => AddDocumentItem,
@@ -1809,7 +1809,7 @@ __export(src_exports, {
   toJSONRequest: () => toJSONRequest
 });
 var init_src = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/index.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/index.js"() {
     init_client_error();
     init_service_error();
     init_request_context();
@@ -1829,12 +1829,24 @@ var init_src = __esm({
 });
 
 // src/hooks/retrieve.mjs
-import fs2 from "node:fs";
+import fs3 from "node:fs";
 
 // src/core/config.mjs
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+// src/core/capture-limits.mjs
+var MAX_CONFIGURED_PENDING_BYTES = 100 * 1024 * 1024;
+var MAX_CONFIGURED_PENDING_RECORDS = 1e4;
+var MAX_PERSISTED_CONTENT_EXPANSION = 2;
+var CAPTURE_STRUCTURE_RESERVE_BYTES = 64 * 1024 * 1024;
+var MAX_CAPTURE_DATA_BYTES = MAX_PERSISTED_CONTENT_EXPANSION * MAX_CONFIGURED_PENDING_BYTES + CAPTURE_STRUCTURE_RESERVE_BYTES;
+var CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES = 6 * (64 + 1024) + 128;
+var CAPTURE_OPERATIONAL_HEADROOM_BYTES = 512 * 1024;
+var MAX_CAPTURE_STATE_BYTES = MAX_CAPTURE_DATA_BYTES + CAPTURE_OPERATIONAL_HEADROOM_BYTES;
+
+// src/core/config.mjs
 var bool = (v, d) => v == null ? d : ["1", "true", "yes", "on"].includes(String(v).toLowerCase());
 var num = (v, d) => {
   const n = Number(v);
@@ -1844,10 +1856,80 @@ var str = (v) => {
   const s = v == null ? "" : String(v).trim();
   return s || void 0;
 };
+var boundedInt = (v, d, min, max) => Math.max(min, Math.min(max, Math.trunc(num(v, d))));
+var utf8Bytes = (v) => Buffer.byteLength(String(v ?? ""), "utf8");
+var MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES = 512;
+function parseJsonObject(value, label) {
+  if (value == null || value === "") return {};
+  let parsed = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch (e) {
+      throw new Error(`${label} must be valid JSON: ${e.message}`);
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${label} must be a JSON object`);
+  }
+  return parsed;
+}
+function parseDynamicMetadata(value) {
+  const raw = parseJsonObject(value, "dynamic metadata");
+  const entries = Object.entries(raw);
+  if (entries.length > 16) throw new Error("dynamic metadata supports at most 16 keys");
+  const out = {};
+  for (const [rawKey, rawSpec] of entries) {
+    const key = String(rawKey).trim();
+    if (!key || utf8Bytes(key) > 64) throw new Error(`invalid dynamic metadata key: ${rawKey}`);
+    if (Object.hasOwn(out, key)) throw new Error(`duplicate dynamic metadata key after trimming: ${key}`);
+    if (!rawSpec || typeof rawSpec !== "object" || Array.isArray(rawSpec)) {
+      throw new Error(`dynamic metadata ${key} must be an object`);
+    }
+    const description = str(rawSpec.description);
+    if (!description) throw new Error(`dynamic metadata ${key}.description is required`);
+    if (utf8Bytes(description) > MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES) {
+      throw new Error(
+        `dynamic metadata ${key}.description exceeds ${MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES} UTF-8 bytes`
+      );
+    }
+    const hasRequired = Object.hasOwn(rawSpec, "required");
+    if (hasRequired && typeof rawSpec.required !== "boolean") {
+      throw new Error(`dynamic metadata ${key}.required must be a boolean`);
+    }
+    Object.defineProperty(out, key, {
+      value: { description, required: hasRequired ? rawSpec.required : false },
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  }
+  return out;
+}
+function resolveDreamInstructions(env, file) {
+  const envInline = str(env.TABLESTORE_MEMORY_DREAM_INSTRUCTIONS);
+  const envFile = str(env.TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE);
+  const useEnv = envInline != null || envFile != null;
+  const inline = useEnv ? envInline : str(file.dreamInstructions);
+  const filename = useEnv ? envFile : str(file.dreamInstructionsFile);
+  if (inline && filename) throw new Error("Dream instructions and instructions file are mutually exclusive");
+  let instructions = inline ?? "";
+  if (filename) {
+    const baseDir = str(file.__configDir) ?? process.cwd();
+    const resolved = path.isAbsolute(filename) ? filename : path.join(baseDir, filename);
+    try {
+      instructions = fs.readFileSync(resolved, "utf8").trim();
+    } catch {
+      throw new Error("Dream instructions file is unreadable");
+    }
+  }
+  if (utf8Bytes(instructions) > 4e3) throw new Error("Dream instructions exceed 4000 bytes");
+  return instructions;
+}
 function loadFileConfig(home = os.homedir()) {
   try {
     const p = path.join(home, ".tablestore-memory", "config.json");
-    return JSON.parse(fs.readFileSync(p, "utf8"));
+    return { ...JSON.parse(fs.readFileSync(p, "utf8")), __configDir: path.dirname(p) };
   } catch {
     return {};
   }
@@ -1870,6 +1952,36 @@ function resolveConfig(env = process.env, file = {}) {
   } else {
     return { ok: false, error: "missing auth: set TABLESTORE_MEMORY_API_KEY or TABLESTORE_ACCESS_KEY_ID+SECRET" };
   }
+  let writebackMode;
+  let dynamicMetadata;
+  try {
+    writebackMode = pick("TABLESTORE_MEMORY_WRITEBACK_MODE", "writebackMode") ?? "conversation";
+    if (!["conversation", "assistant_output", "legacy_transcript"].includes(writebackMode)) {
+      throw new Error("writeback mode must be conversation, assistant_output, or legacy_transcript");
+    }
+    dynamicMetadata = parseDynamicMetadata(
+      env.TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON ?? file.dynamicMetadata
+    );
+    if (writebackMode === "legacy_transcript" && Object.values(dynamicMetadata).some((spec) => spec.required)) {
+      throw new Error("required metadata is not supported with legacy_transcript mode");
+    }
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  const requestedDreamTaskType = pick("TABLESTORE_MEMORY_DREAM_TASK_TYPE", "dreamTaskType") ?? "memory";
+  let dreamTaskType = requestedDreamTaskType;
+  let dreamInstructions = "";
+  let dreamConfigError = "";
+  if (!["memory", "profile", "skill"].includes(requestedDreamTaskType)) {
+    dreamTaskType = "memory";
+    dreamConfigError = "Dream task type must be memory, profile, or skill";
+  } else {
+    try {
+      dreamInstructions = resolveDreamInstructions(env, file);
+    } catch (e) {
+      dreamConfigError = e.message;
+    }
+  }
   const retrievalEnabled = bool(env.TABLESTORE_MEMORY_RETRIEVAL_ENABLED ?? file.retrievalEnabled, true);
   const config = {
     endpoint,
@@ -1888,11 +2000,40 @@ function resolveConfig(env = process.env, file = {}) {
       retrievalEnabled
     ),
     writebackEnabled: bool(env.TABLESTORE_MEMORY_WRITEBACK_ENABLED ?? file.writebackEnabled, true),
+    writeback: {
+      mode: writebackMode,
+      dynamicMetadata,
+      pendingMaxRecords: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_MAX_RECORDS ?? file.pendingMaxRecords,
+        1e3,
+        1,
+        1e4
+      ),
+      pendingMaxBytes: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_MAX_BYTES ?? file.pendingMaxBytes,
+        10 * 1024 * 1024,
+        32e3,
+        MAX_CONFIGURED_PENDING_BYTES
+      ),
+      pendingRetentionHours: Math.max(
+        1,
+        num(env.TABLESTORE_MEMORY_PENDING_RETENTION_HOURS ?? file.pendingRetentionHours, 168)
+      ),
+      claimTtlMs: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_CLAIM_TTL_SECONDS ?? file.pendingClaimTtlSeconds,
+        300,
+        30,
+        3600
+      ) * 1e3
+    },
     includeScores: bool(env.TABLESTORE_MEMORY_INCLUDE_SCORES ?? file.includeScores, true),
     minQueryLength: Math.max(0, num(env.TABLESTORE_MEMORY_MIN_QUERY_LENGTH ?? file.minQueryLength, 6)),
     autoCreateStore: bool(env.TABLESTORE_MEMORY_AUTO_CREATE_STORE ?? file.autoCreateStore, true),
     dream: {
-      enabled: bool(env.TABLESTORE_MEMORY_DREAM_ENABLED ?? file.dreamEnabled, true),
+      enabled: bool(env.TABLESTORE_MEMORY_DREAM_ENABLED ?? file.dreamEnabled, true) && !dreamConfigError,
+      taskType: dreamTaskType,
+      instructions: dreamInstructions,
+      configError: dreamConfigError,
       applyMode: (pick("TABLESTORE_MEMORY_DREAM_APPLY_MODE", "dreamApplyMode") ?? "safe_auto") === "proposal" ? "proposal" : "safe_auto",
       confidence: Math.max(0, Math.min(1, num(env.TABLESTORE_MEMORY_DREAM_CONFIDENCE ?? file.dreamConfidence, 0.9))),
       maxScopes: Math.max(1, Math.min(20, num(env.TABLESTORE_MEMORY_DREAM_MAX_SCOPES ?? file.dreamMaxScopes, 20))),
@@ -2047,30 +2188,1515 @@ function latestUserPrompt(jsonl) {
   return "";
 }
 
+// src/core/capture.mjs
+var MAX_METADATA_INSTRUCTION_BYTES = 12 * 1024;
+var bytes = (value) => Buffer.byteLength(String(value ?? ""), "utf8");
+function metadataInstruction({ sessionToken, schema = {}, resolved = {} }) {
+  const missing = Object.entries(schema).filter(([key]) => !Object.hasOwn(resolved, key) || resolved[key] == null);
+  if (!sessionToken || missing.length === 0) return "";
+  const fields = missing.map(
+    ([key, spec]) => `- ${key} (${spec?.required ? "required" : "optional"}): ${spec?.description ?? ""}`
+  ).join("\n");
+  const instruction = [
+    "Memory metadata coordination (hidden operational context):",
+    `Session token: ${sessionToken}`,
+    "Call set_memory_metadata only when a value is supported by this conversation.",
+    "Do not ask the user to populate memory metadata and do not invent values.",
+    "Unresolved configured fields:",
+    fields
+  ].join("\n");
+  if (bytes(instruction) > MAX_METADATA_INSTRUCTION_BYTES) {
+    throw new RangeError(
+      `metadata instruction exceeds ${MAX_METADATA_INSTRUCTION_BYTES} UTF-8 bytes`
+    );
+  }
+  return instruction;
+}
+
+// src/core/capture-state.mjs
+import path3 from "node:path";
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { TextDecoder } from "node:util";
+
+// src/core/state.mjs
+import fs2 from "node:fs";
+import os3 from "node:os";
+import path2 from "node:path";
+import { createHash as createHash2, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+
+// src/core/error-category.mjs
+var CATEGORIES = [
+  "timeout",
+  "network",
+  "auth",
+  "rate_limit",
+  "invalid_response",
+  "unknown"
+];
+var SAFE_ERROR_CATEGORIES = new Set(CATEGORIES);
+var SAFE_CATEGORIZED_ERROR = /* @__PURE__ */ Symbol("safeCategorizedError");
+var MAX_SIGNAL_BYTES = 128;
+var MAX_CAUSE_DEPTH = 3;
+var CODE_CATEGORIES = /* @__PURE__ */ new Map([
+  ["401", "auth"],
+  ["403", "auth"],
+  ["UNAUTHORIZED", "auth"],
+  ["FORBIDDEN", "auth"],
+  ["ACCESS_DENIED", "auth"],
+  ["AUTH_ERROR", "auth"],
+  ["AUTHENTICATION_ERROR", "auth"],
+  ["INVALID_CREDENTIALS", "auth"],
+  ["429", "rate_limit"],
+  ["RATE_LIMIT", "rate_limit"],
+  ["RATE_LIMITED", "rate_limit"],
+  ["ERR_RATE_LIMIT", "rate_limit"],
+  ["THROTTLED", "rate_limit"],
+  ["TOO_MANY_REQUESTS", "rate_limit"],
+  ["ETIMEDOUT", "timeout"],
+  ["ESOCKETTIMEDOUT", "timeout"],
+  ["ERR_REQUEST_TIMEOUT", "timeout"],
+  ["UND_ERR_CONNECT_TIMEOUT", "timeout"],
+  ["UND_ERR_HEADERS_TIMEOUT", "timeout"],
+  ["TIMEOUT", "timeout"],
+  ["ABORT_ERR", "timeout"],
+  ["ECONNRESET", "network"],
+  ["ECONNREFUSED", "network"],
+  ["ECONNABORTED", "network"],
+  ["ENETUNREACH", "network"],
+  ["ENETDOWN", "network"],
+  ["ENETRESET", "network"],
+  ["EHOSTUNREACH", "network"],
+  ["EPIPE", "network"],
+  ["EAI_AGAIN", "network"],
+  ["ENOTFOUND", "network"],
+  ["ERR_NETWORK", "network"],
+  ["NETWORK_ERROR", "network"],
+  ["FETCH_ERROR", "network"],
+  ["FETCH_FAILED", "network"],
+  ["UND_ERR_SOCKET", "network"],
+  ["UND_ERR_CONNECT", "network"],
+  ["INVALID_RESPONSE", "invalid_response"],
+  ["ERR_INVALID_RESPONSE", "invalid_response"],
+  ["MALFORMED_RESPONSE", "invalid_response"],
+  ["UNEXPECTED_STATUS", "invalid_response"]
+]);
+var NAME_CATEGORIES = /* @__PURE__ */ new Map([
+  ["timeouterror", "timeout"],
+  ["aborterror", "timeout"],
+  ["networkerror", "network"],
+  ["fetcherror", "network"],
+  ["socketerror", "network"],
+  ["dnserror", "network"],
+  ["authenticationerror", "auth"],
+  ["authorizationerror", "auth"],
+  ["unauthorizederror", "auth"],
+  ["forbiddenerror", "auth"],
+  ["credentialerror", "auth"],
+  ["ratelimiterror", "rate_limit"],
+  ["throttleerror", "rate_limit"],
+  ["throttlingerror", "rate_limit"],
+  ["toomanyrequestserror", "rate_limit"],
+  ["invalidresponseerror", "invalid_response"]
+]);
+function isSafeErrorCategory(value) {
+  return SAFE_ERROR_CATEGORIES.has(value);
+}
+function dataProperty(source, key) {
+  if (source == null || typeof source !== "object") return void 0;
+  const descriptor = Object.getOwnPropertyDescriptor(source, key);
+  return descriptor && Object.hasOwn(descriptor, "value") ? descriptor.value : void 0;
+}
+function boundedString(value) {
+  if (typeof value !== "string" || value.length > MAX_SIGNAL_BYTES || Buffer.byteLength(value, "utf8") > MAX_SIGNAL_BYTES) {
+    return void 0;
+  }
+  return value;
+}
+function categoryFromStatus(value) {
+  let status = value;
+  if (typeof status === "string") {
+    const bounded = boundedString(status);
+    if (!bounded || !/^[0-9]{3}$/.test(bounded)) return void 0;
+    status = Number(bounded);
+  }
+  if (!Number.isSafeInteger(status)) return void 0;
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429) return "rate_limit";
+  if (status === 408 || status === 504) return "timeout";
+  if (status === 502 || status === 503) return "network";
+  return void 0;
+}
+function categoryFromCode(value) {
+  if (typeof value === "number") return categoryFromStatus(value);
+  const code = boundedString(value);
+  return code ? CODE_CATEGORIES.get(code.toUpperCase()) : void 0;
+}
+function categoryFromName(value) {
+  const name = boundedString(value);
+  return name ? NAME_CATEGORIES.get(name.toLowerCase()) : void 0;
+}
+function categoryFromTransportString(value, allowEmpty) {
+  if (allowEmpty && value === "") return "";
+  const signal = boundedString(value);
+  if (signal === void 0) return "unknown";
+  const exact = signal.toLowerCase();
+  if (isSafeErrorCategory(exact)) return exact;
+  const codeCategory = categoryFromCode(signal);
+  if (codeCategory) return codeCategory;
+  if (exact === "fetch failed" || exact === "network error" || exact === "network failure") {
+    return "network";
+  }
+  const http = /^HTTP (401|403|408|429|502|503|504)(?: (?:Unauthorized|Forbidden|Request Timeout|Too Many Requests|Bad Gateway|Service Unavailable|Gateway Timeout))?$/i.exec(signal);
+  return http ? categoryFromStatus(Number(http[1])) : "unknown";
+}
+function classifyStructuredError(error, depth, seen) {
+  if (error == null || typeof error !== "object" || seen.has(error)) return "unknown";
+  seen.add(error);
+  const marker = dataProperty(error, SAFE_CATEGORIZED_ERROR);
+  const storedCategory = boundedString(dataProperty(error, "category"));
+  if (typeof marker === "string" && isSafeErrorCategory(storedCategory)) {
+    return storedCategory;
+  }
+  const direct = categoryFromCode(dataProperty(error, "code")) ?? categoryFromStatus(dataProperty(error, "status")) ?? categoryFromStatus(dataProperty(error, "statusCode")) ?? categoryFromName(dataProperty(error, "name"));
+  if (direct) return direct;
+  if (depth >= MAX_CAUSE_DEPTH) return "unknown";
+  const cause = dataProperty(error, "cause");
+  return cause != null && typeof cause === "object" ? classifyStructuredError(cause, depth + 1, seen) : "unknown";
+}
+function safeErrorCategory(error, { allowEmpty = false } = {}) {
+  try {
+    return typeof error === "string" ? categoryFromTransportString(error, allowEmpty) : classifyStructuredError(error, 0, /* @__PURE__ */ new WeakSet());
+  } catch {
+    return "unknown";
+  }
+}
+
+// src/core/state.mjs
+var LOCK_WAIT_MS = 5e3;
+var LOCK_STALE_MS = 3e4;
+var LOCK_RETRY_MS = 10;
+var PRIVATE_DIRECTORY_MODE = 448;
+var PRIVATE_FILE_MODE = 384;
+var LOCK_OWNER_FILE = "owner.json";
+var LOCK_RECLAIM_FILE = "reclaim.json";
+var MAX_PROCESS_STAT_BYTES = 4096;
+var MAX_PROCESS_IDENTITY_OUTPUT_BYTES = 4096;
+var PROCESS_IDENTITY_TIMEOUT_MS = 1e3;
+var PROCESS_IDENTITY_FALLBACK_GRACE_MS = 5 * 60 * 1e3;
+var MAX_STATE_TEMP_ATTEMPTS = 8;
+var MAX_SESSION_STATE_BYTES = 8 * 1024 * 1024;
+var LOCAL_STATE_READ_ERROR = "cannot read local state JSON";
+var LOCAL_STATE_DIRECTORY_ERROR = "invalid local state directory";
+var STATE_SIZE_ERROR = /* @__PURE__ */ Symbol("stateSizeError");
+var WAITER = new Int32Array(new SharedArrayBuffer(4));
+function hardenMode(target, mode) {
+  if (process.platform !== "win32") fs2.chmodSync(target, mode);
+}
+function invalidStateDirectory() {
+  return new Error(LOCAL_STATE_DIRECTORY_ERROR);
+}
+function stateSizeError() {
+  const error = new RangeError("local state JSON exceeds its durable size limit");
+  error[STATE_SIZE_ERROR] = true;
+  return error;
+}
+function sameIdentity(left, right) {
+  return left.dev === right.dev && left.ino === right.ino;
+}
+function validatePrivateDirectory(dir, { created = false } = {}) {
+  try {
+    let pathStat = fs2.lstatSync(dir);
+    const posix = process.platform !== "win32";
+    if (pathStat.isSymbolicLink() || !pathStat.isDirectory() || posix && pathStat.uid !== process.getuid()) {
+      throw invalidStateDirectory();
+    }
+    if (created && posix) {
+      fs2.chmodSync(dir, PRIVATE_DIRECTORY_MODE);
+      const hardened = fs2.lstatSync(dir);
+      if (!sameIdentity(pathStat, hardened)) throw invalidStateDirectory();
+      pathStat = hardened;
+    }
+    if (posix && (pathStat.mode & 511) !== PRIVATE_DIRECTORY_MODE) {
+      throw invalidStateDirectory();
+    }
+    if (!posix) return { dev: pathStat.dev, ino: pathStat.ino };
+    const flags = fs2.constants.O_RDONLY | (fs2.constants.O_DIRECTORY ?? 0) | (fs2.constants.O_NOFOLLOW ?? 0) | (fs2.constants.O_NONBLOCK ?? 0);
+    const descriptor = fs2.openSync(dir, flags);
+    try {
+      const descriptorStat = fs2.fstatSync(descriptor);
+      if (!descriptorStat.isDirectory() || descriptorStat.uid !== process.getuid() || (descriptorStat.mode & 511) !== PRIVATE_DIRECTORY_MODE || !sameIdentity(pathStat, descriptorStat)) {
+        throw invalidStateDirectory();
+      }
+    } finally {
+      fs2.closeSync(descriptor);
+    }
+    return { dev: pathStat.dev, ino: pathStat.ino };
+  } catch {
+    throw invalidStateDirectory();
+  }
+}
+function ensurePrivateDirectory(dir) {
+  let created = false;
+  try {
+    fs2.lstatSync(dir);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw invalidStateDirectory();
+    try {
+      created = fs2.mkdirSync(dir, {
+        recursive: true,
+        mode: PRIVATE_DIRECTORY_MODE
+      }) !== void 0;
+    } catch {
+      throw invalidStateDirectory();
+    }
+  }
+  return validatePrivateDirectory(dir, { created });
+}
+function verifyPrivateDirectory(dir, identity) {
+  const current = validatePrivateDirectory(dir);
+  if (!sameIdentity(current, identity)) throw invalidStateDirectory();
+}
+function stateDir(home = os3.homedir()) {
+  return path2.join(home, ".tablestore-memory");
+}
+function stateTempFlags() {
+  return fs2.constants.O_WRONLY | fs2.constants.O_CREAT | fs2.constants.O_EXCL | (process.platform !== "win32" ? fs2.constants.O_NOFOLLOW ?? 0 : 0);
+}
+function openStateTemp(file) {
+  for (let attempt = 0; attempt < MAX_STATE_TEMP_ATTEMPTS; attempt += 1) {
+    const temporary = `${file}.tmp.${process.pid}.${randomUUID()}`;
+    let descriptor;
+    try {
+      descriptor = fs2.openSync(temporary, stateTempFlags(), PRIVATE_FILE_MODE);
+      return {
+        descriptor,
+        identity: fs2.fstatSync(descriptor),
+        temporary
+      };
+    } catch (error) {
+      if (descriptor !== void 0) {
+        try {
+          fs2.closeSync(descriptor);
+        } catch {
+        }
+      }
+      if (error?.code === "EEXIST") continue;
+      throw error;
+    }
+  }
+  throw new Error("cannot create local state temporary file");
+}
+function removeOwnedStateTemp(temporary, identity) {
+  try {
+    const current = fs2.lstatSync(temporary);
+    if (!sameIdentity(current, identity)) return;
+    fs2.unlinkSync(temporary);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+}
+function writeJson(file, obj, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
+  if (maxBytes !== Number.POSITIVE_INFINITY && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
+    throw new TypeError("local state JSON size limit must be a non-negative safe integer");
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(obj, null, 2);
+  } catch (error) {
+    if (maxBytes !== Number.POSITIVE_INFINITY && error instanceof RangeError) {
+      throw stateSizeError();
+    }
+    throw error;
+  }
+  if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
+    throw stateSizeError();
+  }
+  const dir = path2.dirname(file);
+  const directoryIdentity = ensurePrivateDirectory(dir);
+  verifyPrivateDirectory(dir, directoryIdentity);
+  const { descriptor, identity: temporaryIdentity, temporary } = openStateTemp(file);
+  let descriptorOpen = true;
+  let failure;
+  try {
+    if (process.platform !== "win32") fs2.fchmodSync(descriptor, PRIVATE_FILE_MODE);
+    fs2.writeFileSync(descriptor, serialized, { encoding: "utf8" });
+    fs2.closeSync(descriptor);
+    descriptorOpen = false;
+  } catch (error) {
+    failure = error;
+  }
+  if (descriptorOpen) {
+    try {
+      fs2.closeSync(descriptor);
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (failure) {
+    try {
+      removeOwnedStateTemp(temporary, temporaryIdentity);
+    } catch {
+    }
+    throw failure;
+  }
+  try {
+    verifyPrivateDirectory(dir, directoryIdentity);
+    const current = fs2.lstatSync(temporary);
+    if (!validPrivateFileStat(current, process.platform !== "win32") || !sameIdentity(current, temporaryIdentity)) {
+      throw new Error("local state temporary file identity changed");
+    }
+    fs2.renameSync(temporary, file);
+  } catch (error) {
+    try {
+      removeOwnedStateTemp(temporary, temporaryIdentity);
+    } catch {
+    }
+    throw error;
+  }
+}
+function isStateSizeError(error) {
+  try {
+    return error?.[STATE_SIZE_ERROR] === true;
+  } catch {
+    return false;
+  }
+}
+function lockIdentity() {
+  const createdAt = Date.now();
+  return {
+    pid: process.pid,
+    nonce: randomUUID(),
+    processStartIdentity: resolveProcessStartIdentity(process.pid) ?? `fallback:${process.platform}`,
+    createdAt
+  };
+}
+function writeLockIdentity(file, identity) {
+  const descriptor = fs2.openSync(file, "wx", PRIVATE_FILE_MODE);
+  try {
+    if (process.platform !== "win32") fs2.fchmodSync(descriptor, PRIVATE_FILE_MODE);
+    fs2.writeFileSync(descriptor, JSON.stringify(identity), { encoding: "utf8" });
+  } finally {
+    fs2.closeSync(descriptor);
+  }
+  hardenMode(file, PRIVATE_FILE_MODE);
+}
+function readLockIdentity(file) {
+  try {
+    const parsed = JSON.parse(fs2.readFileSync(file, "utf8"));
+    const source = ownDataObject(
+      parsed,
+      ["pid", "nonce", "processStartIdentity", "createdAt"],
+      "state lock owner"
+    );
+    if (!Number.isSafeInteger(source.pid) || source.pid < 1 || typeof source.nonce !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(source.nonce) || typeof source.processStartIdentity !== "string" || Buffer.byteLength(source.processStartIdentity, "utf8") > 256 || !validProcessStartIdentity(source.processStartIdentity) || !Number.isSafeInteger(source.createdAt) || source.createdAt < 0) {
+      return { status: "invalid" };
+    }
+    return {
+      status: "valid",
+      identity: {
+        pid: source.pid,
+        nonce: source.nonce,
+        processStartIdentity: source.processStartIdentity,
+        createdAt: source.createdAt
+      }
+    };
+  } catch (error) {
+    return { status: error?.code === "ENOENT" ? "missing" : "invalid" };
+  }
+}
+function sameLockIdentity(left, right) {
+  return left?.pid === right?.pid && left?.nonce === right?.nonce && left?.processStartIdentity === right?.processStartIdentity && left?.createdAt === right?.createdAt;
+}
+function processExists(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error?.code === "ESRCH") return false;
+    return true;
+  }
+}
+function linuxProcessStartIdentity(pid) {
+  const stat = fs2.readFileSync(`/proc/${pid}/stat`, "utf8");
+  if (Buffer.byteLength(stat, "utf8") > MAX_PROCESS_STAT_BYTES) {
+    throw new Error("process stat exceeds the bounded identity size");
+  }
+  const close = stat.lastIndexOf(")");
+  if (close < 2) throw new Error("process stat has no bounded comm field");
+  const fields = stat.slice(close + 1).trim().split(/\s+/);
+  const startTime = fields[19];
+  if (!/^[0-9]{1,32}$/.test(startTime ?? "")) {
+    throw new Error("process stat has no valid start time");
+  }
+  const bootId = fs2.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  if (!/^[0-9a-f-]{16,64}$/i.test(bootId)) throw new Error("invalid Linux boot ID");
+  return `linux:${bootId}:${startTime}`;
+}
+function hashedProcessIdentity(tag, command, args, env) {
+  const output = execFileSync(command, args, {
+    encoding: "utf8",
+    timeout: PROCESS_IDENTITY_TIMEOUT_MS,
+    maxBuffer: MAX_PROCESS_IDENTITY_OUTPUT_BYTES,
+    stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
+    ...env ? { env } : {}
+  }).trim();
+  if (!output || Buffer.byteLength(output, "utf8") > MAX_PROCESS_IDENTITY_OUTPUT_BYTES) {
+    throw new Error("process identity output is empty or oversized");
+  }
+  const digest = createHash2("sha256").update(output).digest("hex");
+  return `${tag}:${digest}`;
+}
+function psProcessStartIdentity(pid, platform) {
+  return hashedProcessIdentity(
+    `ps:${platform}`,
+    "ps",
+    ["-p", String(pid), "-o", "lstart="],
+    { ...process.env, TZ: "UTC", LC_ALL: "C", LANG: "C" }
+  );
+}
+function windowsProcessStartIdentity(pid) {
+  const script = [
+    "$id = [int]$args[0]",
+    "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $id)",
+    "if ($null -eq $p) { exit 3 }",
+    "[Console]::Out.Write($p.CreationDate.ToUniversalTime().Ticks)"
+  ].join("; ");
+  return hashedProcessIdentity(
+    "windows",
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script, String(pid)]
+  );
+}
+function validProcessStartIdentity(value) {
+  return /^linux:[0-9a-f-]{16,64}:[0-9]{1,32}$/i.test(value) || /^ps:(darwin|freebsd|openbsd|netbsd|dragonfly):[0-9a-f]{64}$/i.test(value) || /^windows:[0-9a-f]{64}$/i.test(value) || /^fallback:[a-z0-9._-]{1,32}$/i.test(value);
+}
+function resolveProcessStartIdentity(pid) {
+  if (!Number.isSafeInteger(pid) || pid < 1) return null;
+  try {
+    if (process.platform === "linux") return linuxProcessStartIdentity(pid);
+    if (["darwin", "freebsd", "openbsd", "netbsd", "dragonfly"].includes(process.platform)) {
+      return psProcessStartIdentity(pid, process.platform);
+    }
+    if (process.platform === "win32") return windowsProcessStartIdentity(pid);
+  } catch {
+    return null;
+  }
+  return null;
+}
+function evaluateLockOwnerLiveness(identity, {
+  now = Date.now(),
+  processExists: exists = processExists,
+  resolveProcessStartIdentity: resolveIdentity = resolveProcessStartIdentity
+} = {}) {
+  if (!exists(identity.pid)) return false;
+  const age = now - identity.createdAt;
+  if (identity.processStartIdentity.startsWith("fallback:")) {
+    return age < PROCESS_IDENTITY_FALLBACK_GRACE_MS;
+  }
+  let currentIdentity = null;
+  try {
+    currentIdentity = resolveIdentity(identity.pid);
+  } catch {
+  }
+  if (typeof currentIdentity === "string" && validProcessStartIdentity(currentIdentity)) {
+    return currentIdentity === identity.processStartIdentity;
+  }
+  return age < PROCESS_IDENTITY_FALLBACK_GRACE_MS;
+}
+function lockOwnerIsLive(identity) {
+  return evaluateLockOwnerLiveness(identity);
+}
+function removeIdentityFile(file, identity) {
+  const current = readLockIdentity(file);
+  if (current.status !== "valid" || !sameLockIdentity(current.identity, identity)) return;
+  try {
+    fs2.unlinkSync(file);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+}
+function acquireReclaimMarker(lock, identity) {
+  const marker = path2.join(lock, LOCK_RECLAIM_FILE);
+  try {
+    writeLockIdentity(marker, identity);
+    return true;
+  } catch (error) {
+    if (error?.code !== "EEXIST") {
+      if (error?.code === "ENOENT") return false;
+      throw error;
+    }
+    const existing = readLockIdentity(marker);
+    if (existing.status === "valid" && !lockOwnerIsLive(existing.identity)) {
+      removeIdentityFile(marker, existing.identity);
+    }
+    return false;
+  }
+}
+function recoverableLock(lock, staleMs) {
+  let stat;
+  try {
+    stat = fs2.statSync(lock);
+  } catch (error) {
+    if (error?.code === "ENOENT") return { recoverable: true };
+    throw error;
+  }
+  const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+  if (owner.status === "valid") {
+    return { recoverable: !lockOwnerIsLive(owner.identity), stat };
+  }
+  return { recoverable: Date.now() - stat.mtimeMs > staleMs, stat };
+}
+function reclaimLock(lock, staleMs, identity) {
+  const candidate = recoverableLock(lock, staleMs);
+  if (!candidate.recoverable) return false;
+  if (!candidate.stat) return true;
+  if (!acquireReclaimMarker(lock, identity)) return false;
+  let currentStat;
+  try {
+    currentStat = fs2.statSync(lock);
+  } catch (error) {
+    if (error?.code === "ENOENT") return true;
+    throw error;
+  }
+  const currentOwner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+  const currentRecoverable = currentOwner.status !== "valid" || !lockOwnerIsLive(currentOwner.identity);
+  if (!currentRecoverable || currentStat.dev !== candidate.stat.dev || currentStat.ino !== candidate.stat.ino) {
+    removeIdentityFile(path2.join(lock, LOCK_RECLAIM_FILE), identity);
+    return false;
+  }
+  const quarantine = `${lock}.reclaimed.${identity.pid}.${identity.nonce}`;
+  try {
+    fs2.renameSync(lock, quarantine);
+  } catch (error) {
+    if (error?.code === "ENOENT") return true;
+    throw error;
+  }
+  fs2.rmSync(quarantine, { recursive: true, force: true });
+  return true;
+}
+function releaseLock(lock, identity) {
+  const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+  if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) return;
+  const quarantine = `${lock}.released.${identity.pid}.${identity.nonce}`;
+  try {
+    fs2.renameSync(lock, quarantine);
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+  fs2.rmSync(quarantine, { recursive: true, force: true });
+}
+function canonicalLockOptions(options) {
+  if (options == null || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("state lock options must be an object");
+  }
+  const waitMs = options.waitMs ?? LOCK_WAIT_MS;
+  const staleMs = options.staleMs ?? LOCK_STALE_MS;
+  if (!Number.isFinite(waitMs) || waitMs < 0 || !Number.isFinite(staleMs) || staleMs < 0) {
+    throw new TypeError("state lock wait and stale times must be finite non-negative numbers");
+  }
+  return { waitMs, staleMs };
+}
+function withStateLock(dir, fn, options = {}) {
+  const { waitMs, staleMs } = canonicalLockOptions(options);
+  const directoryIdentity = ensurePrivateDirectory(dir);
+  const lock = path2.join(dir, ".state.lock");
+  const identity = lockIdentity();
+  const deadline = Date.now() + waitMs;
+  for (; ; ) {
+    try {
+      verifyPrivateDirectory(dir, directoryIdentity);
+      fs2.mkdirSync(lock, { mode: PRIVATE_DIRECTORY_MODE });
+      hardenMode(lock, PRIVATE_DIRECTORY_MODE);
+      try {
+        writeLockIdentity(path2.join(lock, LOCK_OWNER_FILE), identity);
+        const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+        if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) {
+          const lost = new Error(`state lock ownership changed during acquisition: ${lock}`);
+          lost.code = "EEXIST";
+          throw lost;
+        }
+      } catch (error) {
+        releaseLock(lock, identity);
+        throw error;
+      }
+      break;
+    } catch (e) {
+      if (e?.code !== "EEXIST") throw e;
+      if (reclaimLock(lock, staleMs, identity)) continue;
+      if (Date.now() >= deadline) throw new Error(`timed out acquiring state lock: ${lock}`);
+      Atomics.wait(WAITER, 0, 0, LOCK_RETRY_MS);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    releaseLock(lock, identity);
+  }
+}
+function validPrivateFileStat(stat, posix) {
+  return stat.isFile() && Number.isSafeInteger(stat.size) && stat.size >= 0 && (!posix || stat.uid === process.getuid() && (stat.mode & 63) === 0);
+}
+function readPrivateBytes(file, maxBytes) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+    throw new TypeError("local state JSON read limit must be a non-negative safe integer");
+  }
+  const posix = process.platform !== "win32";
+  const dir = path2.dirname(file);
+  let directoryIdentity;
+  try {
+    try {
+      fs2.lstatSync(dir);
+    } catch (error) {
+      if (error?.code === "ENOENT") return void 0;
+      throw error;
+    }
+    directoryIdentity = validatePrivateDirectory(dir);
+  } catch (error) {
+    if (error?.message === LOCAL_STATE_DIRECTORY_ERROR) throw error;
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  let pathStat;
+  try {
+    pathStat = fs2.lstatSync(file);
+    if (pathStat.isSymbolicLink() || !validPrivateFileStat(pathStat, posix)) throw new Error();
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      try {
+        verifyPrivateDirectory(dir, directoryIdentity);
+      } catch {
+        throw new Error(LOCAL_STATE_READ_ERROR);
+      }
+      return void 0;
+    }
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  let descriptor;
+  try {
+    const flags = fs2.constants.O_RDONLY | (posix ? (fs2.constants.O_NOFOLLOW ?? 0) | (fs2.constants.O_NONBLOCK ?? 0) : 0);
+    descriptor = fs2.openSync(file, flags);
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      try {
+        verifyPrivateDirectory(dir, directoryIdentity);
+      } catch {
+        throw new Error(LOCAL_STATE_READ_ERROR);
+      }
+      return void 0;
+    }
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  let result;
+  let failed = false;
+  try {
+    const before = fs2.fstatSync(descriptor);
+    if (!validPrivateFileStat(before, posix) || before.size > maxBytes || !sameIdentity(pathStat, before)) {
+      throw new Error();
+    }
+    const buffer = Buffer.allocUnsafe(before.size);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = fs2.readSync(descriptor, buffer, offset, buffer.length - offset, null);
+      if (count === 0) break;
+      offset += count;
+    }
+    const after = fs2.fstatSync(descriptor);
+    if (offset !== before.size || after.size !== before.size || after.dev !== before.dev || after.ino !== before.ino || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) {
+      throw new Error();
+    }
+    result = buffer;
+  } catch {
+    failed = true;
+  }
+  try {
+    fs2.closeSync(descriptor);
+  } catch {
+    failed = true;
+  }
+  try {
+    verifyPrivateDirectory(dir, directoryIdentity);
+  } catch {
+    failed = true;
+  }
+  if (failed) throw new Error(LOCAL_STATE_READ_ERROR);
+  return result;
+}
+function parsePrivateJson(content) {
+  if (content === void 0) return void 0;
+  try {
+    return JSON.parse(content.toString("utf8"));
+  } catch {
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+}
+function readPrivateJson(file, maxBytes) {
+  return parsePrivateJson(readPrivateBytes(file, maxBytes));
+}
+function ownDataObject(source, expectedKeys, location) {
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    throw new TypeError(`${location} must be an object`);
+  }
+  const expected = new Set(expectedKeys);
+  const keys = Reflect.ownKeys(source);
+  if (keys.length !== expected.size || keys.some((key) => typeof key !== "string" || !expected.has(key))) {
+    throw new TypeError(`${location} has invalid fields`);
+  }
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of expectedKeys) {
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+var LEGACY_DREAM_FIELDS = [
+  "lastDreamTurn",
+  "dreamId",
+  "dreamStatus",
+  "dreamLastError",
+  "dreamLease",
+  "dreamPendingTargets"
+];
+var SESSION_STATE_FIELDS = [
+  "completedTurns",
+  "dreams",
+  "legacyTranscriptEpoch",
+  "pendingLegacyReset",
+  ...LEGACY_DREAM_FIELDS
+];
+
+// src/core/capture-state.mjs
+var fileOf = (dir) => path3.join(dir, "capture-state.json");
+var bytes2 = (value) => Buffer.byteLength(value, "utf8");
+var CAPTURE_STATE_VERSION = 2;
+var SAFE_MODES = /* @__PURE__ */ new Set(["conversation", "assistant_output"]);
+var MAX_SESSION_ID_BYTES = 512;
+var MAX_SESSION_TOKEN_BYTES = 512;
+var MAX_RECORD_ID_BYTES = 512;
+var MAX_MESSAGE_ID_BYTES = 512;
+var MAX_CHUNK_GROUP_BYTES = 128;
+var MAX_CLAIM_ID_BYTES = 512;
+var MAX_RECORD_MESSAGES = 3e4;
+var MAX_METADATA_KEYS = 16;
+var MAX_METADATA_KEY_BYTES = 64;
+var CHUNK_METADATA_KEYS = /* @__PURE__ */ new Set(["chunk_group_id", "chunk_index", "chunk_count"]);
+var PERSISTED_ROOT_FIELDS = /* @__PURE__ */ new Set(["version", "sessions", "tokens"]);
+var PERSISTED_SESSION_FIELDS = /* @__PURE__ */ new Set([
+  "token",
+  "nextSequence",
+  "prompt",
+  "metadata",
+  "requiredMetadataKeys",
+  "queue",
+  "lastCapturedSequence",
+  "uploadedRecords",
+  "uploadedBatches",
+  "capturePaused",
+  "lastError"
+]);
+var PERSISTED_PROMPT_FIELDS = /* @__PURE__ */ new Set(["sequence", "content", "capturedAt"]);
+var UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+function isPlainObject(value) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function ownObject(value) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    return /* @__PURE__ */ Object.create(null);
+  }
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const [key, entry] of Object.entries(value)) output[key] = entry;
+  return output;
+}
+function cloneJson(value) {
+  if (Array.isArray(value)) return value.map((entry) => cloneJson(entry));
+  if (!isPlainObject(value)) return value;
+  const output = {};
+  for (const [key, entry] of Object.entries(value)) {
+    Object.defineProperty(output, key, {
+      value: cloneJson(entry),
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  }
+  return output;
+}
+function blankRoot() {
+  return { sessions: /* @__PURE__ */ Object.create(null), tokens: /* @__PURE__ */ Object.create(null) };
+}
+function invalidState(detail) {
+  return new Error(`invalid capture state: ${detail}`);
+}
+function encodeContent(value) {
+  const content = Buffer.from(value, "utf8");
+  if (UTF8_DECODER.decode(content) !== value) {
+    throw new TypeError("capture content must be valid UTF-8");
+  }
+  return content.toString("base64");
+}
+function base64Value(code) {
+  if (code >= 65 && code <= 90) return code - 65;
+  if (code >= 97 && code <= 122) return code - 97 + 26;
+  if (code >= 48 && code <= 57) return code - 48 + 52;
+  if (code === 43) return 62;
+  if (code === 47) return 63;
+  return -1;
+}
+function hasCanonicalBase64Shape(value) {
+  if (value.length % 4 !== 0) return false;
+  let contentLength = value.length;
+  let padding = 0;
+  if (value.endsWith("==")) padding = 2;
+  else if (value.endsWith("=")) padding = 1;
+  contentLength -= padding;
+  for (let index = 0; index < contentLength; index += 1) {
+    if (base64Value(value.charCodeAt(index)) < 0) return false;
+  }
+  for (let index = contentLength; index < value.length; index += 1) {
+    if (value.charCodeAt(index) !== 61) return false;
+  }
+  if (padding === 2 && (base64Value(value.charCodeAt(contentLength - 1)) & 15) !== 0) {
+    return false;
+  }
+  if (padding === 1 && (base64Value(value.charCodeAt(contentLength - 1)) & 3) !== 0) {
+    return false;
+  }
+  return true;
+}
+function decodeContent(value) {
+  if (typeof value !== "string" || !hasCanonicalBase64Shape(value)) {
+    throw invalidState("encoded content is malformed");
+  }
+  const encodedBytes = Buffer.from(value, "base64");
+  try {
+    return UTF8_DECODER.decode(encodedBytes);
+  } catch {
+    throw invalidState("encoded content is malformed");
+  }
+}
+function optionalCounter(source, key, location, fallback = 0) {
+  if (!Object.hasOwn(source, key)) return fallback;
+  if (!Number.isSafeInteger(source[key]) || source[key] < 0) {
+    throw invalidState(`${location}.${key} must be a non-negative safe integer`);
+  }
+  return source[key];
+}
+function rejectUnknownFields(source, allowed, location) {
+  if (Reflect.ownKeys(source).some((key) => typeof key !== "string" || !allowed.has(key))) {
+    throw invalidState(`${location} has unknown fields`);
+  }
+}
+function normalizePersistedSession(source, location, { strict = false, encodedContent = false } = {}) {
+  if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
+  if (strict) rejectUnknownFields(source, PERSISTED_SESSION_FIELDS, location);
+  if (Object.hasOwn(source, "token") && typeof source.token !== "string") {
+    throw invalidState(`${location}.token must be a string`);
+  }
+  if (typeof source.token === "string" && source.token !== "") {
+    try {
+      validateSessionToken(source.token);
+    } catch {
+      throw invalidState(`${location}.token is malformed`);
+    }
+  }
+  let prompt = null;
+  if (Object.hasOwn(source, "prompt") && source.prompt != null) {
+    if (strict && isPlainObject(source.prompt)) {
+      rejectUnknownFields(source.prompt, PERSISTED_PROMPT_FIELDS, `${location}.prompt`);
+    }
+    if (!isPlainObject(source.prompt) || !Number.isSafeInteger(source.prompt.sequence) || source.prompt.sequence < 1 || typeof source.prompt.content !== "string" || !Number.isFinite(source.prompt.capturedAt) || source.prompt.capturedAt < 0) {
+      throw invalidState(`${location}.prompt is malformed`);
+    }
+    prompt = {
+      sequence: source.prompt.sequence,
+      content: encodedContent ? decodeContent(source.prompt.content) : source.prompt.content,
+      capturedAt: source.prompt.capturedAt
+    };
+  }
+  let metadata = /* @__PURE__ */ Object.create(null);
+  if (Object.hasOwn(source, "metadata")) {
+    if (!isPlainObject(source.metadata)) {
+      throw invalidState(`${location}.metadata must be an object`);
+    }
+    metadata = ownObject(source.metadata);
+    const metadataEntries = Object.entries(metadata);
+    if (metadataEntries.length > MAX_METADATA_KEYS || metadataEntries.some(([key]) => !key || bytes2(key) > MAX_METADATA_KEY_BYTES)) {
+      throw invalidState(`${location}.metadata keys must be bounded`);
+    }
+    for (const [key, value] of metadataEntries) {
+      if (typeof value !== "string" || !value.trim() || bytes2(value) > 1024) {
+        throw invalidState(`${location}.metadata.${key} must be a non-empty bounded string`);
+      }
+    }
+  }
+  if (!Object.hasOwn(source, "requiredMetadataKeys")) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  if (!Array.isArray(source.requiredMetadataKeys) || source.requiredMetadataKeys.length > MAX_METADATA_KEYS) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  const uniqueKeys = /* @__PURE__ */ new Set();
+  for (let index = 0; index < source.requiredMetadataKeys.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      source.requiredMetadataKeys,
+      String(index)
+    );
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || typeof descriptor.value !== "string" || !descriptor.value || bytes2(descriptor.value) > MAX_METADATA_KEY_BYTES || uniqueKeys.has(descriptor.value)) {
+      throw invalidState("required metadata identity is invalid");
+    }
+    uniqueKeys.add(descriptor.value);
+  }
+  const requiredMetadataKeys = [...uniqueKeys].sort();
+  if (requiredMetadataKeys.some((key, index) => source.requiredMetadataKeys[index] !== key)) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  let queue = [];
+  if (Object.hasOwn(source, "queue")) {
+    if (!Array.isArray(source.queue)) throw invalidState(`${location}.queue must be an array`);
+    if (source.queue.length > MAX_CONFIGURED_PENDING_RECORDS) {
+      throw invalidState(`${location}.queue must be bounded`);
+    }
+    let previousSequence = 0;
+    const recordIds = /* @__PURE__ */ new Set();
+    const messageIds = /* @__PURE__ */ new Set();
+    for (let index = 0; index < source.queue.length; index += 1) {
+      let record;
+      try {
+        record = canonicalizeRecord(source.queue[index], {
+          allowOperationalFields: true,
+          encodedContent
+        });
+      } catch (error) {
+        throw invalidState(`${location}.queue[${index}] ${error.message}`);
+      }
+      if (record.sequence <= previousSequence) {
+        throw invalidState(`${location}.queue records must have increasing sequences`);
+      }
+      if (recordIds.has(record.id)) {
+        throw invalidState(`${location}.queue record ids must be unique`);
+      }
+      previousSequence = record.sequence;
+      recordIds.add(record.id);
+      for (const message of record.messages) {
+        if (messageIds.has(message.messageId)) {
+          throw invalidState(`${location}.queue messageIds must be unique`);
+        }
+        messageIds.add(message.messageId);
+      }
+      queue.push(record);
+    }
+  }
+  if (Object.hasOwn(source, "capturePaused") && typeof source.capturePaused !== "boolean") {
+    throw invalidState(`${location}.capturePaused must be a boolean`);
+  }
+  if (Object.hasOwn(source, "lastError") && typeof source.lastError !== "string") {
+    throw invalidState(`${location}.lastError must be a string`);
+  }
+  const queueSequence = queue.at(-1)?.sequence ?? 0;
+  const lastCapturedSequence = optionalCounter(
+    source,
+    "lastCapturedSequence",
+    location,
+    queueSequence
+  );
+  const minimumNextSequence = Math.max(
+    lastCapturedSequence,
+    prompt?.sequence ?? 0
+  );
+  const nextSequence = optionalCounter(source, "nextSequence", location, minimumNextSequence);
+  if (nextSequence < minimumNextSequence || queue.some((record) => record.sequence > lastCapturedSequence)) {
+    throw invalidState(`${location} sequence counters are inconsistent with its queue`);
+  }
+  return {
+    token: typeof source.token === "string" ? source.token : "",
+    nextSequence,
+    prompt,
+    metadata,
+    requiredMetadataKeys,
+    queue,
+    lastCapturedSequence,
+    uploadedRecords: optionalCounter(source, "uploadedRecords", location),
+    uploadedBatches: optionalCounter(source, "uploadedBatches", location),
+    capturePaused: source.capturePaused === true,
+    lastError: typeof source.lastError === "string" ? safeErrorCategory(source.lastError, { allowEmpty: true }) : ""
+  };
+}
+function normalizePersistedRoot(value, { strict = false } = {}) {
+  if (!isPlainObject(value)) throw invalidState("root must be an object");
+  if (strict) rejectUnknownFields(value, PERSISTED_ROOT_FIELDS, "root");
+  if (!Object.hasOwn(value, "version") || value.version !== CAPTURE_STATE_VERSION) {
+    throw invalidState("version is unsupported");
+  }
+  const encodedContent = true;
+  if (Object.hasOwn(value, "sessions") && !isPlainObject(value.sessions)) {
+    throw invalidState("sessions must be an object");
+  }
+  if (Object.hasOwn(value, "tokens") && !isPlainObject(value.tokens)) {
+    throw invalidState("tokens must be an object");
+  }
+  const root = blankRoot();
+  for (const [sessionId, source] of Object.entries(value.sessions ?? {})) {
+    try {
+      validateSessionId(sessionId);
+    } catch {
+      throw invalidState("session mapping contains an invalid identifier");
+    }
+    root.sessions[sessionId] = normalizePersistedSession(
+      source,
+      `sessions.${sessionId}`,
+      { strict, encodedContent }
+    );
+  }
+  for (const [token, sessionId] of Object.entries(value.tokens ?? {})) {
+    try {
+      validateSessionToken(token);
+      validateSessionId(sessionId);
+    } catch {
+      throw invalidState("token mapping is malformed");
+    }
+    if (!Object.hasOwn(root.sessions, sessionId)) {
+      throw invalidState("token mapping does not identify a stored session");
+    }
+    if (root.sessions[sessionId].token !== token) {
+      throw invalidState("token mapping does not match its stored session");
+    }
+    root.tokens[token] = sessionId;
+  }
+  for (const [sessionId, session] of Object.entries(root.sessions)) {
+    if (session.token && (!Object.hasOwn(root.tokens, session.token) || root.tokens[session.token] !== sessionId)) {
+      throw invalidState(`sessions.${sessionId}.token has no matching mapping`);
+    }
+  }
+  return root;
+}
+function readCaptureRoot(dir) {
+  let parsed;
+  try {
+    parsed = readPrivateJson(fileOf(dir), MAX_CAPTURE_STATE_BYTES);
+  } catch {
+    throw new Error("cannot read capture state JSON");
+  }
+  if (parsed === void 0) return blankRoot();
+  return normalizePersistedRoot(parsed);
+}
+function persistedCaptureRoot(root) {
+  const sessions = /* @__PURE__ */ Object.create(null);
+  for (const [sessionId, session] of Object.entries(root.sessions)) {
+    sessions[sessionId] = {
+      ...session,
+      prompt: session.prompt == null ? null : { ...session.prompt, content: encodeContent(session.prompt.content) },
+      queue: session.queue.map((record) => ({
+        ...record,
+        messages: record.messages.map((message) => ({
+          ...message,
+          content: encodeContent(message.content)
+        }))
+      }))
+    };
+  }
+  return {
+    version: CAPTURE_STATE_VERSION,
+    sessions,
+    tokens: root.tokens
+  };
+}
+function pendingRequiredMetadataReserve(root) {
+  let missingFields = 0;
+  const maximumReservableFields = Math.floor(
+    MAX_CAPTURE_DATA_BYTES / CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES
+  );
+  for (const session of Object.values(root.sessions)) {
+    if (session.queue.length === 0) continue;
+    for (const key of session.requiredMetadataKeys) {
+      if (!Object.hasOwn(session.metadata, key)) {
+        missingFields += 1;
+        if (missingFields > maximumReservableFields) return MAX_CAPTURE_DATA_BYTES + 1;
+      }
+    }
+  }
+  return missingFields * CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES;
+}
+function writeCaptureRoot(dir, root, maxBytes = MAX_CAPTURE_STATE_BYTES, reservedBytes = 0) {
+  writeJson(fileOf(dir), persistedCaptureRoot(root), {
+    maxBytes: Math.max(0, maxBytes - reservedBytes)
+  });
+}
+function mutate(dir, operation, {
+  maxBytes = MAX_CAPTURE_STATE_BYTES,
+  reservePendingMetadata = false,
+  onCapacity
+} = {}) {
+  return withStateLock(dir, () => {
+    const root = readCaptureRoot(dir);
+    const result = operation(root);
+    try {
+      const reservedBytes = reservePendingMetadata ? pendingRequiredMetadataReserve(root) : 0;
+      writeCaptureRoot(dir, root, maxBytes, reservedBytes);
+      return result;
+    } catch (error) {
+      if (!isStateSizeError(error) || typeof onCapacity !== "function") throw error;
+      const original = readCaptureRoot(dir);
+      const capacityResult = onCapacity(original);
+      writeCaptureRoot(dir, original);
+      return capacityResult;
+    }
+  });
+}
+function mutateCaptureData(dir, operation, { onCapacity } = {}) {
+  return mutate(dir, operation, {
+    maxBytes: MAX_CAPTURE_DATA_BYTES,
+    reservePendingMetadata: true,
+    onCapacity
+  });
+}
+function requiredMetadataKeysFromSchema(schema) {
+  if (schema == null || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new TypeError("metadata schema must be a bounded object");
+  }
+  const schemaKeys = Reflect.ownKeys(schema);
+  if (schemaKeys.length > MAX_METADATA_KEYS || schemaKeys.some((key) => typeof key !== "string" || !key || bytes2(key) > MAX_METADATA_KEY_BYTES)) {
+    throw new TypeError("metadata schema keys must be bounded");
+  }
+  return schemaKeys.filter((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(schema, key);
+    return descriptor?.enumerable === true && Object.hasOwn(descriptor, "value") && descriptor.value?.required === true;
+  }).sort();
+}
+function assertRequiredMetadataIdentity(session, requiredMetadataKeys) {
+  if (session.requiredMetadataKeys.length !== requiredMetadataKeys.length || session.requiredMetadataKeys.some((key, index) => key !== requiredMetadataKeys[index])) {
+    throw new Error("metadata schema conflicts with fixed required keys");
+  }
+}
+function sessionFrom(root, sessionId, requiredMetadataKeys) {
+  if (Object.hasOwn(root.sessions, sessionId)) {
+    const session = root.sessions[sessionId];
+    if (requiredMetadataKeys !== void 0) {
+      assertRequiredMetadataIdentity(session, requiredMetadataKeys);
+    }
+    return session;
+  }
+  return normalizePersistedSession(
+    { requiredMetadataKeys: requiredMetadataKeys ?? [] },
+    `sessions.${sessionId}`
+  );
+}
+function registerPrompt(dir, sessionId, prompt, {
+  tokenFactory = randomUUID2,
+  pendingMaxBytes = MAX_CONFIGURED_PENDING_BYTES,
+  metadataSchema
+} = {}) {
+  validateSessionId(sessionId);
+  if (!Number.isSafeInteger(pendingMaxBytes) || pendingMaxBytes < 1 || pendingMaxBytes > MAX_CONFIGURED_PENDING_BYTES) {
+    throw new TypeError("pending prompt limit must be a bounded positive safe integer");
+  }
+  const requiredMetadataKeys = metadataSchema === void 0 ? void 0 : requiredMetadataKeysFromSchema(metadataSchema);
+  const content = String(prompt);
+  return mutateCaptureData(dir, (root) => {
+    const session = sessionFrom(root, sessionId, requiredMetadataKeys);
+    if (queueBytes(session.queue) + bytes2(content) > pendingMaxBytes) {
+      throw new RangeError("pending capture byte limit reached");
+    }
+    if (!session.token) {
+      const token = tokenFactory();
+      try {
+        validateSessionToken(token);
+      } catch {
+        throw new Error("session token factory must return a bounded non-empty string");
+      }
+      if (Object.hasOwn(root.tokens, token) && root.tokens[token] !== sessionId) {
+        throw new Error("session token collision with another session");
+      }
+      session.token = token;
+    } else if (Object.hasOwn(root.tokens, session.token) && root.tokens[session.token] !== sessionId) {
+      throw new Error("session token collision with another session");
+    }
+    root.tokens[session.token] = sessionId;
+    if (session.nextSequence === Number.MAX_SAFE_INTEGER) {
+      throw new RangeError("nextSequence cannot exceed the maximum safe integer");
+    }
+    session.nextSequence += 1;
+    session.prompt = {
+      sequence: session.nextSequence,
+      content,
+      capturedAt: Date.now()
+    };
+    root.sessions[sessionId] = session;
+    return {
+      token: session.token,
+      sequence: session.nextSequence,
+      metadata: cloneJson(session.metadata)
+    };
+  });
+}
+function queueBytes(queue) {
+  return queue.reduce((total, record) => total + (Array.isArray(record?.messages) ? record.messages : []).reduce(
+    (sum, message) => sum + bytes2(message?.content),
+    0
+  ), 0);
+}
+function dataValues(value, allowedKeys, requiredKeys, location) {
+  if (!isPlainObject(value)) throw new TypeError(`${location} must be a plain object`);
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || !allowedKeys.has(key)) {
+      throw new TypeError(`${location} has an unknown field`);
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  for (const key of requiredKeys) {
+    if (!Object.hasOwn(output, key)) throw new TypeError(`${location}.${key} is required`);
+  }
+  return output;
+}
+function canonicalizeMetadata(metadata) {
+  if (!isPlainObject(metadata)) {
+    throw new TypeError("record message metadata must be a plain object");
+  }
+  const output = /* @__PURE__ */ Object.create(null);
+  const keys = Reflect.ownKeys(metadata);
+  if (keys.length !== 0 && (keys.length !== CHUNK_METADATA_KEYS.size || keys.some((key) => typeof key !== "string" || !CHUNK_METADATA_KEYS.has(key)))) {
+    throw new TypeError("record message metadata must contain only complete chunk fields");
+  }
+  for (const key of keys) {
+    if (typeof key !== "string") {
+      throw new TypeError("record message metadata keys must be strings");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(metadata, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || typeof descriptor.value !== "string") {
+      throw new TypeError("record message metadata must contain enumerable string values");
+    }
+    output[key] = descriptor.value;
+  }
+  if (keys.length === 0) return output;
+  const group = output.chunk_group_id;
+  const indexText = output.chunk_index;
+  const countText = output.chunk_count;
+  if (!group || bytes2(group) > MAX_CHUNK_GROUP_BYTES) {
+    throw new TypeError("record chunk_group_id must be a bounded non-empty string");
+  }
+  if (!/^(0|[1-9]\d*)$/.test(indexText) || !/^[1-9]\d*$/.test(countText)) {
+    throw new TypeError("record chunk index and count must be canonical integers");
+  }
+  const index = Number(indexText);
+  const count = Number(countText);
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(count) || index >= count) {
+    throw new TypeError("record chunk index must be less than its safe chunk count");
+  }
+  return output;
+}
+function canonicalizeMessage(message, { encodedContent = false } = {}) {
+  const values = dataValues(
+    message,
+    /* @__PURE__ */ new Set(["role", "content", "messageId", "metadata"]),
+    ["role", "content", "messageId"],
+    "record message"
+  );
+  if (values.role !== "user" && values.role !== "assistant") {
+    throw new TypeError("record message role must be user or assistant");
+  }
+  if (typeof values.content !== "string") {
+    throw new TypeError("record message content must be a string");
+  }
+  if (typeof values.messageId !== "string" || values.messageId.length === 0 || bytes2(values.messageId) > MAX_MESSAGE_ID_BYTES) {
+    throw new TypeError("record messageId must be a bounded non-empty string");
+  }
+  const output = Object.assign(/* @__PURE__ */ Object.create(null), {
+    role: values.role,
+    content: encodedContent ? decodeContent(values.content) : values.content,
+    messageId: values.messageId
+  });
+  if (Object.hasOwn(values, "metadata")) {
+    output.metadata = canonicalizeMetadata(values.metadata);
+  }
+  return output;
+}
+function canonicalizeMessages(messages, { encodedContent = false } = {}) {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    throw new TypeError("record messages must be a non-empty array");
+  }
+  if (messages.length > MAX_RECORD_MESSAGES) {
+    throw new TypeError("record messages must be a bounded non-empty array");
+  }
+  const allowedKeys = /* @__PURE__ */ new Set(["length"]);
+  for (let index = 0; index < messages.length; index += 1) allowedKeys.add(String(index));
+  for (const key of Reflect.ownKeys(messages)) {
+    if (typeof key !== "string" || !allowedKeys.has(key)) {
+      throw new TypeError("record messages array has an unknown field");
+    }
+  }
+  const output = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(messages, String(index));
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("record messages must contain only data elements");
+    }
+    output.push(canonicalizeMessage(descriptor.value, { encodedContent }));
+  }
+  return output;
+}
+function canonicalizeRecord(record, { allowOperationalFields = false, encodedContent = false } = {}) {
+  const allowedKeys = /* @__PURE__ */ new Set(["id", "sequence", "mode", "capturedAt", "messages"]);
+  if (allowOperationalFields) {
+    allowedKeys.add("claimId");
+    allowedKeys.add("claimedAt");
+  }
+  const values = dataValues(
+    record,
+    allowedKeys,
+    ["id", "sequence", "mode", "capturedAt", "messages"],
+    "record"
+  );
+  if (typeof values.id !== "string" || values.id.length === 0 || bytes2(values.id) > MAX_RECORD_ID_BYTES) {
+    throw new TypeError("record id must be a bounded non-empty string");
+  }
+  if (!Number.isSafeInteger(values.sequence) || values.sequence < 1) {
+    throw new TypeError("record sequence must be a positive safe integer");
+  }
+  if (!Number.isFinite(values.capturedAt) || values.capturedAt < 0) {
+    throw new TypeError("record capturedAt must be a finite non-negative number");
+  }
+  if (!SAFE_MODES.has(values.mode)) {
+    throw new TypeError("record mode must be conversation or assistant_output");
+  }
+  const messages = canonicalizeMessages(values.messages, { encodedContent });
+  const messageIds = /* @__PURE__ */ new Set();
+  for (const message of messages) {
+    if (messageIds.has(message.messageId)) {
+      throw new TypeError("record messageIds must be unique");
+    }
+    messageIds.add(message.messageId);
+  }
+  const output = Object.assign(/* @__PURE__ */ Object.create(null), {
+    id: values.id,
+    sequence: values.sequence,
+    mode: values.mode,
+    capturedAt: values.capturedAt,
+    messages
+  });
+  const hasClaimId = Object.hasOwn(values, "claimId");
+  const hasClaimedAt = Object.hasOwn(values, "claimedAt");
+  if (hasClaimId !== hasClaimedAt) {
+    throw new TypeError("record claim fields must appear together");
+  }
+  if (hasClaimId) {
+    validateClaimId(values.claimId);
+    if (!Number.isFinite(values.claimedAt) || values.claimedAt < 0) {
+      throw new TypeError("record claimedAt must be a finite non-negative number");
+    }
+    output.claimId = values.claimId;
+    output.claimedAt = values.claimedAt;
+  }
+  return output;
+}
+function validateSessionId(sessionId) {
+  if (typeof sessionId !== "string" || sessionId.trim().length === 0) {
+    throw new TypeError("sessionId must be a non-empty string");
+  }
+  if (bytes2(sessionId) > MAX_SESSION_ID_BYTES) {
+    throw new TypeError("sessionId must be a bounded non-empty string");
+  }
+}
+function validateSessionToken(token) {
+  if (typeof token !== "string" || token.trim().length === 0) {
+    throw new TypeError("session token must be a non-empty string");
+  }
+  if (bytes2(token) > MAX_SESSION_TOKEN_BYTES) {
+    throw new TypeError("session token must be a bounded non-empty string");
+  }
+}
+function validateClaimId(claimId) {
+  if (typeof claimId !== "string" || claimId.length === 0 || bytes2(claimId) > MAX_CLAIM_ID_BYTES) {
+    throw new TypeError("claimId must be a bounded non-empty string");
+  }
+}
+
 // src/hooks/retrieve.mjs
 function queryOf(input) {
   let q = (input.prompt ?? input.user_prompt ?? "").trim();
   if (!q && input.transcript_path) {
     try {
-      q = latestUserPrompt(fs2.readFileSync(input.transcript_path, "utf8"));
+      q = latestUserPrompt(fs3.readFileSync(input.transcript_path, "utf8"));
     } catch {
     }
   }
   return q;
 }
-async function runRetrieve(input, { client, config, logger = makeLogger() }) {
-  if (config.retrievalEnabled === false) return null;
-  const query = queryOf(input);
-  if (!query || query.length < config.minQueryLength) return null;
-  await ensureMemoryStore(client, config);
-  const scope = readScope(config, {});
-  const { results } = await searchMemories(client, config, { query, scope });
-  if (!results.length) return null;
-  logger.debug(`retrieved ${results.length} memories`);
+function trustedPromptOf(input) {
+  if (typeof input.prompt === "string") return input.prompt;
+  if (typeof input.user_prompt === "string") return input.user_prompt;
+  return "";
+}
+async function runRetrieve(input, {
+  client,
+  config,
+  logger = makeLogger(),
+  stateDir: stateDir2
+}) {
+  const contexts = [];
+  const trustedPrompt = trustedPromptOf(input);
+  const mode = config.writeback?.mode ?? "legacy_transcript";
+  const safeMode = mode === "conversation" || mode === "assistant_output";
+  if (config.writebackEnabled !== false && safeMode) {
+    if (!trustedPrompt.trim()) {
+      logger.warn("safe writeback skipped prompt capture: missing trusted prompt");
+    } else {
+      const sessionId = typeof input.session_id === "string" ? input.session_id.trim() : "";
+      if (!sessionId) {
+        logger.warn("safe writeback skipped prompt capture: missing session_id");
+      } else {
+        try {
+          const registered = registerPrompt(
+            stateDir2 ?? stateDir(),
+            sessionId,
+            trustedPrompt,
+            {
+              pendingMaxBytes: config.writeback?.pendingMaxBytes,
+              metadataSchema: config.writeback?.dynamicMetadata ?? {}
+            }
+          );
+          const instruction = metadataInstruction({
+            sessionToken: registered.token,
+            schema: config.writeback?.dynamicMetadata ?? {},
+            resolved: registered.metadata
+          });
+          if (instruction) contexts.push(instruction);
+        } catch {
+          logger.warn("safe writeback prompt capture failed");
+        }
+      }
+    }
+  }
+  if (config.retrievalEnabled !== false) {
+    try {
+      const query = queryOf(input);
+      if (query && query.length >= config.minQueryLength) {
+        await ensureMemoryStore(client, config);
+        const scope = readScope(config, {});
+        const { results } = await searchMemories(client, config, { query, scope });
+        if (results.length) {
+          logger.debug(`retrieved ${results.length} memories`);
+          contexts.push(formatResults(results, { includeScores: config.includeScores }));
+        }
+      }
+    } catch {
+      logger.warn("automatic memory retrieval failed");
+    }
+  }
+  if (!contexts.length) return null;
   return {
     hookSpecificOutput: {
       hookEventName: "UserPromptSubmit",
-      additionalContext: formatResults(results, { includeScores: config.includeScores })
+      additionalContext: contexts.join("\n\n")
     }
   };
 }

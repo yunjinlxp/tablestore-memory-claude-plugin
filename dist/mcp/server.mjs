@@ -41,10 +41,10 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js
+// node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js
 var OTSClientError;
 var init_client_error = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js"() {
     OTSClientError = class extends Error {
       constructor(message) {
         super(message);
@@ -54,10 +54,10 @@ var init_client_error = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js
+// node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js
 var OTSServiceError;
 var init_service_error = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js"() {
     OTSServiceError = class extends Error {
       statusCode;
       requestId;
@@ -73,10 +73,10 @@ var init_service_error = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js
 var RequestContext;
 var init_request_context = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js"() {
     RequestContext = class {
       #credentials;
       #signDate;
@@ -97,7 +97,7 @@ var init_request_context = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js
 import { createHmac } from "node:crypto";
 function hmacSha1Base64(signingKey, content) {
   return createHmac("sha1", signingKey).update(content, "utf8").digest("base64");
@@ -135,7 +135,7 @@ function splitQuery(query) {
 }
 var OTS_HEADER_PREFIX, SignBase;
 var init_sign_base = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js"() {
     init_client_error();
     OTS_HEADER_PREFIX = "x-ots-";
     SignBase = class {
@@ -169,10 +169,10 @@ ${uri}`);
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js
 var SignV2;
 var init_sign_v2 = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js"() {
     init_sign_base();
     SignV2 = class extends SignBase {
       getSigningKey(requestContext) {
@@ -185,14 +185,14 @@ var init_sign_v2 = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js
 import { createHmac as createHmac2 } from "node:crypto";
 function hmacSha256Bytes(signingKey, content) {
   return createHmac2("sha256", signingKey).update(content, "utf8").digest();
 }
 var V4_SIGNATURE_PRODUCT, V4_SIGNATURE_SEED, V4_SIGNATURE_PREFIX, V4_SIGNATURE_CONSTANT, V4_SIGNATURE_SALT, SignV4;
 var init_sign_v4 = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js"() {
     init_client_error();
     init_sign_base();
     V4_SIGNATURE_PRODUCT = "ots";
@@ -237,21 +237,21 @@ var init_sign_v4 = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js
 function isUnset(value) {
   return value === UNSET || value === void 0;
 }
 var UNSET;
 var init_unset = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js"() {
     UNSET = /* @__PURE__ */ Symbol("UNSET");
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js
 var MetadataFieldType, SearchType, RerankingType, RetrievalQueryType;
 var init_enums = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js"() {
     (function(MetadataFieldType2) {
       MetadataFieldType2["STRING"] = "string";
       MetadataFieldType2["LONG"] = "long";
@@ -279,10 +279,10 @@ var init_enums = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js
 var MetadataFilter, MetadataFilterBuilder;
 var init_metadata_filter = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js"() {
     MetadataFilter = class _MetadataFilter {
       payload;
       constructor(payload) {
@@ -404,7 +404,7 @@ var init_metadata_filter = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/base.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/base.js
 function assignIfPresent(target, key, value) {
   if (!isUnset(value)) {
     target[key] = value;
@@ -420,15 +420,15 @@ function toJsonValue(value) {
   return value;
 }
 var init_base = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/base.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/base.js"() {
     init_unset();
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js
 var MetadataField, EmbeddingConfiguration, CreateKnowledgeBaseRequest, DeleteKnowledgeBaseRequest, DescribeKnowledgeBaseRequest, ListKnowledgeBaseRequest, UpdateKnowledgeBaseRequest;
 var init_knowledge_base = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js"() {
     init_base();
     MetadataField = class {
       name;
@@ -540,10 +540,10 @@ var init_knowledge_base = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/document.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/document.js
 var AddDocumentItem, UploadDocumentItem, DeleteDocumentItem, AddDocumentsRequest, UploadDocumentsRequest, GetDocumentRequest, ListDocumentsRequest, DeleteDocumentsRequest, UpdateDocumentRequest;
 var init_document = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/document.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/document.js"() {
     init_base();
     AddDocumentItem = class {
       ossKey;
@@ -698,10 +698,10 @@ var init_document = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js
 var UpdateChunkItem, UpdateChunksRequest, ListChunksRequest;
 var init_chunk = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js"() {
     init_base();
     UpdateChunkItem = class {
       chunkId;
@@ -766,10 +766,10 @@ var init_chunk = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js
 var RetrievalQuery, DenseVectorSearchConfiguration, FullTextSearchConfiguration, RRFConfiguration, ModelConfiguration, WeightConfiguration, RerankingConfiguration, RetrievalConfiguration, RetrieveRequest;
 var init_retrieve = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js"() {
     init_base();
     init_enums();
     RetrievalQuery = class {
@@ -913,10 +913,10 @@ var init_retrieve = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js
 var Scope, MessagePayload, CreateMemoryStoreRequest, GetMemoryStoreRequest, ListMemoryStoresRequest, UpdateMemoryStoreRequest, DeleteMemoryStoreRequest, AddMemoriesRequest, SearchMemoriesRequest, ListMemoriesRequest, GetMemoryRequest, UpdateMemoryRequest, DeleteMemoryRequest, ListMemoryStoreMessagesRequest, ListMemoryStoreRequestsRequest, GetMemoryTaskRequest, ListMemoryTasksRequest, ListMemoryStoreScopesRequest, CreateMemoryDreamTaskRequest, GetMemoryDreamTaskRequest, ListMemoryDreamTasksRequest, CancelMemoryDreamTaskRequest, ListMemoryDreamActionsRequest, ApplyMemoryDreamActionsRequest;
 var init_memory = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js"() {
     init_base();
     Scope = class {
       appId;
@@ -1411,7 +1411,7 @@ var init_memory = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js
+// node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js
 function toJSONRequest(value) {
   if (value && typeof value === "object" && "toJSONRequest" in value && typeof value.toJSONRequest === "function") {
     return value.toJSONRequest();
@@ -1419,11 +1419,11 @@ function toJSONRequest(value) {
   return value;
 }
 var init_to_json_request = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js"() {
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js
+// node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js
 import { createHash } from "node:crypto";
 function md5Base64(content) {
   const hash2 = createHash("md5");
@@ -1431,20 +1431,20 @@ function md5Base64(content) {
   return hash2.digest("base64");
 }
 var init_md5 = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js"() {
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/version.js
+// node_modules/@tablestore/agent-storage/dist/src/core/version.js
 var SDK_VERSION, DEFAULT_USER_AGENT;
 var init_version = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/version.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/version.js"() {
     SDK_VERSION = "0.0.8";
     DEFAULT_USER_AGENT = `@tablestore/agent-storage/${SDK_VERSION}`;
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js
+// node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js
 function buildDateHeader(date5 = /* @__PURE__ */ new Date()) {
   const iso = date5.toISOString();
   return `${iso.slice(0, 19)}.000Z`;
@@ -1471,14 +1471,14 @@ function buildRequestHeaders(options) {
 }
 var API_VERSION;
 var init_headers = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js"() {
     init_md5();
     init_version();
     API_VERSION = "2015-12-31";
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js
+// node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js
 function normalizeHeaders(headers) {
   const normalized = {};
   headers.forEach((value, key) => {
@@ -1488,7 +1488,7 @@ function normalizeHeaders(headers) {
 }
 var OTSJSONClient;
 var init_ots_json_client = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js"() {
     init_client_error();
     init_service_error();
     init_sign_v2();
@@ -1625,10 +1625,10 @@ var init_ots_json_client = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js
+// node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js
 var AgentStorageClient;
 var init_agent_storage_client = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js"() {
     init_ots_json_client();
     init_version();
     init_to_json_request();
@@ -1765,7 +1765,7 @@ var init_agent_storage_client = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/index.js
+// node_modules/@tablestore/agent-storage/dist/src/index.js
 var src_exports = {};
 __export(src_exports, {
   AddDocumentItem: () => AddDocumentItem,
@@ -1836,7 +1836,7 @@ __export(src_exports, {
   toJSONRequest: () => toJSONRequest
 });
 var init_src = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/index.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/index.js"() {
     init_client_error();
     init_service_error();
     init_request_context();
@@ -1855,9 +1855,9 @@ var init_src = __esm({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/codegen/code.js
+// node_modules/ajv/dist/compile/codegen/code.js
 var require_code = __commonJS({
-  "../../node_modules/ajv/dist/compile/codegen/code.js"(exports) {
+  "node_modules/ajv/dist/compile/codegen/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.regexpCode = exports.getEsmExportName = exports.getProperty = exports.safeStringify = exports.stringify = exports.strConcat = exports.addCodeArg = exports.str = exports._ = exports.nil = exports._Code = exports.Name = exports.IDENTIFIER = exports._CodeOrName = void 0;
@@ -2009,9 +2009,9 @@ var require_code = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/codegen/scope.js
+// node_modules/ajv/dist/compile/codegen/scope.js
 var require_scope = __commonJS({
-  "../../node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
+  "node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ValueScope = exports.ValueScopeName = exports.Scope = exports.varKinds = exports.UsedValueState = void 0;
@@ -2154,9 +2154,9 @@ var require_scope = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/codegen/index.js
+// node_modules/ajv/dist/compile/codegen/index.js
 var require_codegen = __commonJS({
-  "../../node_modules/ajv/dist/compile/codegen/index.js"(exports) {
+  "node_modules/ajv/dist/compile/codegen/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.or = exports.and = exports.not = exports.CodeGen = exports.operators = exports.varKinds = exports.ValueScopeName = exports.ValueScope = exports.Scope = exports.Name = exports.regexpCode = exports.stringify = exports.getProperty = exports.nil = exports.strConcat = exports.str = exports._ = void 0;
@@ -2874,9 +2874,9 @@ var require_codegen = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/util.js
+// node_modules/ajv/dist/compile/util.js
 var require_util = __commonJS({
-  "../../node_modules/ajv/dist/compile/util.js"(exports) {
+  "node_modules/ajv/dist/compile/util.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.checkStrictMode = exports.getErrorPath = exports.Type = exports.useFunc = exports.setEvaluated = exports.evaluatedPropsToName = exports.mergeEvaluated = exports.eachItem = exports.unescapeJsonPointer = exports.escapeJsonPointer = exports.escapeFragment = exports.unescapeFragment = exports.schemaRefOrVal = exports.schemaHasRulesButRef = exports.schemaHasRules = exports.checkUnknownRules = exports.alwaysValidSchema = exports.toHash = void 0;
@@ -3041,9 +3041,9 @@ var require_util = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/names.js
+// node_modules/ajv/dist/compile/names.js
 var require_names = __commonJS({
-  "../../node_modules/ajv/dist/compile/names.js"(exports) {
+  "node_modules/ajv/dist/compile/names.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -3080,9 +3080,9 @@ var require_names = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/errors.js
+// node_modules/ajv/dist/compile/errors.js
 var require_errors = __commonJS({
-  "../../node_modules/ajv/dist/compile/errors.js"(exports) {
+  "node_modules/ajv/dist/compile/errors.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendErrors = exports.resetErrorsCount = exports.reportExtraError = exports.reportError = exports.keyword$DataError = exports.keywordError = void 0;
@@ -3202,9 +3202,9 @@ var require_errors = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/validate/boolSchema.js
+// node_modules/ajv/dist/compile/validate/boolSchema.js
 var require_boolSchema = __commonJS({
-  "../../node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
+  "node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.boolOrEmptySchema = exports.topBoolOrEmptySchema = void 0;
@@ -3253,9 +3253,9 @@ var require_boolSchema = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/rules.js
+// node_modules/ajv/dist/compile/rules.js
 var require_rules = __commonJS({
-  "../../node_modules/ajv/dist/compile/rules.js"(exports) {
+  "node_modules/ajv/dist/compile/rules.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getRules = exports.isJSONType = void 0;
@@ -3284,9 +3284,9 @@ var require_rules = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/validate/applicability.js
+// node_modules/ajv/dist/compile/validate/applicability.js
 var require_applicability = __commonJS({
-  "../../node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
+  "node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.shouldUseRule = exports.shouldUseGroup = exports.schemaHasRulesForType = void 0;
@@ -3307,9 +3307,9 @@ var require_applicability = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/validate/dataType.js
+// node_modules/ajv/dist/compile/validate/dataType.js
 var require_dataType = __commonJS({
-  "../../node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
+  "node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.reportTypeError = exports.checkDataTypes = exports.checkDataType = exports.coerceAndCheckDataType = exports.getJSONTypes = exports.getSchemaTypes = exports.DataType = void 0;
@@ -3491,9 +3491,9 @@ var require_dataType = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/validate/defaults.js
+// node_modules/ajv/dist/compile/validate/defaults.js
 var require_defaults = __commonJS({
-  "../../node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
+  "node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.assignDefaults = void 0;
@@ -3528,9 +3528,9 @@ var require_defaults = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/code.js
+// node_modules/ajv/dist/vocabularies/code.js
 var require_code2 = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/code.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateUnion = exports.validateArray = exports.usePattern = exports.callValidateCode = exports.schemaProperties = exports.allSchemaProperties = exports.noPropertyInData = exports.propertyInData = exports.isOwnProperty = exports.hasPropFunc = exports.reportMissingProp = exports.checkMissingProp = exports.checkReportMissingProp = void 0;
@@ -3661,9 +3661,9 @@ var require_code2 = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/validate/keyword.js
+// node_modules/ajv/dist/compile/validate/keyword.js
 var require_keyword = __commonJS({
-  "../../node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
+  "node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateKeywordUsage = exports.validSchemaType = exports.funcKeywordCode = exports.macroKeywordCode = void 0;
@@ -3779,9 +3779,9 @@ var require_keyword = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/validate/subschema.js
+// node_modules/ajv/dist/compile/validate/subschema.js
 var require_subschema = __commonJS({
-  "../../node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
+  "node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendSubschemaMode = exports.extendSubschemaData = exports.getSubschema = void 0;
@@ -3862,9 +3862,9 @@ var require_subschema = __commonJS({
   }
 });
 
-// ../../node_modules/fast-deep-equal/index.js
+// node_modules/fast-deep-equal/index.js
 var require_fast_deep_equal = __commonJS({
-  "../../node_modules/fast-deep-equal/index.js"(exports, module) {
+  "node_modules/fast-deep-equal/index.js"(exports, module) {
     "use strict";
     module.exports = function equal(a, b) {
       if (a === b) return true;
@@ -3897,9 +3897,9 @@ var require_fast_deep_equal = __commonJS({
   }
 });
 
-// ../../node_modules/json-schema-traverse/index.js
+// node_modules/json-schema-traverse/index.js
 var require_json_schema_traverse = __commonJS({
-  "../../node_modules/json-schema-traverse/index.js"(exports, module) {
+  "node_modules/json-schema-traverse/index.js"(exports, module) {
     "use strict";
     var traverse = module.exports = function(schema, opts, cb) {
       if (typeof opts == "function") {
@@ -3985,9 +3985,9 @@ var require_json_schema_traverse = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/resolve.js
+// node_modules/ajv/dist/compile/resolve.js
 var require_resolve = __commonJS({
-  "../../node_modules/ajv/dist/compile/resolve.js"(exports) {
+  "node_modules/ajv/dist/compile/resolve.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getSchemaRefs = exports.resolveUrl = exports.normalizeId = exports._getFullPath = exports.getFullPath = exports.inlineRef = void 0;
@@ -4141,9 +4141,9 @@ var require_resolve = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/validate/index.js
+// node_modules/ajv/dist/compile/validate/index.js
 var require_validate = __commonJS({
-  "../../node_modules/ajv/dist/compile/validate/index.js"(exports) {
+  "node_modules/ajv/dist/compile/validate/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getData = exports.KeywordCxt = exports.validateFunctionCode = void 0;
@@ -4649,9 +4649,9 @@ var require_validate = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/runtime/validation_error.js
+// node_modules/ajv/dist/runtime/validation_error.js
 var require_validation_error = __commonJS({
-  "../../node_modules/ajv/dist/runtime/validation_error.js"(exports) {
+  "node_modules/ajv/dist/runtime/validation_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var ValidationError = class extends Error {
@@ -4665,9 +4665,9 @@ var require_validation_error = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/ref_error.js
+// node_modules/ajv/dist/compile/ref_error.js
 var require_ref_error = __commonJS({
-  "../../node_modules/ajv/dist/compile/ref_error.js"(exports) {
+  "node_modules/ajv/dist/compile/ref_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var resolve_1 = require_resolve();
@@ -4682,9 +4682,9 @@ var require_ref_error = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/compile/index.js
+// node_modules/ajv/dist/compile/index.js
 var require_compile = __commonJS({
-  "../../node_modules/ajv/dist/compile/index.js"(exports) {
+  "node_modules/ajv/dist/compile/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.resolveSchema = exports.getCompilingSchema = exports.resolveRef = exports.compileSchema = exports.SchemaEnv = void 0;
@@ -4906,9 +4906,9 @@ var require_compile = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/refs/data.json
+// node_modules/ajv/dist/refs/data.json
 var require_data = __commonJS({
-  "../../node_modules/ajv/dist/refs/data.json"(exports, module) {
+  "node_modules/ajv/dist/refs/data.json"(exports, module) {
     module.exports = {
       $id: "https://raw.githubusercontent.com/ajv-validator/ajv/master/lib/refs/data.json#",
       description: "Meta-schema for $data reference (JSON AnySchema extension proposal)",
@@ -4925,9 +4925,9 @@ var require_data = __commonJS({
   }
 });
 
-// ../../node_modules/fast-uri/lib/utils.js
+// node_modules/fast-uri/lib/utils.js
 var require_utils = __commonJS({
-  "../../node_modules/fast-uri/lib/utils.js"(exports, module) {
+  "node_modules/fast-uri/lib/utils.js"(exports, module) {
     "use strict";
     var isUUID = RegExp.prototype.test.bind(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu);
     var isIPv4 = RegExp.prototype.test.bind(/^(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)$/u);
@@ -5051,8 +5051,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path2) {
-      let input = path2;
+    function removeDotSegments(path4) {
+      let input = path4;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -5238,9 +5238,9 @@ var require_utils = __commonJS({
   }
 });
 
-// ../../node_modules/fast-uri/lib/schemes.js
+// node_modules/fast-uri/lib/schemes.js
 var require_schemes = __commonJS({
-  "../../node_modules/fast-uri/lib/schemes.js"(exports, module) {
+  "node_modules/fast-uri/lib/schemes.js"(exports, module) {
     "use strict";
     var { isUUID } = require_utils();
     var URN_REG = /([\da-z][\d\-a-z]{0,31}):((?:[\w!$'()*+,\-.:;=@]|%[\da-f]{2})+)/iu;
@@ -5304,8 +5304,8 @@ var require_schemes = __commonJS({
         wsComponent.secure = void 0;
       }
       if (wsComponent.resourceName) {
-        const [path2, query] = wsComponent.resourceName.split("?");
-        wsComponent.path = path2 && path2 !== "/" ? path2 : void 0;
+        const [path4, query] = wsComponent.resourceName.split("?");
+        wsComponent.path = path4 && path4 !== "/" ? path4 : void 0;
         wsComponent.query = query;
         wsComponent.resourceName = void 0;
       }
@@ -5448,9 +5448,9 @@ var require_schemes = __commonJS({
   }
 });
 
-// ../../node_modules/fast-uri/index.js
+// node_modules/fast-uri/index.js
 var require_fast_uri = __commonJS({
-  "../../node_modules/fast-uri/index.js"(exports, module) {
+  "node_modules/fast-uri/index.js"(exports, module) {
     "use strict";
     var { normalizeIPv6, removeDotSegments, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, escapePreservingEscapes, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
@@ -5734,9 +5734,9 @@ var require_fast_uri = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/runtime/uri.js
+// node_modules/ajv/dist/runtime/uri.js
 var require_uri = __commonJS({
-  "../../node_modules/ajv/dist/runtime/uri.js"(exports) {
+  "node_modules/ajv/dist/runtime/uri.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var uri = require_fast_uri();
@@ -5745,9 +5745,9 @@ var require_uri = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/core.js
+// node_modules/ajv/dist/core.js
 var require_core = __commonJS({
-  "../../node_modules/ajv/dist/core.js"(exports) {
+  "node_modules/ajv/dist/core.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = void 0;
@@ -6356,9 +6356,9 @@ var require_core = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/core/id.js
+// node_modules/ajv/dist/vocabularies/core/id.js
 var require_id = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var def = {
@@ -6371,9 +6371,9 @@ var require_id = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/core/ref.js
+// node_modules/ajv/dist/vocabularies/core/ref.js
 var require_ref = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.callRef = exports.getValidate = void 0;
@@ -6493,9 +6493,9 @@ var require_ref = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/core/index.js
+// node_modules/ajv/dist/vocabularies/core/index.js
 var require_core2 = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id_1 = require_id();
@@ -6514,9 +6514,9 @@ var require_core2 = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/limitNumber.js
+// node_modules/ajv/dist/vocabularies/validation/limitNumber.js
 var require_limitNumber = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6546,9 +6546,9 @@ var require_limitNumber = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/multipleOf.js
+// node_modules/ajv/dist/vocabularies/validation/multipleOf.js
 var require_multipleOf = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6574,9 +6574,9 @@ var require_multipleOf = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/runtime/ucs2length.js
+// node_modules/ajv/dist/runtime/ucs2length.js
 var require_ucs2length = __commonJS({
-  "../../node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
+  "node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     function ucs2length(str2) {
@@ -6600,9 +6600,9 @@ var require_ucs2length = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/limitLength.js
+// node_modules/ajv/dist/vocabularies/validation/limitLength.js
 var require_limitLength = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6632,9 +6632,9 @@ var require_limitLength = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/pattern.js
+// node_modules/ajv/dist/vocabularies/validation/pattern.js
 var require_pattern = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -6669,9 +6669,9 @@ var require_pattern = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/limitProperties.js
+// node_modules/ajv/dist/vocabularies/validation/limitProperties.js
 var require_limitProperties = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6698,9 +6698,9 @@ var require_limitProperties = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/required.js
+// node_modules/ajv/dist/vocabularies/validation/required.js
 var require_required = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -6780,9 +6780,9 @@ var require_required = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/limitItems.js
+// node_modules/ajv/dist/vocabularies/validation/limitItems.js
 var require_limitItems = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6809,9 +6809,9 @@ var require_limitItems = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/runtime/equal.js
+// node_modules/ajv/dist/runtime/equal.js
 var require_equal = __commonJS({
-  "../../node_modules/ajv/dist/runtime/equal.js"(exports) {
+  "node_modules/ajv/dist/runtime/equal.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var equal = require_fast_deep_equal();
@@ -6820,9 +6820,9 @@ var require_equal = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
+// node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
 var require_uniqueItems = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dataType_1 = require_dataType();
@@ -6887,9 +6887,9 @@ var require_uniqueItems = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/const.js
+// node_modules/ajv/dist/vocabularies/validation/const.js
 var require_const = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6916,9 +6916,9 @@ var require_const = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/enum.js
+// node_modules/ajv/dist/vocabularies/validation/enum.js
 var require_enum = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6965,9 +6965,9 @@ var require_enum = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/validation/index.js
+// node_modules/ajv/dist/vocabularies/validation/index.js
 var require_validation = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var limitNumber_1 = require_limitNumber();
@@ -7003,9 +7003,9 @@ var require_validation = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
+// node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
 var require_additionalItems = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateAdditionalItems = void 0;
@@ -7056,9 +7056,9 @@ var require_additionalItems = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/items.js
+// node_modules/ajv/dist/vocabularies/applicator/items.js
 var require_items = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateTuple = void 0;
@@ -7113,9 +7113,9 @@ var require_items = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
+// node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
 var require_prefixItems = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var items_1 = require_items();
@@ -7130,9 +7130,9 @@ var require_prefixItems = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/items2020.js
+// node_modules/ajv/dist/vocabularies/applicator/items2020.js
 var require_items2020 = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -7165,9 +7165,9 @@ var require_items2020 = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/contains.js
+// node_modules/ajv/dist/vocabularies/applicator/contains.js
 var require_contains = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -7259,9 +7259,9 @@ var require_contains = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/dependencies.js
+// node_modules/ajv/dist/vocabularies/applicator/dependencies.js
 var require_dependencies = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateSchemaDeps = exports.validatePropertyDeps = exports.error = void 0;
@@ -7353,9 +7353,9 @@ var require_dependencies = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
+// node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
 var require_propertyNames = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -7396,9 +7396,9 @@ var require_propertyNames = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
+// node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
 var require_additionalProperties = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -7502,9 +7502,9 @@ var require_additionalProperties = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/properties.js
+// node_modules/ajv/dist/vocabularies/applicator/properties.js
 var require_properties = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var validate_1 = require_validate();
@@ -7560,9 +7560,9 @@ var require_properties = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
+// node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
 var require_patternProperties = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -7634,9 +7634,9 @@ var require_patternProperties = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/not.js
+// node_modules/ajv/dist/vocabularies/applicator/not.js
 var require_not = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -7665,9 +7665,9 @@ var require_not = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/anyOf.js
+// node_modules/ajv/dist/vocabularies/applicator/anyOf.js
 var require_anyOf = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -7682,9 +7682,9 @@ var require_anyOf = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/oneOf.js
+// node_modules/ajv/dist/vocabularies/applicator/oneOf.js
 var require_oneOf = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -7740,9 +7740,9 @@ var require_oneOf = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/allOf.js
+// node_modules/ajv/dist/vocabularies/applicator/allOf.js
 var require_allOf = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -7767,9 +7767,9 @@ var require_allOf = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/if.js
+// node_modules/ajv/dist/vocabularies/applicator/if.js
 var require_if = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -7836,9 +7836,9 @@ var require_if = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/thenElse.js
+// node_modules/ajv/dist/vocabularies/applicator/thenElse.js
 var require_thenElse = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -7854,9 +7854,9 @@ var require_thenElse = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/applicator/index.js
+// node_modules/ajv/dist/vocabularies/applicator/index.js
 var require_applicator = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var additionalItems_1 = require_additionalItems();
@@ -7902,9 +7902,9 @@ var require_applicator = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/format/format.js
+// node_modules/ajv/dist/vocabularies/format/format.js
 var require_format = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -7992,9 +7992,9 @@ var require_format = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/format/index.js
+// node_modules/ajv/dist/vocabularies/format/index.js
 var require_format2 = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var format_1 = require_format();
@@ -8003,9 +8003,9 @@ var require_format2 = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/metadata.js
+// node_modules/ajv/dist/vocabularies/metadata.js
 var require_metadata = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.contentVocabulary = exports.metadataVocabulary = void 0;
@@ -8026,9 +8026,9 @@ var require_metadata = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/draft7.js
+// node_modules/ajv/dist/vocabularies/draft7.js
 var require_draft7 = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var core_1 = require_core2();
@@ -8048,9 +8048,9 @@ var require_draft7 = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/discriminator/types.js
+// node_modules/ajv/dist/vocabularies/discriminator/types.js
 var require_types = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DiscrError = void 0;
@@ -8062,9 +8062,9 @@ var require_types = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/vocabularies/discriminator/index.js
+// node_modules/ajv/dist/vocabularies/discriminator/index.js
 var require_discriminator = __commonJS({
-  "../../node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
+  "node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -8167,9 +8167,9 @@ var require_discriminator = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/refs/json-schema-draft-07.json
+// node_modules/ajv/dist/refs/json-schema-draft-07.json
 var require_json_schema_draft_07 = __commonJS({
-  "../../node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
+  "node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
     module.exports = {
       $schema: "http://json-schema.org/draft-07/schema#",
       $id: "http://json-schema.org/draft-07/schema#",
@@ -8324,9 +8324,9 @@ var require_json_schema_draft_07 = __commonJS({
   }
 });
 
-// ../../node_modules/ajv/dist/ajv.js
+// node_modules/ajv/dist/ajv.js
 var require_ajv = __commonJS({
-  "../../node_modules/ajv/dist/ajv.js"(exports, module) {
+  "node_modules/ajv/dist/ajv.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MissingRefError = exports.ValidationError = exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = exports.Ajv = void 0;
@@ -8394,9 +8394,9 @@ var require_ajv = __commonJS({
   }
 });
 
-// ../../node_modules/ajv-formats/dist/formats.js
+// node_modules/ajv-formats/dist/formats.js
 var require_formats = __commonJS({
-  "../../node_modules/ajv-formats/dist/formats.js"(exports) {
+  "node_modules/ajv-formats/dist/formats.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatNames = exports.fastFormats = exports.fullFormats = void 0;
@@ -8597,9 +8597,9 @@ var require_formats = __commonJS({
   }
 });
 
-// ../../node_modules/ajv-formats/dist/limit.js
+// node_modules/ajv-formats/dist/limit.js
 var require_limit = __commonJS({
-  "../../node_modules/ajv-formats/dist/limit.js"(exports) {
+  "node_modules/ajv-formats/dist/limit.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatLimitDefinition = void 0;
@@ -8669,9 +8669,9 @@ var require_limit = __commonJS({
   }
 });
 
-// ../../node_modules/ajv-formats/dist/index.js
+// node_modules/ajv-formats/dist/index.js
 var require_dist = __commonJS({
-  "../../node_modules/ajv-formats/dist/index.js"(exports, module) {
+  "node_modules/ajv-formats/dist/index.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var formats_1 = require_formats();
@@ -8698,12 +8698,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs2, exportName) {
+    function addFormats(ajv, list, fs3, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs2[f]);
+        ajv.addFormat(f, fs3[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -8715,6 +8715,18 @@ var require_dist = __commonJS({
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+// src/core/capture-limits.mjs
+var MAX_CONFIGURED_PENDING_BYTES = 100 * 1024 * 1024;
+var MAX_CONFIGURED_PENDING_RECORDS = 1e4;
+var MAX_PERSISTED_CONTENT_EXPANSION = 2;
+var CAPTURE_STRUCTURE_RESERVE_BYTES = 64 * 1024 * 1024;
+var MAX_CAPTURE_DATA_BYTES = MAX_PERSISTED_CONTENT_EXPANSION * MAX_CONFIGURED_PENDING_BYTES + CAPTURE_STRUCTURE_RESERVE_BYTES;
+var CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES = 6 * (64 + 1024) + 128;
+var CAPTURE_OPERATIONAL_HEADROOM_BYTES = 512 * 1024;
+var MAX_CAPTURE_STATE_BYTES = MAX_CAPTURE_DATA_BYTES + CAPTURE_OPERATIONAL_HEADROOM_BYTES;
+
+// src/core/config.mjs
 var bool = (v, d) => v == null ? d : ["1", "true", "yes", "on"].includes(String(v).toLowerCase());
 var num = (v, d) => {
   const n = Number(v);
@@ -8724,10 +8736,80 @@ var str = (v) => {
   const s = v == null ? "" : String(v).trim();
   return s || void 0;
 };
+var boundedInt = (v, d, min, max) => Math.max(min, Math.min(max, Math.trunc(num(v, d))));
+var utf8Bytes = (v) => Buffer.byteLength(String(v ?? ""), "utf8");
+var MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES = 512;
+function parseJsonObject(value, label) {
+  if (value == null || value === "") return {};
+  let parsed = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch (e) {
+      throw new Error(`${label} must be valid JSON: ${e.message}`);
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${label} must be a JSON object`);
+  }
+  return parsed;
+}
+function parseDynamicMetadata(value) {
+  const raw = parseJsonObject(value, "dynamic metadata");
+  const entries = Object.entries(raw);
+  if (entries.length > 16) throw new Error("dynamic metadata supports at most 16 keys");
+  const out = {};
+  for (const [rawKey, rawSpec] of entries) {
+    const key = String(rawKey).trim();
+    if (!key || utf8Bytes(key) > 64) throw new Error(`invalid dynamic metadata key: ${rawKey}`);
+    if (Object.hasOwn(out, key)) throw new Error(`duplicate dynamic metadata key after trimming: ${key}`);
+    if (!rawSpec || typeof rawSpec !== "object" || Array.isArray(rawSpec)) {
+      throw new Error(`dynamic metadata ${key} must be an object`);
+    }
+    const description = str(rawSpec.description);
+    if (!description) throw new Error(`dynamic metadata ${key}.description is required`);
+    if (utf8Bytes(description) > MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES) {
+      throw new Error(
+        `dynamic metadata ${key}.description exceeds ${MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES} UTF-8 bytes`
+      );
+    }
+    const hasRequired = Object.hasOwn(rawSpec, "required");
+    if (hasRequired && typeof rawSpec.required !== "boolean") {
+      throw new Error(`dynamic metadata ${key}.required must be a boolean`);
+    }
+    Object.defineProperty(out, key, {
+      value: { description, required: hasRequired ? rawSpec.required : false },
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  }
+  return out;
+}
+function resolveDreamInstructions(env, file2) {
+  const envInline = str(env.TABLESTORE_MEMORY_DREAM_INSTRUCTIONS);
+  const envFile = str(env.TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE);
+  const useEnv = envInline != null || envFile != null;
+  const inline = useEnv ? envInline : str(file2.dreamInstructions);
+  const filename = useEnv ? envFile : str(file2.dreamInstructionsFile);
+  if (inline && filename) throw new Error("Dream instructions and instructions file are mutually exclusive");
+  let instructions = inline ?? "";
+  if (filename) {
+    const baseDir = str(file2.__configDir) ?? process.cwd();
+    const resolved = path.isAbsolute(filename) ? filename : path.join(baseDir, filename);
+    try {
+      instructions = fs.readFileSync(resolved, "utf8").trim();
+    } catch {
+      throw new Error("Dream instructions file is unreadable");
+    }
+  }
+  if (utf8Bytes(instructions) > 4e3) throw new Error("Dream instructions exceed 4000 bytes");
+  return instructions;
+}
 function loadFileConfig(home = os.homedir()) {
   try {
     const p = path.join(home, ".tablestore-memory", "config.json");
-    return JSON.parse(fs.readFileSync(p, "utf8"));
+    return { ...JSON.parse(fs.readFileSync(p, "utf8")), __configDir: path.dirname(p) };
   } catch {
     return {};
   }
@@ -8750,6 +8832,36 @@ function resolveConfig(env = process.env, file2 = {}) {
   } else {
     return { ok: false, error: "missing auth: set TABLESTORE_MEMORY_API_KEY or TABLESTORE_ACCESS_KEY_ID+SECRET" };
   }
+  let writebackMode;
+  let dynamicMetadata;
+  try {
+    writebackMode = pick2("TABLESTORE_MEMORY_WRITEBACK_MODE", "writebackMode") ?? "conversation";
+    if (!["conversation", "assistant_output", "legacy_transcript"].includes(writebackMode)) {
+      throw new Error("writeback mode must be conversation, assistant_output, or legacy_transcript");
+    }
+    dynamicMetadata = parseDynamicMetadata(
+      env.TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON ?? file2.dynamicMetadata
+    );
+    if (writebackMode === "legacy_transcript" && Object.values(dynamicMetadata).some((spec) => spec.required)) {
+      throw new Error("required metadata is not supported with legacy_transcript mode");
+    }
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  const requestedDreamTaskType = pick2("TABLESTORE_MEMORY_DREAM_TASK_TYPE", "dreamTaskType") ?? "memory";
+  let dreamTaskType2 = requestedDreamTaskType;
+  let dreamInstructions2 = "";
+  let dreamConfigError = "";
+  if (!["memory", "profile", "skill"].includes(requestedDreamTaskType)) {
+    dreamTaskType2 = "memory";
+    dreamConfigError = "Dream task type must be memory, profile, or skill";
+  } else {
+    try {
+      dreamInstructions2 = resolveDreamInstructions(env, file2);
+    } catch (e) {
+      dreamConfigError = e.message;
+    }
+  }
   const retrievalEnabled = bool(env.TABLESTORE_MEMORY_RETRIEVAL_ENABLED ?? file2.retrievalEnabled, true);
   const config2 = {
     endpoint,
@@ -8768,11 +8880,40 @@ function resolveConfig(env = process.env, file2 = {}) {
       retrievalEnabled
     ),
     writebackEnabled: bool(env.TABLESTORE_MEMORY_WRITEBACK_ENABLED ?? file2.writebackEnabled, true),
+    writeback: {
+      mode: writebackMode,
+      dynamicMetadata,
+      pendingMaxRecords: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_MAX_RECORDS ?? file2.pendingMaxRecords,
+        1e3,
+        1,
+        1e4
+      ),
+      pendingMaxBytes: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_MAX_BYTES ?? file2.pendingMaxBytes,
+        10 * 1024 * 1024,
+        32e3,
+        MAX_CONFIGURED_PENDING_BYTES
+      ),
+      pendingRetentionHours: Math.max(
+        1,
+        num(env.TABLESTORE_MEMORY_PENDING_RETENTION_HOURS ?? file2.pendingRetentionHours, 168)
+      ),
+      claimTtlMs: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_CLAIM_TTL_SECONDS ?? file2.pendingClaimTtlSeconds,
+        300,
+        30,
+        3600
+      ) * 1e3
+    },
     includeScores: bool(env.TABLESTORE_MEMORY_INCLUDE_SCORES ?? file2.includeScores, true),
     minQueryLength: Math.max(0, num(env.TABLESTORE_MEMORY_MIN_QUERY_LENGTH ?? file2.minQueryLength, 6)),
     autoCreateStore: bool(env.TABLESTORE_MEMORY_AUTO_CREATE_STORE ?? file2.autoCreateStore, true),
     dream: {
-      enabled: bool(env.TABLESTORE_MEMORY_DREAM_ENABLED ?? file2.dreamEnabled, true),
+      enabled: bool(env.TABLESTORE_MEMORY_DREAM_ENABLED ?? file2.dreamEnabled, true) && !dreamConfigError,
+      taskType: dreamTaskType2,
+      instructions: dreamInstructions2,
+      configError: dreamConfigError,
       applyMode: (pick2("TABLESTORE_MEMORY_DREAM_APPLY_MODE", "dreamApplyMode") ?? "safe_auto") === "proposal" ? "proposal" : "safe_auto",
       confidence: Math.max(0, Math.min(1, num(env.TABLESTORE_MEMORY_DREAM_CONFIDENCE ?? file2.dreamConfidence, 0.9))),
       maxScopes: Math.max(1, Math.min(20, num(env.TABLESTORE_MEMORY_DREAM_MAX_SCOPES ?? file2.dreamMaxScopes, 20))),
@@ -8905,74 +9046,363 @@ ${lines.join("\n")}`;
 }
 
 // src/core/add.mjs
-var bytes = (s) => Buffer.byteLength(String(s ?? ""), "utf8");
-function truncateUtf8(value, maxBytes) {
-  const text2 = String(value ?? "");
-  const buf = Buffer.from(text2, "utf8");
-  if (buf.length <= maxBytes) return text2;
-  let end = maxBytes;
-  while (end > 0 && (buf[end] & 192) === 128) end--;
-  return buf.subarray(0, end).toString("utf8");
-}
-function normalizeMessage(message, maxBytes) {
-  const content = truncateUtf8(message?.content, maxBytes);
-  return content === message?.content ? message : { ...message, content };
-}
-function chunkMessages(messages, maxCount = 20, maxBytes = 32e3) {
-  const batches = [];
-  let cur = [];
-  let curBytes = 0;
-  for (const input of messages) {
-    const m = normalizeMessage(input, maxBytes);
-    const b = bytes(m.content);
-    if (cur.length > 0 && (cur.length >= maxCount || curBytes + b > maxBytes)) {
-      batches.push(cur);
-      cur = [];
-      curBytes = 0;
-    }
-    cur.push(m);
-    curBytes += b;
+import { randomUUID } from "node:crypto";
+
+// src/core/capture.mjs
+import { createHash as createHash2 } from "node:crypto";
+var MAX_ADD_MESSAGES = 20;
+var MAX_ADD_BYTES = 32e3;
+var MAX_METADATA_INSTRUCTION_BYTES = 12 * 1024;
+var RESERVED_CHUNK_METADATA = ["chunk_group_id", "chunk_index", "chunk_count"];
+var bytes = (value) => Buffer.byteLength(String(value ?? ""), "utf8");
+function positiveInteger(value, name) {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new RangeError(`${name} must be a positive integer`);
   }
-  if (cur.length) batches.push(cur);
+  return value;
+}
+function codePointBytes(codePoint) {
+  if (codePoint <= 127) return 1;
+  if (codePoint <= 2047) return 2;
+  if (codePoint <= 65535) return 3;
+  return 4;
+}
+function splitContent(value, maxBytes) {
+  positiveInteger(maxBytes, "maxBytes");
+  const text2 = String(value ?? "");
+  const parts = [];
+  let chunkStart = 0;
+  let chunkBytes = 0;
+  let totalBytes = 0;
+  let lastLine = null;
+  let lastParagraph = null;
+  for (let index = 0; index < text2.length; ) {
+    const codePoint = text2.codePointAt(index);
+    const width = codePoint > 65535 ? 2 : 1;
+    const characterBytes = codePointBytes(codePoint);
+    if (characterBytes > maxBytes) {
+      throw new RangeError("a UTF-8 character exceeds the maxBytes limit");
+    }
+    while (chunkBytes + characterBytes > maxBytes) {
+      const boundary = lastParagraph?.index > chunkStart ? lastParagraph : lastLine?.index > chunkStart ? lastLine : { index, byteOffset: totalBytes };
+      if (boundary.index === chunkStart) {
+        throw new RangeError("a UTF-8 character exceeds the maxBytes limit");
+      }
+      parts.push(text2.slice(chunkStart, boundary.index));
+      chunkStart = boundary.index;
+      chunkBytes = totalBytes - boundary.byteOffset;
+      if (lastParagraph?.index <= chunkStart) lastParagraph = null;
+      if (lastLine?.index <= chunkStart) lastLine = null;
+    }
+    const nextIndex = index + width;
+    totalBytes += characterBytes;
+    chunkBytes += characterBytes;
+    if (text2[index] === "\n") {
+      lastLine = { index: nextIndex, byteOffset: totalBytes };
+      if (index > chunkStart && text2[index - 1] === "\n") {
+        lastParagraph = lastLine;
+      }
+    }
+    index = nextIndex;
+  }
+  parts.push(text2.slice(chunkStart));
+  return parts;
+}
+function splitMessageForRecord(message, recordId, messageIndex, maxBytes = MAX_ADD_BYTES, { assignUnsplitId = true } = {}) {
+  const content = String(message?.content ?? "");
+  const parts = splitContent(content, maxBytes);
+  const reservedKey = parts.length > 1 ? RESERVED_CHUNK_METADATA.find((key) => message?.metadata != null && Object.hasOwn(message.metadata, key)) : void 0;
+  if (reservedKey) {
+    throw new Error(`reserved chunk metadata field ${reservedKey} cannot be supplied when splitting`);
+  }
+  const group = createHash2("sha256").update(`${recordId}\0${messageIndex}\0${message?.role ?? ""}\0${content}`).digest("hex").slice(0, 24);
+  const hasCallerMessageId = message?.messageId != null;
+  const baseMessageId = String(message?.messageId ?? group);
+  return parts.map((part, index) => {
+    const assignMessageId = parts.length > 1 || hasCallerMessageId || assignUnsplitId;
+    const output = {
+      ...message,
+      content: part,
+      ...assignMessageId ? {
+        messageId: parts.length > 1 ? `${baseMessageId}:${index}` : baseMessageId
+      } : {},
+      ...parts.length > 1 ? {
+        metadata: {
+          ...message?.metadata ?? {},
+          chunk_group_id: group,
+          chunk_index: String(index),
+          chunk_count: String(parts.length)
+        }
+      } : {}
+    };
+    if (!assignMessageId) delete output.messageId;
+    return output;
+  });
+}
+var messageBytes = (message) => bytes(message?.content);
+function batchCapturedRecords(records, maxCount = MAX_ADD_MESSAGES, maxBytes = MAX_ADD_BYTES) {
+  positiveInteger(maxCount, "maxCount");
+  positiveInteger(maxBytes, "maxBytes");
+  const batches = [];
+  let current = { messages: [], messageIds: [], recordIds: [] };
+  let currentBytes = 0;
+  const flush = () => {
+    if (current.messages.length) batches.push(current);
+    current = { messages: [], messageIds: [], recordIds: [] };
+    currentBytes = 0;
+  };
+  for (const record2 of records) {
+    const messages = record2.messages;
+    if (messages.some((message) => messageBytes(message) > maxBytes)) {
+      throw new RangeError(
+        `captured record ${record2.id} has a message that exceeds maxBytes; split it before persistence`
+      );
+    }
+    const recordBytes = messages.reduce(
+      (total, message) => total + messageBytes(message),
+      0
+    );
+    const fitsWhole = messages.length <= maxCount && recordBytes <= maxBytes;
+    if (fitsWhole && current.messages.length && (current.messages.length + messages.length > maxCount || currentBytes + recordBytes > maxBytes)) {
+      flush();
+    }
+    for (const message of messages) {
+      const size = messageBytes(message);
+      if (current.messages.length && (current.messages.length >= maxCount || currentBytes + size > maxBytes)) {
+        flush();
+      }
+      current.messages.push(message);
+      current.messageIds.push(message.messageId);
+      if (!current.recordIds.includes(record2.id)) current.recordIds.push(record2.id);
+      currentBytes += size;
+    }
+  }
+  flush();
   return batches;
 }
-async function addMemories(client, config2, { messages, text: text2, scope, sync = false }) {
+
+// src/core/add.mjs
+function chunkMessages(messages, maxCount = 20, maxBytes = 32e3) {
+  const namespace = `generic:${randomUUID()}`;
+  const records = messages.map((message, index) => ({
+    id: `${namespace}:${index}`,
+    messages: splitMessageForRecord(
+      message,
+      `${namespace}:${index}`,
+      0,
+      maxBytes,
+      { assignUnsplitId: false }
+    )
+  }));
+  return batchCapturedRecords(records, maxCount, maxBytes).map((batch) => batch.messages);
+}
+async function addMemoryBatch(client, config2, {
+  messages,
+  scope,
+  metadata,
+  sync = false
+}) {
+  return client.addMemories({
+    memoryStoreName: config2.storeName,
+    scope,
+    messages,
+    ...metadata && Object.keys(metadata).length ? { metadata } : {},
+    sync
+  });
+}
+async function addMemories(client, config2, {
+  messages,
+  text: text2,
+  scope,
+  metadata,
+  sync = false
+}) {
   if (text2 != null) {
-    await client.addMemories({ memoryStoreName: config2.storeName, scope, text: text2, sync });
+    await client.addMemories({ memoryStoreName: config2.storeName, scope, text: text2, metadata, sync });
     return;
   }
   const batches = chunkMessages(messages ?? []);
   for (const batch of batches) {
-    await client.addMemories({ memoryStoreName: config2.storeName, scope, messages: batch, sync });
+    await addMemoryBatch(client, config2, { messages: batch, scope, metadata, sync });
   }
 }
 
 // src/core/dream.mjs
 var TERMINAL = /* @__PURE__ */ new Set(["completed", "completed_with_failures", "failed", "cancelled"]);
+var DREAM_TASK_TYPES = /* @__PURE__ */ new Set(["memory", "profile", "skill"]);
+var MAX_TIMER_DELAY_MS = 2147483647;
+var DREAM_OPTION_KEYS = /* @__PURE__ */ new Set([
+  "scopes",
+  "taskType",
+  "instructions",
+  "applyMode",
+  "incremental",
+  "wait",
+  "pollIntervalMs",
+  "pollTimeoutMs"
+]);
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function runDream(client, config2, {
-  scopes,
-  applyMode,
-  wait = false,
-  pollIntervalMs = 3e3,
-  pollTimeoutMs = 6e4
-}) {
-  const mode = applyMode ?? config2.dream.applyMode;
-  const conf = config2.dream.confidence;
-  const created = await client.createMemoryDreamTask({
+function dreamTaskType(value) {
+  if (!DREAM_TASK_TYPES.has(value)) {
+    throw new TypeError("Dream task type must be memory, profile, or skill");
+  }
+  return value;
+}
+function dreamInstructions(value) {
+  if (typeof value !== "string") {
+    throw new TypeError("Dream instructions must be a string");
+  }
+  if (Buffer.byteLength(value, "utf8") > 4e3) {
+    throw new TypeError("Dream instructions must not exceed 4000 UTF-8 bytes");
+  }
+  return value;
+}
+function assertPlainObject(value, location) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError(`${location} must be a plain object`);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(`${location} must have a plain prototype`);
+  }
+}
+function dreamApplyMode(value) {
+  if (value !== "proposal" && value !== "safe_auto") {
+    throw new TypeError("Dream apply mode must be proposal or safe_auto");
+  }
+  return value;
+}
+function dreamConfidence(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new TypeError("Dream confidence must be a finite number from 0 to 1");
+  }
+  return value;
+}
+function dreamBoolean(value, location) {
+  if (typeof value !== "boolean") throw new TypeError(`${location} must be a boolean`);
+  return value;
+}
+function dreamPollInteger(value, location, { positive = false } = {}) {
+  if (!Number.isSafeInteger(value) || value < (positive ? 1 : 0)) {
+    throw new TypeError(
+      `${location} must be a ${positive ? "positive" : "non-negative"} safe integer`
+    );
+  }
+  return value;
+}
+function dreamOptions(options) {
+  assertPlainObject(options, "Dream options");
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of Reflect.ownKeys(options)) {
+    if (typeof key !== "string" || !DREAM_OPTION_KEYS.has(key)) {
+      throw new TypeError("Dream options have invalid fields");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`Dream option ${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+function optionalDataProperty(source, key, location) {
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    throw new TypeError(`${location} must be an object`);
+  }
+  if (!Object.hasOwn(source, key)) return void 0;
+  const descriptor = Object.getOwnPropertyDescriptor(source, key);
+  if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+    throw new TypeError(`${location}.${key} must be an enumerable data property`);
+  }
+  return descriptor.value;
+}
+function canonicalDreamArguments(args) {
+  assertPlainObject(args, "Dream arguments");
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of Reflect.ownKeys(args)) {
+    if (typeof key !== "string") {
+      throw new TypeError("Dream arguments must not contain symbol fields");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(args, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`Dream argument ${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+function validateDreamOptions(options) {
+  const requested = dreamOptions(options);
+  if (Object.hasOwn(requested, "taskType")) dreamTaskType(requested.taskType);
+  if (Object.hasOwn(requested, "instructions")) dreamInstructions(requested.instructions);
+  if (Object.hasOwn(requested, "applyMode")) dreamApplyMode(requested.applyMode);
+  if (Object.hasOwn(requested, "incremental")) {
+    dreamBoolean(requested.incremental, "Dream incremental");
+  }
+  if (Object.hasOwn(requested, "wait")) dreamBoolean(requested.wait, "Dream wait");
+  if (Object.hasOwn(requested, "pollIntervalMs")) {
+    dreamPollInteger(requested.pollIntervalMs, "Dream poll interval", { positive: true });
+  }
+  if (Object.hasOwn(requested, "pollTimeoutMs")) {
+    dreamPollInteger(requested.pollTimeoutMs, "Dream poll timeout");
+  }
+  return requested;
+}
+async function runDream(client, config2, options) {
+  const requested = validateDreamOptions(options);
+  const configured = optionalDataProperty(config2, "dream", "Dream config") ?? {};
+  assertPlainObject(configured, "Dream config");
+  if (Reflect.ownKeys(configured).some((key) => typeof key !== "string")) {
+    throw new TypeError("Dream config must not contain symbol fields");
+  }
+  const configuredTaskType = optionalDataProperty(configured, "taskType", "Dream config");
+  const configuredInstructions = optionalDataProperty(
+    configured,
+    "instructions",
+    "Dream config"
+  );
+  const configuredApplyModeValue = optionalDataProperty(configured, "applyMode", "Dream config");
+  const configuredConfidenceValue = optionalDataProperty(
+    configured,
+    "confidence",
+    "Dream config"
+  );
+  const configuredApplyMode = Object.hasOwn(configured, "applyMode") ? dreamApplyMode(configuredApplyModeValue) : void 0;
+  const conf = Object.hasOwn(configured, "confidence") ? dreamConfidence(configuredConfidenceValue) : void 0;
+  const taskType = dreamTaskType(
+    Object.hasOwn(requested, "taskType") ? requested.taskType : Object.hasOwn(configured, "taskType") ? configuredTaskType : "memory"
+  );
+  const instructions = dreamInstructions(
+    Object.hasOwn(requested, "instructions") ? requested.instructions : Object.hasOwn(configured, "instructions") ? configuredInstructions : ""
+  );
+  const requestedApplyMode = Object.hasOwn(requested, "applyMode") ? dreamApplyMode(requested.applyMode) : void 0;
+  const mode = Object.hasOwn(requested, "applyMode") ? requestedApplyMode : configuredApplyMode;
+  const incremental = Object.hasOwn(requested, "incremental") ? dreamBoolean(requested.incremental, "Dream incremental") : false;
+  const wait = Object.hasOwn(requested, "wait") ? dreamBoolean(requested.wait, "Dream wait") : false;
+  const pollIntervalMs = Object.hasOwn(requested, "pollIntervalMs") ? dreamPollInteger(requested.pollIntervalMs, "Dream poll interval", { positive: true }) : 3e3;
+  const pollTimeoutMs = Object.hasOwn(requested, "pollTimeoutMs") ? dreamPollInteger(requested.pollTimeoutMs, "Dream poll timeout") : 6e4;
+  if (mode === "safe_auto" && conf === void 0) {
+    throw new TypeError("Dream confidence is required for safe_auto apply mode");
+  }
+  const body = {
     memoryStoreName: config2.storeName,
-    scopes,
-    taskType: "memory",
-    applyMode: mode,
-    incremental: true,
-    ...mode === "safe_auto" ? { confidenceThresholds: { add: conf, update: conf, merge: conf } } : {}
-  });
+    scopes: requested.scopes,
+    taskType,
+    ...instructions.length > 0 ? { instructions } : {},
+    ...incremental ? { incremental: true } : {},
+    ...taskType === "memory" && mode != null ? { applyMode: mode } : {},
+    ...taskType === "memory" && mode === "safe_auto" ? { confidenceThresholds: { add: conf, update: conf, merge: conf } } : {}
+  };
+  const created = await client.createMemoryDreamTask(body);
+  if (!wait) return created;
   const dreamId = created?.dreamId;
-  if (!wait || !dreamId) return created;
-  const deadline = Date.now() + pollTimeoutMs;
+  if (!dreamId) return created;
+  const deadline = Math.min(Number.MAX_SAFE_INTEGER, Date.now() + pollTimeoutMs);
   let last = created;
   while (Date.now() < deadline) {
-    await sleep(pollIntervalMs);
+    const remainingMs = deadline - Date.now();
+    await sleep(Math.min(pollIntervalMs, remainingMs, MAX_TIMER_DELAY_MS));
+    if (Date.now() >= deadline) break;
     try {
       last = await client.getMemoryDreamTask({ memoryStoreName: config2.storeName, dreamId });
       if (TERMINAL.has(last?.status)) break;
@@ -8982,7 +9412,1403 @@ async function runDream(client, config2, {
   return last;
 }
 
-// ../../node_modules/zod/v3/helpers/util.js
+// src/core/error-category.mjs
+var CATEGORIES = [
+  "timeout",
+  "network",
+  "auth",
+  "rate_limit",
+  "invalid_response",
+  "unknown"
+];
+var SAFE_ERROR_CATEGORIES = new Set(CATEGORIES);
+var SAFE_CATEGORIZED_ERROR = /* @__PURE__ */ Symbol("safeCategorizedError");
+var MAX_SIGNAL_BYTES = 128;
+var MAX_CAUSE_DEPTH = 3;
+var CODE_CATEGORIES = /* @__PURE__ */ new Map([
+  ["401", "auth"],
+  ["403", "auth"],
+  ["UNAUTHORIZED", "auth"],
+  ["FORBIDDEN", "auth"],
+  ["ACCESS_DENIED", "auth"],
+  ["AUTH_ERROR", "auth"],
+  ["AUTHENTICATION_ERROR", "auth"],
+  ["INVALID_CREDENTIALS", "auth"],
+  ["429", "rate_limit"],
+  ["RATE_LIMIT", "rate_limit"],
+  ["RATE_LIMITED", "rate_limit"],
+  ["ERR_RATE_LIMIT", "rate_limit"],
+  ["THROTTLED", "rate_limit"],
+  ["TOO_MANY_REQUESTS", "rate_limit"],
+  ["ETIMEDOUT", "timeout"],
+  ["ESOCKETTIMEDOUT", "timeout"],
+  ["ERR_REQUEST_TIMEOUT", "timeout"],
+  ["UND_ERR_CONNECT_TIMEOUT", "timeout"],
+  ["UND_ERR_HEADERS_TIMEOUT", "timeout"],
+  ["TIMEOUT", "timeout"],
+  ["ABORT_ERR", "timeout"],
+  ["ECONNRESET", "network"],
+  ["ECONNREFUSED", "network"],
+  ["ECONNABORTED", "network"],
+  ["ENETUNREACH", "network"],
+  ["ENETDOWN", "network"],
+  ["ENETRESET", "network"],
+  ["EHOSTUNREACH", "network"],
+  ["EPIPE", "network"],
+  ["EAI_AGAIN", "network"],
+  ["ENOTFOUND", "network"],
+  ["ERR_NETWORK", "network"],
+  ["NETWORK_ERROR", "network"],
+  ["FETCH_ERROR", "network"],
+  ["FETCH_FAILED", "network"],
+  ["UND_ERR_SOCKET", "network"],
+  ["UND_ERR_CONNECT", "network"],
+  ["INVALID_RESPONSE", "invalid_response"],
+  ["ERR_INVALID_RESPONSE", "invalid_response"],
+  ["MALFORMED_RESPONSE", "invalid_response"],
+  ["UNEXPECTED_STATUS", "invalid_response"]
+]);
+var NAME_CATEGORIES = /* @__PURE__ */ new Map([
+  ["timeouterror", "timeout"],
+  ["aborterror", "timeout"],
+  ["networkerror", "network"],
+  ["fetcherror", "network"],
+  ["socketerror", "network"],
+  ["dnserror", "network"],
+  ["authenticationerror", "auth"],
+  ["authorizationerror", "auth"],
+  ["unauthorizederror", "auth"],
+  ["forbiddenerror", "auth"],
+  ["credentialerror", "auth"],
+  ["ratelimiterror", "rate_limit"],
+  ["throttleerror", "rate_limit"],
+  ["throttlingerror", "rate_limit"],
+  ["toomanyrequestserror", "rate_limit"],
+  ["invalidresponseerror", "invalid_response"]
+]);
+function isSafeErrorCategory(value) {
+  return SAFE_ERROR_CATEGORIES.has(value);
+}
+function dataProperty(source, key) {
+  if (source == null || typeof source !== "object") return void 0;
+  const descriptor = Object.getOwnPropertyDescriptor(source, key);
+  return descriptor && Object.hasOwn(descriptor, "value") ? descriptor.value : void 0;
+}
+function boundedString(value) {
+  if (typeof value !== "string" || value.length > MAX_SIGNAL_BYTES || Buffer.byteLength(value, "utf8") > MAX_SIGNAL_BYTES) {
+    return void 0;
+  }
+  return value;
+}
+function categoryFromStatus(value) {
+  let status = value;
+  if (typeof status === "string") {
+    const bounded = boundedString(status);
+    if (!bounded || !/^[0-9]{3}$/.test(bounded)) return void 0;
+    status = Number(bounded);
+  }
+  if (!Number.isSafeInteger(status)) return void 0;
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429) return "rate_limit";
+  if (status === 408 || status === 504) return "timeout";
+  if (status === 502 || status === 503) return "network";
+  return void 0;
+}
+function categoryFromCode(value) {
+  if (typeof value === "number") return categoryFromStatus(value);
+  const code = boundedString(value);
+  return code ? CODE_CATEGORIES.get(code.toUpperCase()) : void 0;
+}
+function categoryFromName(value) {
+  const name = boundedString(value);
+  return name ? NAME_CATEGORIES.get(name.toLowerCase()) : void 0;
+}
+function categoryFromTransportString(value, allowEmpty) {
+  if (allowEmpty && value === "") return "";
+  const signal = boundedString(value);
+  if (signal === void 0) return "unknown";
+  const exact = signal.toLowerCase();
+  if (isSafeErrorCategory(exact)) return exact;
+  const codeCategory = categoryFromCode(signal);
+  if (codeCategory) return codeCategory;
+  if (exact === "fetch failed" || exact === "network error" || exact === "network failure") {
+    return "network";
+  }
+  const http = /^HTTP (401|403|408|429|502|503|504)(?: (?:Unauthorized|Forbidden|Request Timeout|Too Many Requests|Bad Gateway|Service Unavailable|Gateway Timeout))?$/i.exec(signal);
+  return http ? categoryFromStatus(Number(http[1])) : "unknown";
+}
+function classifyStructuredError(error51, depth, seen) {
+  if (error51 == null || typeof error51 !== "object" || seen.has(error51)) return "unknown";
+  seen.add(error51);
+  const marker = dataProperty(error51, SAFE_CATEGORIZED_ERROR);
+  const storedCategory = boundedString(dataProperty(error51, "category"));
+  if (typeof marker === "string" && isSafeErrorCategory(storedCategory)) {
+    return storedCategory;
+  }
+  const direct = categoryFromCode(dataProperty(error51, "code")) ?? categoryFromStatus(dataProperty(error51, "status")) ?? categoryFromStatus(dataProperty(error51, "statusCode")) ?? categoryFromName(dataProperty(error51, "name"));
+  if (direct) return direct;
+  if (depth >= MAX_CAUSE_DEPTH) return "unknown";
+  const cause = dataProperty(error51, "cause");
+  return cause != null && typeof cause === "object" ? classifyStructuredError(cause, depth + 1, seen) : "unknown";
+}
+function safeErrorCategory(error51, { allowEmpty = false } = {}) {
+  try {
+    return typeof error51 === "string" ? categoryFromTransportString(error51, allowEmpty) : classifyStructuredError(error51, 0, /* @__PURE__ */ new WeakSet());
+  } catch {
+    return "unknown";
+  }
+}
+function categorizedError(prefix, categoryOrError, name) {
+  const category = safeErrorCategory(categoryOrError);
+  const error51 = new Error(`${prefix}: ${category}`);
+  error51.name = name;
+  error51.category = category;
+  error51[SAFE_CATEGORIZED_ERROR] = prefix;
+  return error51;
+}
+
+// src/core/capture-state.mjs
+import path3 from "node:path";
+import { TextDecoder } from "node:util";
+
+// src/core/state.mjs
+import fs2 from "node:fs";
+import os3 from "node:os";
+import path2 from "node:path";
+import { createHash as createHash3, randomUUID as randomUUID2 } from "node:crypto";
+import { execFileSync } from "node:child_process";
+var LOCK_WAIT_MS = 5e3;
+var LOCK_STALE_MS = 3e4;
+var LOCK_RETRY_MS = 10;
+var PRIVATE_DIRECTORY_MODE = 448;
+var PRIVATE_FILE_MODE = 384;
+var LOCK_OWNER_FILE = "owner.json";
+var LOCK_RECLAIM_FILE = "reclaim.json";
+var MAX_PROCESS_STAT_BYTES = 4096;
+var MAX_PROCESS_IDENTITY_OUTPUT_BYTES = 4096;
+var PROCESS_IDENTITY_TIMEOUT_MS = 1e3;
+var PROCESS_IDENTITY_FALLBACK_GRACE_MS = 5 * 60 * 1e3;
+var MAX_STATE_TEMP_ATTEMPTS = 8;
+var MAX_SESSION_STATE_BYTES = 8 * 1024 * 1024;
+var LOCAL_STATE_READ_ERROR = "cannot read local state JSON";
+var LOCAL_STATE_DIRECTORY_ERROR = "invalid local state directory";
+var STATE_SIZE_ERROR = /* @__PURE__ */ Symbol("stateSizeError");
+var WAITER = new Int32Array(new SharedArrayBuffer(4));
+function hardenMode(target, mode) {
+  if (process.platform !== "win32") fs2.chmodSync(target, mode);
+}
+function invalidStateDirectory() {
+  return new Error(LOCAL_STATE_DIRECTORY_ERROR);
+}
+function stateSizeError() {
+  const error51 = new RangeError("local state JSON exceeds its durable size limit");
+  error51[STATE_SIZE_ERROR] = true;
+  return error51;
+}
+function sameIdentity(left, right) {
+  return left.dev === right.dev && left.ino === right.ino;
+}
+function validatePrivateDirectory(dir, { created = false } = {}) {
+  try {
+    let pathStat = fs2.lstatSync(dir);
+    const posix = process.platform !== "win32";
+    if (pathStat.isSymbolicLink() || !pathStat.isDirectory() || posix && pathStat.uid !== process.getuid()) {
+      throw invalidStateDirectory();
+    }
+    if (created && posix) {
+      fs2.chmodSync(dir, PRIVATE_DIRECTORY_MODE);
+      const hardened = fs2.lstatSync(dir);
+      if (!sameIdentity(pathStat, hardened)) throw invalidStateDirectory();
+      pathStat = hardened;
+    }
+    if (posix && (pathStat.mode & 511) !== PRIVATE_DIRECTORY_MODE) {
+      throw invalidStateDirectory();
+    }
+    if (!posix) return { dev: pathStat.dev, ino: pathStat.ino };
+    const flags = fs2.constants.O_RDONLY | (fs2.constants.O_DIRECTORY ?? 0) | (fs2.constants.O_NOFOLLOW ?? 0) | (fs2.constants.O_NONBLOCK ?? 0);
+    const descriptor = fs2.openSync(dir, flags);
+    try {
+      const descriptorStat = fs2.fstatSync(descriptor);
+      if (!descriptorStat.isDirectory() || descriptorStat.uid !== process.getuid() || (descriptorStat.mode & 511) !== PRIVATE_DIRECTORY_MODE || !sameIdentity(pathStat, descriptorStat)) {
+        throw invalidStateDirectory();
+      }
+    } finally {
+      fs2.closeSync(descriptor);
+    }
+    return { dev: pathStat.dev, ino: pathStat.ino };
+  } catch {
+    throw invalidStateDirectory();
+  }
+}
+function ensurePrivateDirectory(dir) {
+  let created = false;
+  try {
+    fs2.lstatSync(dir);
+  } catch (error51) {
+    if (error51?.code !== "ENOENT") throw invalidStateDirectory();
+    try {
+      created = fs2.mkdirSync(dir, {
+        recursive: true,
+        mode: PRIVATE_DIRECTORY_MODE
+      }) !== void 0;
+    } catch {
+      throw invalidStateDirectory();
+    }
+  }
+  return validatePrivateDirectory(dir, { created });
+}
+function verifyPrivateDirectory(dir, identity) {
+  const current = validatePrivateDirectory(dir);
+  if (!sameIdentity(current, identity)) throw invalidStateDirectory();
+}
+function stateDir(home = os3.homedir()) {
+  return path2.join(home, ".tablestore-memory");
+}
+function stateTempFlags() {
+  return fs2.constants.O_WRONLY | fs2.constants.O_CREAT | fs2.constants.O_EXCL | (process.platform !== "win32" ? fs2.constants.O_NOFOLLOW ?? 0 : 0);
+}
+function openStateTemp(file2) {
+  for (let attempt = 0; attempt < MAX_STATE_TEMP_ATTEMPTS; attempt += 1) {
+    const temporary = `${file2}.tmp.${process.pid}.${randomUUID2()}`;
+    let descriptor;
+    try {
+      descriptor = fs2.openSync(temporary, stateTempFlags(), PRIVATE_FILE_MODE);
+      return {
+        descriptor,
+        identity: fs2.fstatSync(descriptor),
+        temporary
+      };
+    } catch (error51) {
+      if (descriptor !== void 0) {
+        try {
+          fs2.closeSync(descriptor);
+        } catch {
+        }
+      }
+      if (error51?.code === "EEXIST") continue;
+      throw error51;
+    }
+  }
+  throw new Error("cannot create local state temporary file");
+}
+function removeOwnedStateTemp(temporary, identity) {
+  try {
+    const current = fs2.lstatSync(temporary);
+    if (!sameIdentity(current, identity)) return;
+    fs2.unlinkSync(temporary);
+  } catch (error51) {
+    if (error51?.code !== "ENOENT") throw error51;
+  }
+}
+function writeJson(file2, obj, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
+  if (maxBytes !== Number.POSITIVE_INFINITY && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
+    throw new TypeError("local state JSON size limit must be a non-negative safe integer");
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(obj, null, 2);
+  } catch (error51) {
+    if (maxBytes !== Number.POSITIVE_INFINITY && error51 instanceof RangeError) {
+      throw stateSizeError();
+    }
+    throw error51;
+  }
+  if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
+    throw stateSizeError();
+  }
+  const dir = path2.dirname(file2);
+  const directoryIdentity = ensurePrivateDirectory(dir);
+  verifyPrivateDirectory(dir, directoryIdentity);
+  const { descriptor, identity: temporaryIdentity, temporary } = openStateTemp(file2);
+  let descriptorOpen = true;
+  let failure;
+  try {
+    if (process.platform !== "win32") fs2.fchmodSync(descriptor, PRIVATE_FILE_MODE);
+    fs2.writeFileSync(descriptor, serialized, { encoding: "utf8" });
+    fs2.closeSync(descriptor);
+    descriptorOpen = false;
+  } catch (error51) {
+    failure = error51;
+  }
+  if (descriptorOpen) {
+    try {
+      fs2.closeSync(descriptor);
+    } catch (error51) {
+      failure ??= error51;
+    }
+  }
+  if (failure) {
+    try {
+      removeOwnedStateTemp(temporary, temporaryIdentity);
+    } catch {
+    }
+    throw failure;
+  }
+  try {
+    verifyPrivateDirectory(dir, directoryIdentity);
+    const current = fs2.lstatSync(temporary);
+    if (!validPrivateFileStat(current, process.platform !== "win32") || !sameIdentity(current, temporaryIdentity)) {
+      throw new Error("local state temporary file identity changed");
+    }
+    fs2.renameSync(temporary, file2);
+  } catch (error51) {
+    try {
+      removeOwnedStateTemp(temporary, temporaryIdentity);
+    } catch {
+    }
+    throw error51;
+  }
+}
+function isStateSizeError(error51) {
+  try {
+    return error51?.[STATE_SIZE_ERROR] === true;
+  } catch {
+    return false;
+  }
+}
+function lockIdentity() {
+  const createdAt = Date.now();
+  return {
+    pid: process.pid,
+    nonce: randomUUID2(),
+    processStartIdentity: resolveProcessStartIdentity(process.pid) ?? `fallback:${process.platform}`,
+    createdAt
+  };
+}
+function writeLockIdentity(file2, identity) {
+  const descriptor = fs2.openSync(file2, "wx", PRIVATE_FILE_MODE);
+  try {
+    if (process.platform !== "win32") fs2.fchmodSync(descriptor, PRIVATE_FILE_MODE);
+    fs2.writeFileSync(descriptor, JSON.stringify(identity), { encoding: "utf8" });
+  } finally {
+    fs2.closeSync(descriptor);
+  }
+  hardenMode(file2, PRIVATE_FILE_MODE);
+}
+function readLockIdentity(file2) {
+  try {
+    const parsed = JSON.parse(fs2.readFileSync(file2, "utf8"));
+    const source = ownDataObject(
+      parsed,
+      ["pid", "nonce", "processStartIdentity", "createdAt"],
+      "state lock owner"
+    );
+    if (!Number.isSafeInteger(source.pid) || source.pid < 1 || typeof source.nonce !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(source.nonce) || typeof source.processStartIdentity !== "string" || Buffer.byteLength(source.processStartIdentity, "utf8") > 256 || !validProcessStartIdentity(source.processStartIdentity) || !Number.isSafeInteger(source.createdAt) || source.createdAt < 0) {
+      return { status: "invalid" };
+    }
+    return {
+      status: "valid",
+      identity: {
+        pid: source.pid,
+        nonce: source.nonce,
+        processStartIdentity: source.processStartIdentity,
+        createdAt: source.createdAt
+      }
+    };
+  } catch (error51) {
+    return { status: error51?.code === "ENOENT" ? "missing" : "invalid" };
+  }
+}
+function sameLockIdentity(left, right) {
+  return left?.pid === right?.pid && left?.nonce === right?.nonce && left?.processStartIdentity === right?.processStartIdentity && left?.createdAt === right?.createdAt;
+}
+function processExists(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error51) {
+    if (error51?.code === "ESRCH") return false;
+    return true;
+  }
+}
+function linuxProcessStartIdentity(pid) {
+  const stat = fs2.readFileSync(`/proc/${pid}/stat`, "utf8");
+  if (Buffer.byteLength(stat, "utf8") > MAX_PROCESS_STAT_BYTES) {
+    throw new Error("process stat exceeds the bounded identity size");
+  }
+  const close = stat.lastIndexOf(")");
+  if (close < 2) throw new Error("process stat has no bounded comm field");
+  const fields = stat.slice(close + 1).trim().split(/\s+/);
+  const startTime = fields[19];
+  if (!/^[0-9]{1,32}$/.test(startTime ?? "")) {
+    throw new Error("process stat has no valid start time");
+  }
+  const bootId = fs2.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  if (!/^[0-9a-f-]{16,64}$/i.test(bootId)) throw new Error("invalid Linux boot ID");
+  return `linux:${bootId}:${startTime}`;
+}
+function hashedProcessIdentity(tag, command, args, env) {
+  const output = execFileSync(command, args, {
+    encoding: "utf8",
+    timeout: PROCESS_IDENTITY_TIMEOUT_MS,
+    maxBuffer: MAX_PROCESS_IDENTITY_OUTPUT_BYTES,
+    stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
+    ...env ? { env } : {}
+  }).trim();
+  if (!output || Buffer.byteLength(output, "utf8") > MAX_PROCESS_IDENTITY_OUTPUT_BYTES) {
+    throw new Error("process identity output is empty or oversized");
+  }
+  const digest = createHash3("sha256").update(output).digest("hex");
+  return `${tag}:${digest}`;
+}
+function psProcessStartIdentity(pid, platform) {
+  return hashedProcessIdentity(
+    `ps:${platform}`,
+    "ps",
+    ["-p", String(pid), "-o", "lstart="],
+    { ...process.env, TZ: "UTC", LC_ALL: "C", LANG: "C" }
+  );
+}
+function windowsProcessStartIdentity(pid) {
+  const script = [
+    "$id = [int]$args[0]",
+    "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $id)",
+    "if ($null -eq $p) { exit 3 }",
+    "[Console]::Out.Write($p.CreationDate.ToUniversalTime().Ticks)"
+  ].join("; ");
+  return hashedProcessIdentity(
+    "windows",
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script, String(pid)]
+  );
+}
+function validProcessStartIdentity(value) {
+  return /^linux:[0-9a-f-]{16,64}:[0-9]{1,32}$/i.test(value) || /^ps:(darwin|freebsd|openbsd|netbsd|dragonfly):[0-9a-f]{64}$/i.test(value) || /^windows:[0-9a-f]{64}$/i.test(value) || /^fallback:[a-z0-9._-]{1,32}$/i.test(value);
+}
+function resolveProcessStartIdentity(pid) {
+  if (!Number.isSafeInteger(pid) || pid < 1) return null;
+  try {
+    if (process.platform === "linux") return linuxProcessStartIdentity(pid);
+    if (["darwin", "freebsd", "openbsd", "netbsd", "dragonfly"].includes(process.platform)) {
+      return psProcessStartIdentity(pid, process.platform);
+    }
+    if (process.platform === "win32") return windowsProcessStartIdentity(pid);
+  } catch {
+    return null;
+  }
+  return null;
+}
+function evaluateLockOwnerLiveness(identity, {
+  now = Date.now(),
+  processExists: exists = processExists,
+  resolveProcessStartIdentity: resolveIdentity = resolveProcessStartIdentity
+} = {}) {
+  if (!exists(identity.pid)) return false;
+  const age = now - identity.createdAt;
+  if (identity.processStartIdentity.startsWith("fallback:")) {
+    return age < PROCESS_IDENTITY_FALLBACK_GRACE_MS;
+  }
+  let currentIdentity = null;
+  try {
+    currentIdentity = resolveIdentity(identity.pid);
+  } catch {
+  }
+  if (typeof currentIdentity === "string" && validProcessStartIdentity(currentIdentity)) {
+    return currentIdentity === identity.processStartIdentity;
+  }
+  return age < PROCESS_IDENTITY_FALLBACK_GRACE_MS;
+}
+function lockOwnerIsLive(identity) {
+  return evaluateLockOwnerLiveness(identity);
+}
+function removeIdentityFile(file2, identity) {
+  const current = readLockIdentity(file2);
+  if (current.status !== "valid" || !sameLockIdentity(current.identity, identity)) return;
+  try {
+    fs2.unlinkSync(file2);
+  } catch (error51) {
+    if (error51?.code !== "ENOENT") throw error51;
+  }
+}
+function acquireReclaimMarker(lock, identity) {
+  const marker = path2.join(lock, LOCK_RECLAIM_FILE);
+  try {
+    writeLockIdentity(marker, identity);
+    return true;
+  } catch (error51) {
+    if (error51?.code !== "EEXIST") {
+      if (error51?.code === "ENOENT") return false;
+      throw error51;
+    }
+    const existing = readLockIdentity(marker);
+    if (existing.status === "valid" && !lockOwnerIsLive(existing.identity)) {
+      removeIdentityFile(marker, existing.identity);
+    }
+    return false;
+  }
+}
+function recoverableLock(lock, staleMs) {
+  let stat;
+  try {
+    stat = fs2.statSync(lock);
+  } catch (error51) {
+    if (error51?.code === "ENOENT") return { recoverable: true };
+    throw error51;
+  }
+  const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+  if (owner.status === "valid") {
+    return { recoverable: !lockOwnerIsLive(owner.identity), stat };
+  }
+  return { recoverable: Date.now() - stat.mtimeMs > staleMs, stat };
+}
+function reclaimLock(lock, staleMs, identity) {
+  const candidate = recoverableLock(lock, staleMs);
+  if (!candidate.recoverable) return false;
+  if (!candidate.stat) return true;
+  if (!acquireReclaimMarker(lock, identity)) return false;
+  let currentStat;
+  try {
+    currentStat = fs2.statSync(lock);
+  } catch (error51) {
+    if (error51?.code === "ENOENT") return true;
+    throw error51;
+  }
+  const currentOwner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+  const currentRecoverable = currentOwner.status !== "valid" || !lockOwnerIsLive(currentOwner.identity);
+  if (!currentRecoverable || currentStat.dev !== candidate.stat.dev || currentStat.ino !== candidate.stat.ino) {
+    removeIdentityFile(path2.join(lock, LOCK_RECLAIM_FILE), identity);
+    return false;
+  }
+  const quarantine = `${lock}.reclaimed.${identity.pid}.${identity.nonce}`;
+  try {
+    fs2.renameSync(lock, quarantine);
+  } catch (error51) {
+    if (error51?.code === "ENOENT") return true;
+    throw error51;
+  }
+  fs2.rmSync(quarantine, { recursive: true, force: true });
+  return true;
+}
+function releaseLock(lock, identity) {
+  const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+  if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) return;
+  const quarantine = `${lock}.released.${identity.pid}.${identity.nonce}`;
+  try {
+    fs2.renameSync(lock, quarantine);
+  } catch (error51) {
+    if (error51?.code === "ENOENT") return;
+    throw error51;
+  }
+  fs2.rmSync(quarantine, { recursive: true, force: true });
+}
+function canonicalLockOptions(options) {
+  if (options == null || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("state lock options must be an object");
+  }
+  const waitMs = options.waitMs ?? LOCK_WAIT_MS;
+  const staleMs = options.staleMs ?? LOCK_STALE_MS;
+  if (!Number.isFinite(waitMs) || waitMs < 0 || !Number.isFinite(staleMs) || staleMs < 0) {
+    throw new TypeError("state lock wait and stale times must be finite non-negative numbers");
+  }
+  return { waitMs, staleMs };
+}
+function withStateLock(dir, fn, options = {}) {
+  const { waitMs, staleMs } = canonicalLockOptions(options);
+  const directoryIdentity = ensurePrivateDirectory(dir);
+  const lock = path2.join(dir, ".state.lock");
+  const identity = lockIdentity();
+  const deadline = Date.now() + waitMs;
+  for (; ; ) {
+    try {
+      verifyPrivateDirectory(dir, directoryIdentity);
+      fs2.mkdirSync(lock, { mode: PRIVATE_DIRECTORY_MODE });
+      hardenMode(lock, PRIVATE_DIRECTORY_MODE);
+      try {
+        writeLockIdentity(path2.join(lock, LOCK_OWNER_FILE), identity);
+        const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+        if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) {
+          const lost = new Error(`state lock ownership changed during acquisition: ${lock}`);
+          lost.code = "EEXIST";
+          throw lost;
+        }
+      } catch (error51) {
+        releaseLock(lock, identity);
+        throw error51;
+      }
+      break;
+    } catch (e) {
+      if (e?.code !== "EEXIST") throw e;
+      if (reclaimLock(lock, staleMs, identity)) continue;
+      if (Date.now() >= deadline) throw new Error(`timed out acquiring state lock: ${lock}`);
+      Atomics.wait(WAITER, 0, 0, LOCK_RETRY_MS);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    releaseLock(lock, identity);
+  }
+}
+function validPrivateFileStat(stat, posix) {
+  return stat.isFile() && Number.isSafeInteger(stat.size) && stat.size >= 0 && (!posix || stat.uid === process.getuid() && (stat.mode & 63) === 0);
+}
+function readPrivateBytes(file2, maxBytes) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+    throw new TypeError("local state JSON read limit must be a non-negative safe integer");
+  }
+  const posix = process.platform !== "win32";
+  const dir = path2.dirname(file2);
+  let directoryIdentity;
+  try {
+    try {
+      fs2.lstatSync(dir);
+    } catch (error51) {
+      if (error51?.code === "ENOENT") return void 0;
+      throw error51;
+    }
+    directoryIdentity = validatePrivateDirectory(dir);
+  } catch (error51) {
+    if (error51?.message === LOCAL_STATE_DIRECTORY_ERROR) throw error51;
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  let pathStat;
+  try {
+    pathStat = fs2.lstatSync(file2);
+    if (pathStat.isSymbolicLink() || !validPrivateFileStat(pathStat, posix)) throw new Error();
+  } catch (error51) {
+    if (error51?.code === "ENOENT") {
+      try {
+        verifyPrivateDirectory(dir, directoryIdentity);
+      } catch {
+        throw new Error(LOCAL_STATE_READ_ERROR);
+      }
+      return void 0;
+    }
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  let descriptor;
+  try {
+    const flags = fs2.constants.O_RDONLY | (posix ? (fs2.constants.O_NOFOLLOW ?? 0) | (fs2.constants.O_NONBLOCK ?? 0) : 0);
+    descriptor = fs2.openSync(file2, flags);
+  } catch (error51) {
+    if (error51?.code === "ENOENT") {
+      try {
+        verifyPrivateDirectory(dir, directoryIdentity);
+      } catch {
+        throw new Error(LOCAL_STATE_READ_ERROR);
+      }
+      return void 0;
+    }
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  let result;
+  let failed = false;
+  try {
+    const before = fs2.fstatSync(descriptor);
+    if (!validPrivateFileStat(before, posix) || before.size > maxBytes || !sameIdentity(pathStat, before)) {
+      throw new Error();
+    }
+    const buffer = Buffer.allocUnsafe(before.size);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = fs2.readSync(descriptor, buffer, offset, buffer.length - offset, null);
+      if (count === 0) break;
+      offset += count;
+    }
+    const after = fs2.fstatSync(descriptor);
+    if (offset !== before.size || after.size !== before.size || after.dev !== before.dev || after.ino !== before.ino || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) {
+      throw new Error();
+    }
+    result = buffer;
+  } catch {
+    failed = true;
+  }
+  try {
+    fs2.closeSync(descriptor);
+  } catch {
+    failed = true;
+  }
+  try {
+    verifyPrivateDirectory(dir, directoryIdentity);
+  } catch {
+    failed = true;
+  }
+  if (failed) throw new Error(LOCAL_STATE_READ_ERROR);
+  return result;
+}
+function parsePrivateJson(content) {
+  if (content === void 0) return void 0;
+  try {
+    return JSON.parse(content.toString("utf8"));
+  } catch {
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+}
+function readPrivateJson(file2, maxBytes) {
+  return parsePrivateJson(readPrivateBytes(file2, maxBytes));
+}
+function ownDataObject(source, expectedKeys, location) {
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    throw new TypeError(`${location} must be an object`);
+  }
+  const expected = new Set(expectedKeys);
+  const keys = Reflect.ownKeys(source);
+  if (keys.length !== expected.size || keys.some((key) => typeof key !== "string" || !expected.has(key))) {
+    throw new TypeError(`${location} has invalid fields`);
+  }
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of expectedKeys) {
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+var LEGACY_DREAM_FIELDS = [
+  "lastDreamTurn",
+  "dreamId",
+  "dreamStatus",
+  "dreamLastError",
+  "dreamLease",
+  "dreamPendingTargets"
+];
+var SESSION_STATE_FIELDS = [
+  "completedTurns",
+  "dreams",
+  "legacyTranscriptEpoch",
+  "pendingLegacyReset",
+  ...LEGACY_DREAM_FIELDS
+];
+
+// src/core/capture-state.mjs
+var fileOf = (dir) => path3.join(dir, "capture-state.json");
+var bytes2 = (value) => Buffer.byteLength(value, "utf8");
+var CAPTURE_STATE_VERSION = 2;
+var SAFE_MODES = /* @__PURE__ */ new Set(["conversation", "assistant_output"]);
+var MAX_SESSION_ID_BYTES = 512;
+var MAX_SESSION_TOKEN_BYTES = 512;
+var MAX_RECORD_ID_BYTES = 512;
+var MAX_MESSAGE_ID_BYTES = 512;
+var MAX_CHUNK_GROUP_BYTES = 128;
+var MAX_CLAIM_ID_BYTES = 512;
+var MAX_RECORD_MESSAGES = 3e4;
+var MAX_METADATA_KEYS = 16;
+var MAX_METADATA_KEY_BYTES = 64;
+var CHUNK_METADATA_KEYS = /* @__PURE__ */ new Set(["chunk_group_id", "chunk_index", "chunk_count"]);
+var PERSISTED_ROOT_FIELDS = /* @__PURE__ */ new Set(["version", "sessions", "tokens"]);
+var PERSISTED_SESSION_FIELDS = /* @__PURE__ */ new Set([
+  "token",
+  "nextSequence",
+  "prompt",
+  "metadata",
+  "requiredMetadataKeys",
+  "queue",
+  "lastCapturedSequence",
+  "uploadedRecords",
+  "uploadedBatches",
+  "capturePaused",
+  "lastError"
+]);
+var PERSISTED_PROMPT_FIELDS = /* @__PURE__ */ new Set(["sequence", "content", "capturedAt"]);
+var UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+function isPlainObject(value) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function ownObject(value) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    return /* @__PURE__ */ Object.create(null);
+  }
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const [key, entry] of Object.entries(value)) output[key] = entry;
+  return output;
+}
+function cloneJson(value) {
+  if (Array.isArray(value)) return value.map((entry) => cloneJson(entry));
+  if (!isPlainObject(value)) return value;
+  const output = {};
+  for (const [key, entry] of Object.entries(value)) {
+    Object.defineProperty(output, key, {
+      value: cloneJson(entry),
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  }
+  return output;
+}
+function blankRoot() {
+  return { sessions: /* @__PURE__ */ Object.create(null), tokens: /* @__PURE__ */ Object.create(null) };
+}
+function invalidState(detail) {
+  return new Error(`invalid capture state: ${detail}`);
+}
+function encodeContent(value) {
+  const content = Buffer.from(value, "utf8");
+  if (UTF8_DECODER.decode(content) !== value) {
+    throw new TypeError("capture content must be valid UTF-8");
+  }
+  return content.toString("base64");
+}
+function base64Value(code) {
+  if (code >= 65 && code <= 90) return code - 65;
+  if (code >= 97 && code <= 122) return code - 97 + 26;
+  if (code >= 48 && code <= 57) return code - 48 + 52;
+  if (code === 43) return 62;
+  if (code === 47) return 63;
+  return -1;
+}
+function hasCanonicalBase64Shape(value) {
+  if (value.length % 4 !== 0) return false;
+  let contentLength = value.length;
+  let padding = 0;
+  if (value.endsWith("==")) padding = 2;
+  else if (value.endsWith("=")) padding = 1;
+  contentLength -= padding;
+  for (let index = 0; index < contentLength; index += 1) {
+    if (base64Value(value.charCodeAt(index)) < 0) return false;
+  }
+  for (let index = contentLength; index < value.length; index += 1) {
+    if (value.charCodeAt(index) !== 61) return false;
+  }
+  if (padding === 2 && (base64Value(value.charCodeAt(contentLength - 1)) & 15) !== 0) {
+    return false;
+  }
+  if (padding === 1 && (base64Value(value.charCodeAt(contentLength - 1)) & 3) !== 0) {
+    return false;
+  }
+  return true;
+}
+function decodeContent(value) {
+  if (typeof value !== "string" || !hasCanonicalBase64Shape(value)) {
+    throw invalidState("encoded content is malformed");
+  }
+  const encodedBytes = Buffer.from(value, "base64");
+  try {
+    return UTF8_DECODER.decode(encodedBytes);
+  } catch {
+    throw invalidState("encoded content is malformed");
+  }
+}
+function optionalCounter(source, key, location, fallback = 0) {
+  if (!Object.hasOwn(source, key)) return fallback;
+  if (!Number.isSafeInteger(source[key]) || source[key] < 0) {
+    throw invalidState(`${location}.${key} must be a non-negative safe integer`);
+  }
+  return source[key];
+}
+function rejectUnknownFields(source, allowed, location) {
+  if (Reflect.ownKeys(source).some((key) => typeof key !== "string" || !allowed.has(key))) {
+    throw invalidState(`${location} has unknown fields`);
+  }
+}
+function normalizePersistedSession(source, location, { strict = false, encodedContent = false } = {}) {
+  if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
+  if (strict) rejectUnknownFields(source, PERSISTED_SESSION_FIELDS, location);
+  if (Object.hasOwn(source, "token") && typeof source.token !== "string") {
+    throw invalidState(`${location}.token must be a string`);
+  }
+  if (typeof source.token === "string" && source.token !== "") {
+    try {
+      validateSessionToken(source.token);
+    } catch {
+      throw invalidState(`${location}.token is malformed`);
+    }
+  }
+  let prompt = null;
+  if (Object.hasOwn(source, "prompt") && source.prompt != null) {
+    if (strict && isPlainObject(source.prompt)) {
+      rejectUnknownFields(source.prompt, PERSISTED_PROMPT_FIELDS, `${location}.prompt`);
+    }
+    if (!isPlainObject(source.prompt) || !Number.isSafeInteger(source.prompt.sequence) || source.prompt.sequence < 1 || typeof source.prompt.content !== "string" || !Number.isFinite(source.prompt.capturedAt) || source.prompt.capturedAt < 0) {
+      throw invalidState(`${location}.prompt is malformed`);
+    }
+    prompt = {
+      sequence: source.prompt.sequence,
+      content: encodedContent ? decodeContent(source.prompt.content) : source.prompt.content,
+      capturedAt: source.prompt.capturedAt
+    };
+  }
+  let metadata = /* @__PURE__ */ Object.create(null);
+  if (Object.hasOwn(source, "metadata")) {
+    if (!isPlainObject(source.metadata)) {
+      throw invalidState(`${location}.metadata must be an object`);
+    }
+    metadata = ownObject(source.metadata);
+    const metadataEntries = Object.entries(metadata);
+    if (metadataEntries.length > MAX_METADATA_KEYS || metadataEntries.some(([key]) => !key || bytes2(key) > MAX_METADATA_KEY_BYTES)) {
+      throw invalidState(`${location}.metadata keys must be bounded`);
+    }
+    for (const [key, value] of metadataEntries) {
+      if (typeof value !== "string" || !value.trim() || bytes2(value) > 1024) {
+        throw invalidState(`${location}.metadata.${key} must be a non-empty bounded string`);
+      }
+    }
+  }
+  if (!Object.hasOwn(source, "requiredMetadataKeys")) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  if (!Array.isArray(source.requiredMetadataKeys) || source.requiredMetadataKeys.length > MAX_METADATA_KEYS) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  const uniqueKeys = /* @__PURE__ */ new Set();
+  for (let index = 0; index < source.requiredMetadataKeys.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      source.requiredMetadataKeys,
+      String(index)
+    );
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || typeof descriptor.value !== "string" || !descriptor.value || bytes2(descriptor.value) > MAX_METADATA_KEY_BYTES || uniqueKeys.has(descriptor.value)) {
+      throw invalidState("required metadata identity is invalid");
+    }
+    uniqueKeys.add(descriptor.value);
+  }
+  const requiredMetadataKeys = [...uniqueKeys].sort();
+  if (requiredMetadataKeys.some((key, index) => source.requiredMetadataKeys[index] !== key)) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  let queue = [];
+  if (Object.hasOwn(source, "queue")) {
+    if (!Array.isArray(source.queue)) throw invalidState(`${location}.queue must be an array`);
+    if (source.queue.length > MAX_CONFIGURED_PENDING_RECORDS) {
+      throw invalidState(`${location}.queue must be bounded`);
+    }
+    let previousSequence = 0;
+    const recordIds = /* @__PURE__ */ new Set();
+    const messageIds = /* @__PURE__ */ new Set();
+    for (let index = 0; index < source.queue.length; index += 1) {
+      let record2;
+      try {
+        record2 = canonicalizeRecord(source.queue[index], {
+          allowOperationalFields: true,
+          encodedContent
+        });
+      } catch (error51) {
+        throw invalidState(`${location}.queue[${index}] ${error51.message}`);
+      }
+      if (record2.sequence <= previousSequence) {
+        throw invalidState(`${location}.queue records must have increasing sequences`);
+      }
+      if (recordIds.has(record2.id)) {
+        throw invalidState(`${location}.queue record ids must be unique`);
+      }
+      previousSequence = record2.sequence;
+      recordIds.add(record2.id);
+      for (const message of record2.messages) {
+        if (messageIds.has(message.messageId)) {
+          throw invalidState(`${location}.queue messageIds must be unique`);
+        }
+        messageIds.add(message.messageId);
+      }
+      queue.push(record2);
+    }
+  }
+  if (Object.hasOwn(source, "capturePaused") && typeof source.capturePaused !== "boolean") {
+    throw invalidState(`${location}.capturePaused must be a boolean`);
+  }
+  if (Object.hasOwn(source, "lastError") && typeof source.lastError !== "string") {
+    throw invalidState(`${location}.lastError must be a string`);
+  }
+  const queueSequence = queue.at(-1)?.sequence ?? 0;
+  const lastCapturedSequence = optionalCounter(
+    source,
+    "lastCapturedSequence",
+    location,
+    queueSequence
+  );
+  const minimumNextSequence = Math.max(
+    lastCapturedSequence,
+    prompt?.sequence ?? 0
+  );
+  const nextSequence = optionalCounter(source, "nextSequence", location, minimumNextSequence);
+  if (nextSequence < minimumNextSequence || queue.some((record2) => record2.sequence > lastCapturedSequence)) {
+    throw invalidState(`${location} sequence counters are inconsistent with its queue`);
+  }
+  return {
+    token: typeof source.token === "string" ? source.token : "",
+    nextSequence,
+    prompt,
+    metadata,
+    requiredMetadataKeys,
+    queue,
+    lastCapturedSequence,
+    uploadedRecords: optionalCounter(source, "uploadedRecords", location),
+    uploadedBatches: optionalCounter(source, "uploadedBatches", location),
+    capturePaused: source.capturePaused === true,
+    lastError: typeof source.lastError === "string" ? safeErrorCategory(source.lastError, { allowEmpty: true }) : ""
+  };
+}
+function normalizePersistedRoot(value, { strict = false } = {}) {
+  if (!isPlainObject(value)) throw invalidState("root must be an object");
+  if (strict) rejectUnknownFields(value, PERSISTED_ROOT_FIELDS, "root");
+  if (!Object.hasOwn(value, "version") || value.version !== CAPTURE_STATE_VERSION) {
+    throw invalidState("version is unsupported");
+  }
+  const encodedContent = true;
+  if (Object.hasOwn(value, "sessions") && !isPlainObject(value.sessions)) {
+    throw invalidState("sessions must be an object");
+  }
+  if (Object.hasOwn(value, "tokens") && !isPlainObject(value.tokens)) {
+    throw invalidState("tokens must be an object");
+  }
+  const root = blankRoot();
+  for (const [sessionId, source] of Object.entries(value.sessions ?? {})) {
+    try {
+      validateSessionId(sessionId);
+    } catch {
+      throw invalidState("session mapping contains an invalid identifier");
+    }
+    root.sessions[sessionId] = normalizePersistedSession(
+      source,
+      `sessions.${sessionId}`,
+      { strict, encodedContent }
+    );
+  }
+  for (const [token, sessionId] of Object.entries(value.tokens ?? {})) {
+    try {
+      validateSessionToken(token);
+      validateSessionId(sessionId);
+    } catch {
+      throw invalidState("token mapping is malformed");
+    }
+    if (!Object.hasOwn(root.sessions, sessionId)) {
+      throw invalidState("token mapping does not identify a stored session");
+    }
+    if (root.sessions[sessionId].token !== token) {
+      throw invalidState("token mapping does not match its stored session");
+    }
+    root.tokens[token] = sessionId;
+  }
+  for (const [sessionId, session] of Object.entries(root.sessions)) {
+    if (session.token && (!Object.hasOwn(root.tokens, session.token) || root.tokens[session.token] !== sessionId)) {
+      throw invalidState(`sessions.${sessionId}.token has no matching mapping`);
+    }
+  }
+  return root;
+}
+function readCaptureRoot(dir) {
+  let parsed;
+  try {
+    parsed = readPrivateJson(fileOf(dir), MAX_CAPTURE_STATE_BYTES);
+  } catch {
+    throw new Error("cannot read capture state JSON");
+  }
+  if (parsed === void 0) return blankRoot();
+  return normalizePersistedRoot(parsed);
+}
+function persistedCaptureRoot(root) {
+  const sessions = /* @__PURE__ */ Object.create(null);
+  for (const [sessionId, session] of Object.entries(root.sessions)) {
+    sessions[sessionId] = {
+      ...session,
+      prompt: session.prompt == null ? null : { ...session.prompt, content: encodeContent(session.prompt.content) },
+      queue: session.queue.map((record2) => ({
+        ...record2,
+        messages: record2.messages.map((message) => ({
+          ...message,
+          content: encodeContent(message.content)
+        }))
+      }))
+    };
+  }
+  return {
+    version: CAPTURE_STATE_VERSION,
+    sessions,
+    tokens: root.tokens
+  };
+}
+function pendingRequiredMetadataReserve(root) {
+  let missingFields = 0;
+  const maximumReservableFields = Math.floor(
+    MAX_CAPTURE_DATA_BYTES / CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES
+  );
+  for (const session of Object.values(root.sessions)) {
+    if (session.queue.length === 0) continue;
+    for (const key of session.requiredMetadataKeys) {
+      if (!Object.hasOwn(session.metadata, key)) {
+        missingFields += 1;
+        if (missingFields > maximumReservableFields) return MAX_CAPTURE_DATA_BYTES + 1;
+      }
+    }
+  }
+  return missingFields * CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES;
+}
+function writeCaptureRoot(dir, root, maxBytes = MAX_CAPTURE_STATE_BYTES, reservedBytes = 0) {
+  writeJson(fileOf(dir), persistedCaptureRoot(root), {
+    maxBytes: Math.max(0, maxBytes - reservedBytes)
+  });
+}
+function mutate(dir, operation, {
+  maxBytes = MAX_CAPTURE_STATE_BYTES,
+  reservePendingMetadata = false,
+  onCapacity
+} = {}) {
+  return withStateLock(dir, () => {
+    const root = readCaptureRoot(dir);
+    const result = operation(root);
+    try {
+      const reservedBytes = reservePendingMetadata ? pendingRequiredMetadataReserve(root) : 0;
+      writeCaptureRoot(dir, root, maxBytes, reservedBytes);
+      return result;
+    } catch (error51) {
+      if (!isStateSizeError(error51) || typeof onCapacity !== "function") throw error51;
+      const original = readCaptureRoot(dir);
+      const capacityResult = onCapacity(original);
+      writeCaptureRoot(dir, original);
+      return capacityResult;
+    }
+  });
+}
+function mutateCaptureData(dir, operation, { onCapacity } = {}) {
+  return mutate(dir, operation, {
+    maxBytes: MAX_CAPTURE_DATA_BYTES,
+    reservePendingMetadata: true,
+    onCapacity
+  });
+}
+function requiredMetadataKeysFromSchema(schema) {
+  if (schema == null || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new TypeError("metadata schema must be a bounded object");
+  }
+  const schemaKeys = Reflect.ownKeys(schema);
+  if (schemaKeys.length > MAX_METADATA_KEYS || schemaKeys.some((key) => typeof key !== "string" || !key || bytes2(key) > MAX_METADATA_KEY_BYTES)) {
+    throw new TypeError("metadata schema keys must be bounded");
+  }
+  return schemaKeys.filter((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(schema, key);
+    return descriptor?.enumerable === true && Object.hasOwn(descriptor, "value") && descriptor.value?.required === true;
+  }).sort();
+}
+function assertRequiredMetadataIdentity(session, requiredMetadataKeys) {
+  if (session.requiredMetadataKeys.length !== requiredMetadataKeys.length || session.requiredMetadataKeys.some((key, index) => key !== requiredMetadataKeys[index])) {
+    throw new Error("metadata schema conflicts with fixed required keys");
+  }
+}
+function sessionFrom(root, sessionId, requiredMetadataKeys) {
+  if (Object.hasOwn(root.sessions, sessionId)) {
+    const session = root.sessions[sessionId];
+    if (requiredMetadataKeys !== void 0) {
+      assertRequiredMetadataIdentity(session, requiredMetadataKeys);
+    }
+    return session;
+  }
+  return normalizePersistedSession(
+    { requiredMetadataKeys: requiredMetadataKeys ?? [] },
+    `sessions.${sessionId}`
+  );
+}
+function setMetadataByToken(dir, token, patch, schema) {
+  validateSessionToken(token);
+  const requiredMetadataKeys = requiredMetadataKeysFromSchema(schema);
+  return mutateCaptureData(dir, (root) => {
+    if (!Object.hasOwn(root.tokens, token)) {
+      throw new Error("unknown or expired session token");
+    }
+    const sessionId = root.tokens[token];
+    if (!Object.hasOwn(root.sessions, sessionId)) {
+      throw new Error("unknown or expired session token");
+    }
+    if (patch == null || typeof patch !== "object" || Array.isArray(patch)) {
+      throw new Error("metadata patch must be an object");
+    }
+    const session = sessionFrom(root, sessionId, requiredMetadataKeys);
+    const updates = [];
+    for (const [key, rawValue] of Object.entries(patch)) {
+      if (schema == null || typeof schema !== "object" || !Object.hasOwn(schema, key)) {
+        throw new Error(`unknown metadata key: ${key}`);
+      }
+      if (typeof rawValue !== "string") {
+        throw new Error(`metadata ${key} must be a string`);
+      }
+      const value = rawValue.trim();
+      if (!value) throw new Error(`metadata ${key} must be a non-empty string`);
+      if (bytes2(value) > 1024) {
+        throw new Error(`metadata ${key} exceeds 1024 UTF-8 bytes`);
+      }
+      if (Object.hasOwn(session.metadata, key) && session.metadata[key] !== value) {
+        throw new Error(`metadata ${key} is already fixed for this session`);
+      }
+      updates.push([key, value]);
+    }
+    for (const [key, value] of updates) session.metadata[key] = value;
+    root.sessions[sessionId] = session;
+    return { sessionId, metadata: cloneJson(session.metadata) };
+  });
+}
+function dataValues(value, allowedKeys, requiredKeys, location) {
+  if (!isPlainObject(value)) throw new TypeError(`${location} must be a plain object`);
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || !allowedKeys.has(key)) {
+      throw new TypeError(`${location} has an unknown field`);
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  for (const key of requiredKeys) {
+    if (!Object.hasOwn(output, key)) throw new TypeError(`${location}.${key} is required`);
+  }
+  return output;
+}
+function canonicalizeMetadata(metadata) {
+  if (!isPlainObject(metadata)) {
+    throw new TypeError("record message metadata must be a plain object");
+  }
+  const output = /* @__PURE__ */ Object.create(null);
+  const keys = Reflect.ownKeys(metadata);
+  if (keys.length !== 0 && (keys.length !== CHUNK_METADATA_KEYS.size || keys.some((key) => typeof key !== "string" || !CHUNK_METADATA_KEYS.has(key)))) {
+    throw new TypeError("record message metadata must contain only complete chunk fields");
+  }
+  for (const key of keys) {
+    if (typeof key !== "string") {
+      throw new TypeError("record message metadata keys must be strings");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(metadata, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || typeof descriptor.value !== "string") {
+      throw new TypeError("record message metadata must contain enumerable string values");
+    }
+    output[key] = descriptor.value;
+  }
+  if (keys.length === 0) return output;
+  const group = output.chunk_group_id;
+  const indexText = output.chunk_index;
+  const countText = output.chunk_count;
+  if (!group || bytes2(group) > MAX_CHUNK_GROUP_BYTES) {
+    throw new TypeError("record chunk_group_id must be a bounded non-empty string");
+  }
+  if (!/^(0|[1-9]\d*)$/.test(indexText) || !/^[1-9]\d*$/.test(countText)) {
+    throw new TypeError("record chunk index and count must be canonical integers");
+  }
+  const index = Number(indexText);
+  const count = Number(countText);
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(count) || index >= count) {
+    throw new TypeError("record chunk index must be less than its safe chunk count");
+  }
+  return output;
+}
+function canonicalizeMessage(message, { encodedContent = false } = {}) {
+  const values = dataValues(
+    message,
+    /* @__PURE__ */ new Set(["role", "content", "messageId", "metadata"]),
+    ["role", "content", "messageId"],
+    "record message"
+  );
+  if (values.role !== "user" && values.role !== "assistant") {
+    throw new TypeError("record message role must be user or assistant");
+  }
+  if (typeof values.content !== "string") {
+    throw new TypeError("record message content must be a string");
+  }
+  if (typeof values.messageId !== "string" || values.messageId.length === 0 || bytes2(values.messageId) > MAX_MESSAGE_ID_BYTES) {
+    throw new TypeError("record messageId must be a bounded non-empty string");
+  }
+  const output = Object.assign(/* @__PURE__ */ Object.create(null), {
+    role: values.role,
+    content: encodedContent ? decodeContent(values.content) : values.content,
+    messageId: values.messageId
+  });
+  if (Object.hasOwn(values, "metadata")) {
+    output.metadata = canonicalizeMetadata(values.metadata);
+  }
+  return output;
+}
+function canonicalizeMessages(messages, { encodedContent = false } = {}) {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    throw new TypeError("record messages must be a non-empty array");
+  }
+  if (messages.length > MAX_RECORD_MESSAGES) {
+    throw new TypeError("record messages must be a bounded non-empty array");
+  }
+  const allowedKeys = /* @__PURE__ */ new Set(["length"]);
+  for (let index = 0; index < messages.length; index += 1) allowedKeys.add(String(index));
+  for (const key of Reflect.ownKeys(messages)) {
+    if (typeof key !== "string" || !allowedKeys.has(key)) {
+      throw new TypeError("record messages array has an unknown field");
+    }
+  }
+  const output = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(messages, String(index));
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("record messages must contain only data elements");
+    }
+    output.push(canonicalizeMessage(descriptor.value, { encodedContent }));
+  }
+  return output;
+}
+function canonicalizeRecord(record2, { allowOperationalFields = false, encodedContent = false } = {}) {
+  const allowedKeys = /* @__PURE__ */ new Set(["id", "sequence", "mode", "capturedAt", "messages"]);
+  if (allowOperationalFields) {
+    allowedKeys.add("claimId");
+    allowedKeys.add("claimedAt");
+  }
+  const values = dataValues(
+    record2,
+    allowedKeys,
+    ["id", "sequence", "mode", "capturedAt", "messages"],
+    "record"
+  );
+  if (typeof values.id !== "string" || values.id.length === 0 || bytes2(values.id) > MAX_RECORD_ID_BYTES) {
+    throw new TypeError("record id must be a bounded non-empty string");
+  }
+  if (!Number.isSafeInteger(values.sequence) || values.sequence < 1) {
+    throw new TypeError("record sequence must be a positive safe integer");
+  }
+  if (!Number.isFinite(values.capturedAt) || values.capturedAt < 0) {
+    throw new TypeError("record capturedAt must be a finite non-negative number");
+  }
+  if (!SAFE_MODES.has(values.mode)) {
+    throw new TypeError("record mode must be conversation or assistant_output");
+  }
+  const messages = canonicalizeMessages(values.messages, { encodedContent });
+  const messageIds = /* @__PURE__ */ new Set();
+  for (const message of messages) {
+    if (messageIds.has(message.messageId)) {
+      throw new TypeError("record messageIds must be unique");
+    }
+    messageIds.add(message.messageId);
+  }
+  const output = Object.assign(/* @__PURE__ */ Object.create(null), {
+    id: values.id,
+    sequence: values.sequence,
+    mode: values.mode,
+    capturedAt: values.capturedAt,
+    messages
+  });
+  const hasClaimId = Object.hasOwn(values, "claimId");
+  const hasClaimedAt = Object.hasOwn(values, "claimedAt");
+  if (hasClaimId !== hasClaimedAt) {
+    throw new TypeError("record claim fields must appear together");
+  }
+  if (hasClaimId) {
+    validateClaimId(values.claimId);
+    if (!Number.isFinite(values.claimedAt) || values.claimedAt < 0) {
+      throw new TypeError("record claimedAt must be a finite non-negative number");
+    }
+    output.claimId = values.claimId;
+    output.claimedAt = values.claimedAt;
+  }
+  return output;
+}
+function validateSessionId(sessionId) {
+  if (typeof sessionId !== "string" || sessionId.trim().length === 0) {
+    throw new TypeError("sessionId must be a non-empty string");
+  }
+  if (bytes2(sessionId) > MAX_SESSION_ID_BYTES) {
+    throw new TypeError("sessionId must be a bounded non-empty string");
+  }
+}
+function validateSessionToken(token) {
+  if (typeof token !== "string" || token.trim().length === 0) {
+    throw new TypeError("session token must be a non-empty string");
+  }
+  if (bytes2(token) > MAX_SESSION_TOKEN_BYTES) {
+    throw new TypeError("session token must be a bounded non-empty string");
+  }
+}
+function validateClaimId(claimId) {
+  if (typeof claimId !== "string" || claimId.length === 0 || bytes2(claimId) > MAX_CLAIM_ID_BYTES) {
+    throw new TypeError("claimId must be a bounded non-empty string");
+  }
+}
+
+// node_modules/zod/v3/helpers/util.js
 var util;
 (function(util2) {
   util2.assertEqual = (_) => {
@@ -9116,7 +10942,7 @@ var getParsedType = (data) => {
   }
 };
 
-// ../../node_modules/zod/v3/ZodError.js
+// node_modules/zod/v3/ZodError.js
 var ZodIssueCode = util.arrayToEnum([
   "invalid_type",
   "invalid_literal",
@@ -9230,7 +11056,7 @@ ZodError.create = (issues) => {
   return error51;
 };
 
-// ../../node_modules/zod/v3/locales/en.js
+// node_modules/zod/v3/locales/en.js
 var errorMap = (issue2, _ctx) => {
   let message;
   switch (issue2.code) {
@@ -9333,16 +11159,16 @@ var errorMap = (issue2, _ctx) => {
 };
 var en_default = errorMap;
 
-// ../../node_modules/zod/v3/errors.js
+// node_modules/zod/v3/errors.js
 var overrideErrorMap = en_default;
 function getErrorMap() {
   return overrideErrorMap;
 }
 
-// ../../node_modules/zod/v3/helpers/parseUtil.js
+// node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path2, errorMaps, issueData } = params;
-  const fullPath = [...path2, ...issueData.path || []];
+  const { data, path: path4, errorMaps, issueData } = params;
+  const fullPath = [...path4, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -9448,20 +11274,20 @@ var isDirty = (x) => x.status === "dirty";
 var isValid = (x) => x.status === "valid";
 var isAsync = (x) => typeof Promise !== "undefined" && x instanceof Promise;
 
-// ../../node_modules/zod/v3/helpers/errorUtil.js
+// node_modules/zod/v3/helpers/errorUtil.js
 var errorUtil;
 (function(errorUtil2) {
   errorUtil2.errToObj = (message) => typeof message === "string" ? { message } : message || {};
   errorUtil2.toString = (message) => typeof message === "string" ? message : message?.message;
 })(errorUtil || (errorUtil = {}));
 
-// ../../node_modules/zod/v3/types.js
+// node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path2, key) {
+  constructor(parent, value, path4, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path2;
+    this._path = path4;
     this._key = key;
   }
   get path() {
@@ -12858,7 +14684,7 @@ var nullableType = ZodNullable.create;
 var preprocessType = ZodEffects.createWithPreprocess;
 var pipelineType = ZodPipeline.create;
 
-// ../../node_modules/zod/v4/core/index.js
+// node_modules/zod/v4/core/index.js
 var core_exports2 = {};
 __export(core_exports2, {
   $ZodAny: () => $ZodAny,
@@ -13137,7 +14963,7 @@ __export(core_exports2, {
   version: () => version
 });
 
-// ../../node_modules/zod/v4/core/core.js
+// node_modules/zod/v4/core/core.js
 var _a;
 var NEVER = /* @__PURE__ */ Object.freeze({
   status: "aborted"
@@ -13214,7 +15040,7 @@ function config(newConfig) {
   return globalConfig;
 }
 
-// ../../node_modules/zod/v4/core/util.js
+// node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
   BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -13251,7 +15077,7 @@ __export(util_exports, {
   getSizableOrigin: () => getSizableOrigin,
   hexToUint8Array: () => hexToUint8Array,
   isObject: () => isObject,
-  isPlainObject: () => isPlainObject,
+  isPlainObject: () => isPlainObject2,
   issue: () => issue,
   joinValues: () => joinValues,
   jsonStringifyReplacer: () => jsonStringifyReplacer,
@@ -13381,10 +15207,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path2) {
-  if (!path2)
+function getElementAtPath(obj, path4) {
+  if (!path4)
     return obj;
-  return path2.reduce((acc, key) => acc?.[key], obj);
+  return path4.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -13431,7 +15257,7 @@ var allowsEval = /* @__PURE__ */ cached(() => {
     return false;
   }
 });
-function isPlainObject(o) {
+function isPlainObject2(o) {
   if (isObject(o) === false)
     return false;
   const ctor = o.constructor;
@@ -13448,7 +15274,7 @@ function isPlainObject(o) {
   return true;
 }
 function shallowClone(o) {
-  if (isPlainObject(o))
+  if (isPlainObject2(o))
     return { ...o };
   if (Array.isArray(o))
     return [...o];
@@ -13652,7 +15478,7 @@ function omit(schema, mask) {
   return clone(schema, def);
 }
 function extend(schema, shape) {
-  if (!isPlainObject(shape)) {
+  if (!isPlainObject2(shape)) {
     throw new Error("Invalid input to extend: expected a plain object");
   }
   const checks = schema._zod.def.checks;
@@ -13675,7 +15501,7 @@ function extend(schema, shape) {
   return clone(schema, def);
 }
 function safeExtend(schema, shape) {
-  if (!isPlainObject(shape)) {
+  if (!isPlainObject2(shape)) {
     throw new Error("Invalid input to safeExtend: expected a plain object");
   }
   const def = mergeDefs(schema._zod.def, {
@@ -13793,11 +15619,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path2, issues) {
+function prefixIssues(path4, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path2);
+    iss.path.unshift(path4);
     return iss;
   });
 }
@@ -13870,16 +15696,16 @@ function cleanEnum(obj) {
 }
 function base64ToUint8Array(base643) {
   const binaryString = atob(base643);
-  const bytes2 = new Uint8Array(binaryString.length);
+  const bytes3 = new Uint8Array(binaryString.length);
   for (let i = 0; i < binaryString.length; i++) {
-    bytes2[i] = binaryString.charCodeAt(i);
+    bytes3[i] = binaryString.charCodeAt(i);
   }
-  return bytes2;
+  return bytes3;
 }
-function uint8ArrayToBase64(bytes2) {
+function uint8ArrayToBase64(bytes3) {
   let binaryString = "";
-  for (let i = 0; i < bytes2.length; i++) {
-    binaryString += String.fromCharCode(bytes2[i]);
+  for (let i = 0; i < bytes3.length; i++) {
+    binaryString += String.fromCharCode(bytes3[i]);
   }
   return btoa(binaryString);
 }
@@ -13888,29 +15714,29 @@ function base64urlToUint8Array(base64url3) {
   const padding = "=".repeat((4 - base643.length % 4) % 4);
   return base64ToUint8Array(base643 + padding);
 }
-function uint8ArrayToBase64url(bytes2) {
-  return uint8ArrayToBase64(bytes2).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+function uint8ArrayToBase64url(bytes3) {
+  return uint8ArrayToBase64(bytes3).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
 function hexToUint8Array(hex3) {
   const cleanHex = hex3.replace(/^0x/, "");
   if (cleanHex.length % 2 !== 0) {
     throw new Error("Invalid hex string length");
   }
-  const bytes2 = new Uint8Array(cleanHex.length / 2);
+  const bytes3 = new Uint8Array(cleanHex.length / 2);
   for (let i = 0; i < cleanHex.length; i += 2) {
-    bytes2[i / 2] = Number.parseInt(cleanHex.slice(i, i + 2), 16);
+    bytes3[i / 2] = Number.parseInt(cleanHex.slice(i, i + 2), 16);
   }
-  return bytes2;
+  return bytes3;
 }
-function uint8ArrayToHex(bytes2) {
-  return Array.from(bytes2).map((b) => b.toString(16).padStart(2, "0")).join("");
+function uint8ArrayToHex(bytes3) {
+  return Array.from(bytes3).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 var Class = class {
   constructor(..._args) {
   }
 };
 
-// ../../node_modules/zod/v4/core/errors.js
+// node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -13944,16 +15770,16 @@ function flattenError(error51, mapper = (issue2) => issue2.message) {
 }
 function formatError(error51, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error52, path2 = []) => {
+  const processError = (error52, path4 = []) => {
     for (const issue2 of error52.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path2, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else {
-        const fullpath = [...path2, ...issue2.path];
+        const fullpath = [...path4, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -13980,17 +15806,17 @@ function formatError(error51, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error51, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error52, path2 = []) => {
+  const processError = (error52, path4 = []) => {
     var _a3, _b;
     for (const issue2 of error52.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path2, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else {
-        const fullpath = [...path2, ...issue2.path];
+        const fullpath = [...path4, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -14022,8 +15848,8 @@ function treeifyError(error51, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path2 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path2) {
+  const path4 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path4) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -14049,7 +15875,7 @@ function prettifyError(error51) {
   return lines.join("\n");
 }
 
-// ../../node_modules/zod/v4/core/parse.js
+// node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? { ..._ctx, async: false } : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -14137,7 +15963,7 @@ var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
 };
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync($ZodRealError);
 
-// ../../node_modules/zod/v4/core/regexes.js
+// node_modules/zod/v4/core/regexes.js
 var regexes_exports = {};
 __export(regexes_exports, {
   base64: () => base64,
@@ -14296,7 +16122,7 @@ var sha512_hex = /^[0-9a-fA-F]{128}$/;
 var sha512_base64 = /* @__PURE__ */ fixedBase64(86, "==");
 var sha512_base64url = /* @__PURE__ */ fixedBase64url(86);
 
-// ../../node_modules/zod/v4/core/checks.js
+// node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a3;
   inst._zod ?? (inst._zod = {});
@@ -14844,7 +16670,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// ../../node_modules/zod/v4/core/doc.js
+// node_modules/zod/v4/core/doc.js
 var Doc = class {
   constructor(args = []) {
     this.content = [];
@@ -14880,14 +16706,14 @@ var Doc = class {
   }
 };
 
-// ../../node_modules/zod/v4/core/versions.js
+// node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 4,
   patch: 3
 };
 
-// ../../node_modules/zod/v4/core/schemas.js
+// node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a3;
   inst ?? (inst = {});
@@ -16022,7 +17848,7 @@ function mergeValues2(a, b) {
   if (a instanceof Date && b instanceof Date && +a === +b) {
     return { valid: true, data: a };
   }
-  if (isPlainObject(a) && isPlainObject(b)) {
+  if (isPlainObject2(a) && isPlainObject2(b)) {
     const bKeys = Object.keys(b);
     const sharedKeys = Object.keys(a).filter((key) => bKeys.indexOf(key) !== -1);
     const newObj = { ...a, ...b };
@@ -16208,7 +18034,7 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
   $ZodType.init(inst, def);
   inst._zod.parse = (payload, ctx) => {
     const input = payload.value;
-    if (!isPlainObject(input)) {
+    if (!isPlainObject2(input)) {
       payload.issues.push({
         expected: "record",
         code: "invalid_type",
@@ -16980,7 +18806,7 @@ function handleRefineResult(result, payload, input, inst) {
   }
 }
 
-// ../../node_modules/zod/v4/locales/index.js
+// node_modules/zod/v4/locales/index.js
 var locales_exports = {};
 __export(locales_exports, {
   ar: () => ar_default,
@@ -17037,7 +18863,7 @@ __export(locales_exports, {
   zhTW: () => zh_TW_default
 });
 
-// ../../node_modules/zod/v4/locales/ar.js
+// node_modules/zod/v4/locales/ar.js
 var error = () => {
   const Sizable = {
     string: { unit: "\u062D\u0631\u0641", verb: "\u0623\u0646 \u064A\u062D\u0648\u064A" },
@@ -17144,7 +18970,7 @@ function ar_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/az.js
+// node_modules/zod/v4/locales/az.js
 var error2 = () => {
   const Sizable = {
     string: { unit: "simvol", verb: "olmal\u0131d\u0131r" },
@@ -17250,7 +19076,7 @@ function az_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/be.js
+// node_modules/zod/v4/locales/be.js
 function getBelarusianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -17407,7 +19233,7 @@ function be_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/bg.js
+// node_modules/zod/v4/locales/bg.js
 var error4 = () => {
   const Sizable = {
     string: { unit: "\u0441\u0438\u043C\u0432\u043E\u043B\u0430", verb: "\u0434\u0430 \u0441\u044A\u0434\u044A\u0440\u0436\u0430" },
@@ -17528,7 +19354,7 @@ function bg_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ca.js
+// node_modules/zod/v4/locales/ca.js
 var error5 = () => {
   const Sizable = {
     string: { unit: "car\xE0cters", verb: "contenir" },
@@ -17637,7 +19463,7 @@ function ca_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/cs.js
+// node_modules/zod/v4/locales/cs.js
 var error6 = () => {
   const Sizable = {
     string: { unit: "znak\u016F", verb: "m\xEDt" },
@@ -17749,7 +19575,7 @@ function cs_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/da.js
+// node_modules/zod/v4/locales/da.js
 var error7 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "havde" },
@@ -17865,7 +19691,7 @@ function da_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/de.js
+// node_modules/zod/v4/locales/de.js
 var error8 = () => {
   const Sizable = {
     string: { unit: "Zeichen", verb: "zu haben" },
@@ -17974,7 +19800,7 @@ function de_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/el.js
+// node_modules/zod/v4/locales/el.js
 var error9 = () => {
   const Sizable = {
     string: { unit: "\u03C7\u03B1\u03C1\u03B1\u03BA\u03C4\u03AE\u03C1\u03B5\u03C2", verb: "\u03BD\u03B1 \u03AD\u03C7\u03B5\u03B9" },
@@ -18084,7 +19910,7 @@ function el_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/en.js
+// node_modules/zod/v4/locales/en.js
 var error10 = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -18197,7 +20023,7 @@ function en_default2() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/eo.js
+// node_modules/zod/v4/locales/eo.js
 var error11 = () => {
   const Sizable = {
     string: { unit: "karaktrojn", verb: "havi" },
@@ -18307,7 +20133,7 @@ function eo_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/es.js
+// node_modules/zod/v4/locales/es.js
 var error12 = () => {
   const Sizable = {
     string: { unit: "caracteres", verb: "tener" },
@@ -18440,7 +20266,7 @@ function es_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/fa.js
+// node_modules/zod/v4/locales/fa.js
 var error13 = () => {
   const Sizable = {
     string: { unit: "\u06A9\u0627\u0631\u0627\u06A9\u062A\u0631", verb: "\u062F\u0627\u0634\u062A\u0647 \u0628\u0627\u0634\u062F" },
@@ -18555,7 +20381,7 @@ function fa_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/fi.js
+// node_modules/zod/v4/locales/fi.js
 var error14 = () => {
   const Sizable = {
     string: { unit: "merkki\xE4", subject: "merkkijonon" },
@@ -18668,7 +20494,7 @@ function fi_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/fr.js
+// node_modules/zod/v4/locales/fr.js
 var error15 = () => {
   const Sizable = {
     string: { unit: "caract\xE8res", verb: "avoir" },
@@ -18794,7 +20620,7 @@ function fr_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/fr-CA.js
+// node_modules/zod/v4/locales/fr-CA.js
 var error16 = () => {
   const Sizable = {
     string: { unit: "caract\xE8res", verb: "avoir" },
@@ -18902,7 +20728,7 @@ function fr_CA_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/he.js
+// node_modules/zod/v4/locales/he.js
 var error17 = () => {
   const TypeNames = {
     string: { label: "\u05DE\u05D7\u05E8\u05D5\u05D6\u05EA", gender: "f" },
@@ -19097,7 +20923,7 @@ function he_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/hr.js
+// node_modules/zod/v4/locales/hr.js
 var error18 = () => {
   const Sizable = {
     string: { unit: "znakova", verb: "imati" },
@@ -19220,7 +21046,7 @@ function hr_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/hu.js
+// node_modules/zod/v4/locales/hu.js
 var error19 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "legyen" },
@@ -19329,7 +21155,7 @@ function hu_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/hy.js
+// node_modules/zod/v4/locales/hy.js
 function getArmenianPlural(count, one, many) {
   return Math.abs(count) === 1 ? one : many;
 }
@@ -19477,7 +21303,7 @@ function hy_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/id.js
+// node_modules/zod/v4/locales/id.js
 var error21 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "memiliki" },
@@ -19584,7 +21410,7 @@ function id_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/is.js
+// node_modules/zod/v4/locales/is.js
 var error22 = () => {
   const Sizable = {
     string: { unit: "stafi", verb: "a\xF0 hafa" },
@@ -19694,7 +21520,7 @@ function is_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/it.js
+// node_modules/zod/v4/locales/it.js
 var error23 = () => {
   const Sizable = {
     string: { unit: "caratteri", verb: "avere" },
@@ -19803,7 +21629,7 @@ function it_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ja.js
+// node_modules/zod/v4/locales/ja.js
 var error24 = () => {
   const Sizable = {
     string: { unit: "\u6587\u5B57", verb: "\u3067\u3042\u308B" },
@@ -19911,7 +21737,7 @@ function ja_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ka.js
+// node_modules/zod/v4/locales/ka.js
 var error25 = () => {
   const Sizable = {
     string: { unit: "\u10E1\u10D8\u10DB\u10D1\u10DD\u10DA\u10DD", verb: "\u10E3\u10DC\u10D3\u10D0 \u10E8\u10D4\u10D8\u10EA\u10D0\u10D5\u10D3\u10D4\u10E1" },
@@ -20024,7 +21850,7 @@ function ka_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/km.js
+// node_modules/zod/v4/locales/km.js
 var error26 = () => {
   const Sizable = {
     string: { unit: "\u178F\u17BD\u17A2\u1780\u17D2\u179F\u179A", verb: "\u1782\u17BD\u179A\u1798\u17B6\u1793" },
@@ -20135,12 +21961,12 @@ function km_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/kh.js
+// node_modules/zod/v4/locales/kh.js
 function kh_default() {
   return km_default();
 }
 
-// ../../node_modules/zod/v4/locales/ko.js
+// node_modules/zod/v4/locales/ko.js
 var error27 = () => {
   const Sizable = {
     string: { unit: "\uBB38\uC790", verb: "to have" },
@@ -20252,7 +22078,7 @@ function ko_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/lt.js
+// node_modules/zod/v4/locales/lt.js
 var capitalizeFirstCharacter = (text2) => {
   return text2.charAt(0).toUpperCase() + text2.slice(1);
 };
@@ -20456,7 +22282,7 @@ function lt_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/mk.js
+// node_modules/zod/v4/locales/mk.js
 var error29 = () => {
   const Sizable = {
     string: { unit: "\u0437\u043D\u0430\u0446\u0438", verb: "\u0434\u0430 \u0438\u043C\u0430\u0430\u0442" },
@@ -20566,7 +22392,7 @@ function mk_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ms.js
+// node_modules/zod/v4/locales/ms.js
 var error30 = () => {
   const Sizable = {
     string: { unit: "aksara", verb: "mempunyai" },
@@ -20674,7 +22500,7 @@ function ms_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/nl.js
+// node_modules/zod/v4/locales/nl.js
 var error31 = () => {
   const Sizable = {
     string: { unit: "tekens", verb: "heeft" },
@@ -20785,7 +22611,7 @@ function nl_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/no.js
+// node_modules/zod/v4/locales/no.js
 var error32 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "\xE5 ha" },
@@ -20894,7 +22720,7 @@ function no_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ota.js
+// node_modules/zod/v4/locales/ota.js
 var error33 = () => {
   const Sizable = {
     string: { unit: "harf", verb: "olmal\u0131d\u0131r" },
@@ -21004,7 +22830,7 @@ function ota_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ps.js
+// node_modules/zod/v4/locales/ps.js
 var error34 = () => {
   const Sizable = {
     string: { unit: "\u062A\u0648\u06A9\u064A", verb: "\u0648\u0644\u0631\u064A" },
@@ -21119,7 +22945,7 @@ function ps_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/pl.js
+// node_modules/zod/v4/locales/pl.js
 var error35 = () => {
   const Sizable = {
     string: { unit: "znak\xF3w", verb: "mie\u0107" },
@@ -21229,7 +23055,7 @@ function pl_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/pt.js
+// node_modules/zod/v4/locales/pt.js
 var error36 = () => {
   const Sizable = {
     string: { unit: "caracteres", verb: "ter" },
@@ -21338,7 +23164,7 @@ function pt_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ro.js
+// node_modules/zod/v4/locales/ro.js
 var error37 = () => {
   const Sizable = {
     string: { unit: "caractere", verb: "s\u0103 aib\u0103" },
@@ -21458,7 +23284,7 @@ function ro_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ru.js
+// node_modules/zod/v4/locales/ru.js
 function getRussianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -21615,7 +23441,7 @@ function ru_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/sl.js
+// node_modules/zod/v4/locales/sl.js
 var error39 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "imeti" },
@@ -21725,7 +23551,7 @@ function sl_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/sv.js
+// node_modules/zod/v4/locales/sv.js
 var error40 = () => {
   const Sizable = {
     string: { unit: "tecken", verb: "att ha" },
@@ -21836,7 +23662,7 @@ function sv_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ta.js
+// node_modules/zod/v4/locales/ta.js
 var error41 = () => {
   const Sizable = {
     string: { unit: "\u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BCD\u0B95\u0BB3\u0BCD", verb: "\u0B95\u0BCA\u0BA3\u0BCD\u0B9F\u0BBF\u0BB0\u0BC1\u0B95\u0BCD\u0B95 \u0BB5\u0BC7\u0BA3\u0BCD\u0B9F\u0BC1\u0BAE\u0BCD" },
@@ -21947,7 +23773,7 @@ function ta_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/th.js
+// node_modules/zod/v4/locales/th.js
 var error42 = () => {
   const Sizable = {
     string: { unit: "\u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23", verb: "\u0E04\u0E27\u0E23\u0E21\u0E35" },
@@ -22058,7 +23884,7 @@ function th_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/tr.js
+// node_modules/zod/v4/locales/tr.js
 var error43 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "olmal\u0131" },
@@ -22164,7 +23990,7 @@ function tr_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/uk.js
+// node_modules/zod/v4/locales/uk.js
 var error44 = () => {
   const Sizable = {
     string: { unit: "\u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432", verb: "\u043C\u0430\u0442\u0438\u043C\u0435" },
@@ -22273,12 +24099,12 @@ function uk_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/ua.js
+// node_modules/zod/v4/locales/ua.js
 function ua_default() {
   return uk_default();
 }
 
-// ../../node_modules/zod/v4/locales/ur.js
+// node_modules/zod/v4/locales/ur.js
 var error45 = () => {
   const Sizable = {
     string: { unit: "\u062D\u0631\u0648\u0641", verb: "\u06C1\u0648\u0646\u0627" },
@@ -22389,7 +24215,7 @@ function ur_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/uz.js
+// node_modules/zod/v4/locales/uz.js
 var error46 = () => {
   const Sizable = {
     string: { unit: "belgi", verb: "bo\u2018lishi kerak" },
@@ -22500,7 +24326,7 @@ function uz_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/vi.js
+// node_modules/zod/v4/locales/vi.js
 var error47 = () => {
   const Sizable = {
     string: { unit: "k\xFD t\u1EF1", verb: "c\xF3" },
@@ -22609,7 +24435,7 @@ function vi_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/zh-CN.js
+// node_modules/zod/v4/locales/zh-CN.js
 var error48 = () => {
   const Sizable = {
     string: { unit: "\u5B57\u7B26", verb: "\u5305\u542B" },
@@ -22719,7 +24545,7 @@ function zh_CN_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/zh-TW.js
+// node_modules/zod/v4/locales/zh-TW.js
 var error49 = () => {
   const Sizable = {
     string: { unit: "\u5B57\u5143", verb: "\u64C1\u6709" },
@@ -22827,7 +24653,7 @@ function zh_TW_default() {
   };
 }
 
-// ../../node_modules/zod/v4/locales/yo.js
+// node_modules/zod/v4/locales/yo.js
 var error50 = () => {
   const Sizable = {
     string: { unit: "\xE0mi", verb: "n\xED" },
@@ -22935,7 +24761,7 @@ function yo_default() {
   };
 }
 
-// ../../node_modules/zod/v4/core/registries.js
+// node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = /* @__PURE__ */ Symbol("ZodOutput");
 var $input = /* @__PURE__ */ Symbol("ZodInput");
@@ -22985,7 +24811,7 @@ function registry() {
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
 
-// ../../node_modules/zod/v4/core/api.js
+// node_modules/zod/v4/core/api.js
 // @__NO_SIDE_EFFECTS__
 function _string(Class2, params) {
   return new Class2({
@@ -24024,7 +25850,7 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
   return inst;
 }
 
-// ../../node_modules/zod/v4/core/to-json-schema.js
+// node_modules/zod/v4/core/to-json-schema.js
 function initializeContext(params) {
   let target = params?.target ?? "draft-2020-12";
   if (target === "draft-4")
@@ -24383,7 +26209,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   return finalize(ctx, schema);
 };
 
-// ../../node_modules/zod/v4/core/json-schema-processors.js
+// node_modules/zod/v4/core/json-schema-processors.js
 var formatMap = {
   guid: "uuid",
   url: "uri",
@@ -24927,7 +26753,7 @@ function toJSONSchema(input, params) {
   return finalize(ctx, input);
 }
 
-// ../../node_modules/zod/v4/core/json-schema-generator.js
+// node_modules/zod/v4/core/json-schema-generator.js
 var JSONSchemaGenerator = class {
   /** @deprecated Access via ctx instead */
   get metadataRegistry() {
@@ -25002,10 +26828,10 @@ var JSONSchemaGenerator = class {
   }
 };
 
-// ../../node_modules/zod/v4/core/json-schema.js
+// node_modules/zod/v4/core/json-schema.js
 var json_schema_exports = {};
 
-// ../../node_modules/zod/v4/mini/schemas.js
+// node_modules/zod/v4/mini/schemas.js
 var ZodMiniType = /* @__PURE__ */ $constructor("ZodMiniType", (inst, def) => {
   if (!inst._zod)
     throw new Error("Uninitialized schema in ZodMiniType.");
@@ -25051,7 +26877,7 @@ function object(shape, params) {
   return new ZodMiniObject(def);
 }
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
   const schema = s;
   return !!schema._zod;
@@ -25195,7 +27021,7 @@ function getLiteralValue(schema) {
   return void 0;
 }
 
-// ../../node_modules/zod/v4/classic/external.js
+// node_modules/zod/v4/classic/external.js
 var external_exports = {};
 __export(external_exports, {
   $brand: () => $brand,
@@ -25438,7 +27264,7 @@ __export(external_exports, {
   xor: () => xor
 });
 
-// ../../node_modules/zod/v4/classic/schemas.js
+// node_modules/zod/v4/classic/schemas.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny2,
@@ -25609,7 +27435,7 @@ __export(schemas_exports2, {
   xor: () => xor
 });
 
-// ../../node_modules/zod/v4/classic/checks.js
+// node_modules/zod/v4/classic/checks.js
 var checks_exports2 = {};
 __export(checks_exports2, {
   endsWith: () => _endsWith,
@@ -25643,7 +27469,7 @@ __export(checks_exports2, {
   uppercase: () => _uppercase
 });
 
-// ../../node_modules/zod/v4/classic/iso.js
+// node_modules/zod/v4/classic/iso.js
 var iso_exports2 = {};
 __export(iso_exports2, {
   ZodISODate: () => ZodISODate,
@@ -25684,7 +27510,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// ../../node_modules/zod/v4/classic/errors.js
+// node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -25724,7 +27550,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// ../../node_modules/zod/v4/classic/parse.js
+// node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse3 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -25738,7 +27564,7 @@ var safeDecode2 = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync2 = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync2 = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// ../../node_modules/zod/v4/classic/schemas.js
+// node_modules/zod/v4/classic/schemas.js
 var _installedGroups = /* @__PURE__ */ new WeakMap();
 function _installLazyMethods(inst, group, methods) {
   const proto = Object.getPrototypeOf(inst);
@@ -27028,7 +28854,7 @@ function preprocess(fn, schema) {
   });
 }
 
-// ../../node_modules/zod/v4/classic/compat.js
+// node_modules/zod/v4/classic/compat.js
 var ZodIssueCode2 = {
   invalid_type: "invalid_type",
   too_big: "too_big",
@@ -27054,7 +28880,7 @@ var ZodFirstPartyTypeKind2;
 /* @__PURE__ */ (function(ZodFirstPartyTypeKind3) {
 })(ZodFirstPartyTypeKind2 || (ZodFirstPartyTypeKind2 = {}));
 
-// ../../node_modules/zod/v4/classic/from-json-schema.js
+// node_modules/zod/v4/classic/from-json-schema.js
 var z = {
   ...schemas_exports2,
   ...checks_exports2,
@@ -27148,13 +28974,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path2 = ref.slice(1).split("/").filter(Boolean);
-  if (path2.length === 0) {
+  const path4 = ref.slice(1).split("/").filter(Boolean);
+  if (path4.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path2[0] === defsKey) {
-    const key = path2[1];
+  if (path4[0] === defsKey) {
+    const key = path4[1];
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -27534,7 +29360,7 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// ../../node_modules/zod/v4/classic/coerce.js
+// node_modules/zod/v4/classic/coerce.js
 var coerce_exports2 = {};
 __export(coerce_exports2, {
   bigint: () => bigint3,
@@ -27559,10 +29385,10 @@ function date4(params) {
   return _coercedDate(ZodDate2, params);
 }
 
-// ../../node_modules/zod/v4/classic/external.js
+// node_modules/zod/v4/classic/external.js
 config(en_default2());
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
 var LATEST_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [LATEST_PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
 var RELATED_TASK_META_KEY = "io.modelcontextprotocol/related-task";
@@ -29093,12 +30919,12 @@ var UrlElicitationRequiredError = class extends McpError {
   }
 };
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
 function isTerminal(status) {
   return status === "completed" || status === "failed" || status === "cancelled";
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/Options.js
+// node_modules/zod-to-json-schema/dist/esm/Options.js
 var ignoreOverride = /* @__PURE__ */ Symbol("Let zodToJsonSchema decide on which parser to use");
 var defaultOptions = {
   name: void 0,
@@ -29132,7 +30958,7 @@ var getDefaultOptions = (options) => typeof options === "string" ? {
   ...options
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/Refs.js
+// node_modules/zod-to-json-schema/dist/esm/Refs.js
 var getRefs = (options) => {
   const _options = getDefaultOptions(options);
   const currentPath = _options.name !== void 0 ? [..._options.basePath, _options.definitionPath, _options.name] : _options.basePath;
@@ -29153,7 +30979,7 @@ var getRefs = (options) => {
   };
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/errorMessages.js
+// node_modules/zod-to-json-schema/dist/esm/errorMessages.js
 function addErrorMessage(res, key, errorMessage, refs) {
   if (!refs?.errorMessages)
     return;
@@ -29169,7 +30995,7 @@ function setResponseValueAndErrors(res, key, value, errorMessage, refs) {
   addErrorMessage(res, key, errorMessage, refs);
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/getRelativePath.js
+// node_modules/zod-to-json-schema/dist/esm/getRelativePath.js
 var getRelativePath = (pathA, pathB) => {
   let i = 0;
   for (; i < pathA.length && i < pathB.length; i++) {
@@ -29179,7 +31005,7 @@ var getRelativePath = (pathA, pathB) => {
   return [(pathA.length - i).toString(), ...pathB.slice(i)].join("/");
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/any.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/any.js
 function parseAnyDef(refs) {
   if (refs.target !== "openAi") {
     return {};
@@ -29195,7 +31021,7 @@ function parseAnyDef(refs) {
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/array.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/array.js
 function parseArrayDef(def, refs) {
   const res = {
     type: "array"
@@ -29219,7 +31045,7 @@ function parseArrayDef(def, refs) {
   return res;
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/bigint.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/bigint.js
 function parseBigintDef(def, refs) {
   const res = {
     type: "integer",
@@ -29265,24 +31091,24 @@ function parseBigintDef(def, refs) {
   return res;
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/boolean.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/boolean.js
 function parseBooleanDef() {
   return {
     type: "boolean"
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/branded.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/branded.js
 function parseBrandedDef(_def, refs) {
   return parseDef(_def.type._def, refs);
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/catch.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/catch.js
 var parseCatchDef = (def, refs) => {
   return parseDef(def.innerType._def, refs);
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/date.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/date.js
 function parseDateDef(def, refs, overrideDateStrategy) {
   const strategy = overrideDateStrategy ?? refs.dateStrategy;
   if (Array.isArray(strategy)) {
@@ -29341,7 +31167,7 @@ var integerDateParser = (def, refs) => {
   return res;
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/default.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/default.js
 function parseDefaultDef(_def, refs) {
   return {
     ...parseDef(_def.innerType._def, refs),
@@ -29349,12 +31175,12 @@ function parseDefaultDef(_def, refs) {
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/effects.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/effects.js
 function parseEffectsDef(_def, refs) {
   return refs.effectStrategy === "input" ? parseDef(_def.schema._def, refs) : parseAnyDef(refs);
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/enum.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/enum.js
 function parseEnumDef(def) {
   return {
     type: "string",
@@ -29362,7 +31188,7 @@ function parseEnumDef(def) {
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/intersection.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/intersection.js
 var isJsonSchema7AllOfType = (type) => {
   if ("type" in type && type.type === "string")
     return false;
@@ -29404,7 +31230,7 @@ function parseIntersectionDef(def, refs) {
   } : void 0;
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/literal.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/literal.js
 function parseLiteralDef(def, refs) {
   const parsedType2 = typeof def.value;
   if (parsedType2 !== "bigint" && parsedType2 !== "number" && parsedType2 !== "boolean" && parsedType2 !== "string") {
@@ -29424,7 +31250,7 @@ function parseLiteralDef(def, refs) {
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/string.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/string.js
 var emojiRegex2 = void 0;
 var zodPatterns = {
   /**
@@ -29749,7 +31575,7 @@ function stringifyRegExpWithFlags(regex, refs) {
   return pattern;
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/record.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/record.js
 function parseRecordDef(def, refs) {
   if (refs.target === "openAi") {
     console.warn("Warning: OpenAI may not support records in schemas! Try an array of key-value pairs instead.");
@@ -29801,7 +31627,7 @@ function parseRecordDef(def, refs) {
   return schema;
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/map.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/map.js
 function parseMapDef(def, refs) {
   if (refs.mapStrategy === "record") {
     return parseRecordDef(def, refs);
@@ -29826,7 +31652,7 @@ function parseMapDef(def, refs) {
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/nativeEnum.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/nativeEnum.js
 function parseNativeEnumDef(def) {
   const object3 = def.values;
   const actualKeys = Object.keys(def.values).filter((key) => {
@@ -29840,7 +31666,7 @@ function parseNativeEnumDef(def) {
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/never.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/never.js
 function parseNeverDef(refs) {
   return refs.target === "openAi" ? void 0 : {
     not: parseAnyDef({
@@ -29850,7 +31676,7 @@ function parseNeverDef(refs) {
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/null.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/null.js
 function parseNullDef(refs) {
   return refs.target === "openApi3" ? {
     enum: ["null"],
@@ -29860,7 +31686,7 @@ function parseNullDef(refs) {
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/union.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/union.js
 var primitiveMappings = {
   ZodString: "string",
   ZodNumber: "number",
@@ -29928,7 +31754,7 @@ var asAnyOf = (def, refs) => {
   return anyOf.length ? { anyOf } : void 0;
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/nullable.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/nullable.js
 function parseNullableDef(def, refs) {
   if (["ZodString", "ZodNumber", "ZodBigInt", "ZodBoolean", "ZodNull"].includes(def.innerType._def.typeName) && (!def.innerType._def.checks || !def.innerType._def.checks.length)) {
     if (refs.target === "openApi3") {
@@ -29960,7 +31786,7 @@ function parseNullableDef(def, refs) {
   return base && { anyOf: [base, { type: "null" }] };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/number.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/number.js
 function parseNumberDef(def, refs) {
   const res = {
     type: "number"
@@ -30009,7 +31835,7 @@ function parseNumberDef(def, refs) {
   return res;
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/object.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/object.js
 function parseObjectDef(def, refs) {
   const forceOptionalIntoNullable = refs.target === "openAi";
   const result = {
@@ -30079,7 +31905,7 @@ function safeIsOptional(schema) {
   }
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/optional.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/optional.js
 var parseOptionalDef = (def, refs) => {
   if (refs.currentPath.toString() === refs.propertyPath?.toString()) {
     return parseDef(def.innerType._def, refs);
@@ -30098,7 +31924,7 @@ var parseOptionalDef = (def, refs) => {
   } : parseAnyDef(refs);
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/pipeline.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/pipeline.js
 var parsePipelineDef = (def, refs) => {
   if (refs.pipeStrategy === "input") {
     return parseDef(def.in._def, refs);
@@ -30118,12 +31944,12 @@ var parsePipelineDef = (def, refs) => {
   };
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/promise.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/promise.js
 function parsePromiseDef(def, refs) {
   return parseDef(def.type._def, refs);
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/set.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/set.js
 function parseSetDef(def, refs) {
   const items = parseDef(def.valueType._def, {
     ...refs,
@@ -30143,7 +31969,7 @@ function parseSetDef(def, refs) {
   return schema;
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/tuple.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/tuple.js
 function parseTupleDef(def, refs) {
   if (def.rest) {
     return {
@@ -30171,24 +31997,24 @@ function parseTupleDef(def, refs) {
   }
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/undefined.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/undefined.js
 function parseUndefinedDef(refs) {
   return {
     not: parseAnyDef(refs)
   };
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/unknown.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/unknown.js
 function parseUnknownDef(refs) {
   return parseAnyDef(refs);
 }
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parsers/readonly.js
+// node_modules/zod-to-json-schema/dist/esm/parsers/readonly.js
 var parseReadonlyDef = (def, refs) => {
   return parseDef(def.innerType._def, refs);
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/selectParser.js
+// node_modules/zod-to-json-schema/dist/esm/selectParser.js
 var selectParser = (def, typeName, refs) => {
   switch (typeName) {
     case ZodFirstPartyTypeKind.ZodString:
@@ -30264,7 +32090,7 @@ var selectParser = (def, typeName, refs) => {
   }
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/parseDef.js
+// node_modules/zod-to-json-schema/dist/esm/parseDef.js
 function parseDef(def, refs, forceResolution = false) {
   const seenItem = refs.seen.get(def);
   if (refs.override) {
@@ -30320,7 +32146,7 @@ var addMeta = (def, refs, jsonSchema) => {
   return jsonSchema;
 };
 
-// ../../node_modules/zod-to-json-schema/dist/esm/zodToJsonSchema.js
+// node_modules/zod-to-json-schema/dist/esm/zodToJsonSchema.js
 var zodToJsonSchema = (schema, options) => {
   const refs = getRefs(options);
   let definitions = typeof options === "object" && options.definitions ? Object.entries(options.definitions).reduce((acc, [name2, schema2]) => ({
@@ -30382,7 +32208,7 @@ var zodToJsonSchema = (schema, options) => {
   return combined;
 };
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
 function mapMiniTarget(t) {
   if (!t)
     return "draft-7";
@@ -30424,7 +32250,7 @@ function parseWithCompat(schema, data) {
   return result.data;
 }
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
 var DEFAULT_REQUEST_TIMEOUT_MSEC = 6e4;
 var Protocol = class {
   constructor(_options) {
@@ -31358,7 +33184,7 @@ var Protocol = class {
     };
   }
 };
-function isPlainObject2(value) {
+function isPlainObject3(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function mergeCapabilities(base, additional) {
@@ -31369,7 +33195,7 @@ function mergeCapabilities(base, additional) {
     if (addValue === void 0)
       continue;
     const baseValue = result[k];
-    if (isPlainObject2(baseValue) && isPlainObject2(addValue)) {
+    if (isPlainObject3(baseValue) && isPlainObject3(addValue)) {
       result[k] = { ...baseValue, ...addValue };
     } else {
       result[k] = addValue;
@@ -31378,7 +33204,7 @@ function mergeCapabilities(base, additional) {
   return result;
 }
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
 var import_ajv = __toESM(require_ajv(), 1);
 var import_ajv_formats = __toESM(require_dist(), 1);
 function createDefaultAjvInstance() {
@@ -31446,7 +33272,7 @@ var AjvJsonSchemaValidator = class {
   }
 };
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
 var ExperimentalServerTasks = class {
   constructor(_server) {
     this._server = _server;
@@ -31659,7 +33485,7 @@ var ExperimentalServerTasks = class {
   }
 };
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
 function assertToolsCallTaskCapability(requests, method, entityName) {
   if (!requests) {
     throw new Error(`${entityName} does not support task creation (required for ${method})`);
@@ -31694,7 +33520,7 @@ function assertClientRequestTaskCapability(requests, method, entityName) {
   }
 }
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
 var Server = class extends Protocol {
   /**
    * Initializes this server with the given name and version information.
@@ -32074,7 +33900,7 @@ var Server = class extends Protocol {
   }
 };
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
 var COMPLETABLE_SYMBOL = /* @__PURE__ */ Symbol.for("mcp.completable");
 function isCompletable(schema) {
   return !!schema && typeof schema === "object" && COMPLETABLE_SYMBOL in schema;
@@ -32088,7 +33914,7 @@ var McpZodTypeKind;
   McpZodTypeKind2["Completable"] = "McpCompletable";
 })(McpZodTypeKind || (McpZodTypeKind = {}));
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
 var TOOL_NAME_REGEX = /^[A-Za-z0-9._-]{1,128}$/;
 function validateToolName(name) {
   const warnings = [];
@@ -32146,7 +33972,7 @@ function validateAndWarnToolName(name) {
   return result.isValid;
 }
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
 var ExperimentalMcpServerTasks = class {
   constructor(_mcpServer) {
     this._mcpServer = _mcpServer;
@@ -32161,7 +33987,7 @@ var ExperimentalMcpServerTasks = class {
   }
 };
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
 var McpServer = class {
   constructor(serverInfo, options) {
     this._registeredResources = {};
@@ -32953,10 +34779,10 @@ var EMPTY_COMPLETION_RESULT = {
   }
 };
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 import process3 from "node:process";
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
 var ReadBuffer = class {
   append(chunk) {
     this._buffer = this._buffer ? Buffer.concat([this._buffer, chunk]) : chunk;
@@ -32984,7 +34810,7 @@ function serializeMessage(message) {
   return JSON.stringify(message) + "\n";
 }
 
-// ../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 var StdioServerTransport = class {
   constructor(_stdin = process3.stdin, _stdout = process3.stdout) {
     this._stdin = _stdin;
@@ -33048,8 +34874,53 @@ var StdioServerTransport = class {
 // src/mcp/server.mjs
 var text = (t) => ({ content: [{ type: "text", text: t }] });
 var RUN_ID = () => `mcp-${process.pid}-${Math.floor(Date.now() / 1e3)}`;
-function createToolHandlers({ client, config: config2 }) {
+var DREAM_FAILURE_PREFIX = "dream failed";
+var DREAM_INSTRUCTIONS_ERROR = "instructions must not exceed 4000 UTF-8 bytes";
+var dreamInstructionsSchema = external_exports.string().max(4e3, { message: DREAM_INSTRUCTIONS_ERROR }).refine(
+  (value) => Buffer.byteLength(value, "utf8") <= 4e3,
+  { message: DREAM_INSTRUCTIONS_ERROR }
+);
+function dreamOptionsFromArgs(args) {
+  const values = canonicalDreamArguments(args);
+  const options = {};
+  if (Object.hasOwn(values, "taskType")) options.taskType = values.taskType;
+  if (Object.hasOwn(values, "instructions")) options.instructions = values.instructions;
+  if (Object.hasOwn(values, "applyMode")) options.applyMode = values.applyMode;
+  if (Object.hasOwn(values, "wait")) options.wait = values.wait;
+  return { options: validateDreamOptions(options), values };
+}
+var metadataRecordSchema = external_exports.unknown().superRefine((value, ctx) => {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    ctx.addIssue({ code: "custom", message: "metadata must be a plain object" });
+    return;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    ctx.addIssue({ code: "custom", message: "metadata must be a plain object" });
+    return;
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== "string" || !Object.hasOwn(descriptor, "value") || typeof descriptor.value !== "string") {
+      ctx.addIssue({
+        code: "custom",
+        path: typeof key === "string" ? [key] : [],
+        message: "metadata values must be strings"
+      });
+    }
+  }
+}).meta({
+  type: "object",
+  additionalProperties: { type: "string" }
+}).describe("configured metadata key/value pairs");
+function createToolHandlers({ client, config: config2, stateDir: stateDir2 = stateDir() }) {
   return {
+    async set_memory_metadata(args) {
+      const schema = config2.writeback?.dynamicMetadata ?? {};
+      const result = setMetadataByToken(stateDir2, args.sessionToken, args.metadata, schema);
+      const keys = Object.keys(result.metadata).sort();
+      return text(`ok: fixed session metadata keys: ${keys.join(", ")}`);
+    },
     async search_memory(args) {
       if (config2.mcpRetrievalEnabled === false) {
         return {
@@ -33072,14 +34943,15 @@ function createToolHandlers({ client, config: config2 }) {
       return text("ok: memory saved");
     },
     async consolidate_memory(args) {
-      await ensureMemoryStore(client, config2);
-      const scope = readScope(config2, { uid: args.tenantId });
-      const res = await runDream(client, config2, {
-        scopes: [scope],
-        applyMode: args.applyMode,
-        wait: !!args.wait
-      });
-      return text(`dream started: dreamId=${res?.dreamId} status=${res?.status ?? "queued"}`);
+      const { options, values } = dreamOptionsFromArgs(args);
+      try {
+        await ensureMemoryStore(client, config2);
+        const scope = readScope(config2, { uid: values.tenantId });
+        const res = await runDream(client, config2, { scopes: [scope], ...options });
+        return text(`dream started: dreamId=${res?.dreamId} status=${res?.status ?? "queued"}`);
+      } catch (error51) {
+        throw categorizedError(DREAM_FAILURE_PREFIX, error51, "DreamFailureError");
+      }
     }
   };
 }
@@ -33098,10 +34970,18 @@ async function main() {
   if (!ok) {
     logger.error(`config error: ${error51}`);
     process.exit(2);
+    return;
   }
   const client = await createClient(config2);
   const handlers = createToolHandlers({ client, config: config2 });
   const server = new McpServer({ name: "tablestore-memory", version: "0.1.0" });
+  server.registerTool("set_memory_metadata", {
+    description: "Set configured write-only memory metadata inferred from the current conversation.",
+    inputSchema: {
+      sessionToken: external_exports.string().min(1).describe("opaque token supplied in hidden memory context"),
+      metadata: metadataRecordSchema
+    }
+  }, guard(handlers.set_memory_metadata));
   server.registerTool("search_memory", {
     description: "Search long-term memories by natural-language query.",
     inputSchema: {
@@ -33126,6 +35006,8 @@ async function main() {
   server.registerTool("consolidate_memory", {
     description: "Run offline Dream consolidation for the current tenant.",
     inputSchema: {
+      taskType: external_exports.enum(["memory", "profile", "skill"]).optional(),
+      instructions: dreamInstructionsSchema.optional(),
       applyMode: external_exports.enum(["proposal", "safe_auto"]).optional(),
       wait: external_exports.boolean().optional(),
       tenantId: external_exports.string().optional()

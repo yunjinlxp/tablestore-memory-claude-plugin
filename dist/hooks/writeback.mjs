@@ -14,10 +14,10 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js
+// node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js
 var OTSClientError;
 var init_client_error = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/errors/client-error.js"() {
     OTSClientError = class extends Error {
       constructor(message) {
         super(message);
@@ -27,10 +27,10 @@ var init_client_error = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js
+// node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js
 var OTSServiceError;
 var init_service_error = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/errors/service-error.js"() {
     OTSServiceError = class extends Error {
       statusCode;
       requestId;
@@ -46,10 +46,10 @@ var init_service_error = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js
 var RequestContext;
 var init_request_context = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/request-context.js"() {
     RequestContext = class {
       #credentials;
       #signDate;
@@ -70,7 +70,7 @@ var init_request_context = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js
 import { createHmac } from "node:crypto";
 function hmacSha1Base64(signingKey, content) {
   return createHmac("sha1", signingKey).update(content, "utf8").digest("base64");
@@ -108,7 +108,7 @@ function splitQuery(query) {
 }
 var OTS_HEADER_PREFIX, SignBase;
 var init_sign_base = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-base.js"() {
     init_client_error();
     OTS_HEADER_PREFIX = "x-ots-";
     SignBase = class {
@@ -142,10 +142,10 @@ ${uri}`);
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js
 var SignV2;
 var init_sign_v2 = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v2.js"() {
     init_sign_base();
     SignV2 = class extends SignBase {
       getSigningKey(requestContext) {
@@ -158,14 +158,14 @@ var init_sign_v2 = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js
+// node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js
 import { createHmac as createHmac2 } from "node:crypto";
 function hmacSha256Bytes(signingKey, content) {
   return createHmac2("sha256", signingKey).update(content, "utf8").digest();
 }
 var V4_SIGNATURE_PRODUCT, V4_SIGNATURE_SEED, V4_SIGNATURE_PREFIX, V4_SIGNATURE_CONSTANT, V4_SIGNATURE_SALT, SignV4;
 var init_sign_v4 = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/auth/sign-v4.js"() {
     init_client_error();
     init_sign_base();
     V4_SIGNATURE_PRODUCT = "ots";
@@ -210,21 +210,21 @@ var init_sign_v4 = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js
 function isUnset(value) {
   return value === UNSET || value === void 0;
 }
 var UNSET;
 var init_unset = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/unset.js"() {
     UNSET = /* @__PURE__ */ Symbol("UNSET");
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js
 var MetadataFieldType, SearchType, RerankingType, RetrievalQueryType;
 var init_enums = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/enums.js"() {
     (function(MetadataFieldType2) {
       MetadataFieldType2["STRING"] = "string";
       MetadataFieldType2["LONG"] = "long";
@@ -252,10 +252,10 @@ var init_enums = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js
 var MetadataFilter, MetadataFilterBuilder;
 var init_metadata_filter = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/metadata-filter.js"() {
     MetadataFilter = class _MetadataFilter {
       payload;
       constructor(payload) {
@@ -377,7 +377,7 @@ var init_metadata_filter = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/base.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/base.js
 function assignIfPresent(target, key, value) {
   if (!isUnset(value)) {
     target[key] = value;
@@ -393,15 +393,15 @@ function toJsonValue(value) {
   return value;
 }
 var init_base = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/base.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/base.js"() {
     init_unset();
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js
 var MetadataField, EmbeddingConfiguration, CreateKnowledgeBaseRequest, DeleteKnowledgeBaseRequest, DescribeKnowledgeBaseRequest, ListKnowledgeBaseRequest, UpdateKnowledgeBaseRequest;
 var init_knowledge_base = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/knowledge-base.js"() {
     init_base();
     MetadataField = class {
       name;
@@ -513,10 +513,10 @@ var init_knowledge_base = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/document.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/document.js
 var AddDocumentItem, UploadDocumentItem, DeleteDocumentItem, AddDocumentsRequest, UploadDocumentsRequest, GetDocumentRequest, ListDocumentsRequest, DeleteDocumentsRequest, UpdateDocumentRequest;
 var init_document = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/document.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/document.js"() {
     init_base();
     AddDocumentItem = class {
       ossKey;
@@ -671,10 +671,10 @@ var init_document = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js
 var UpdateChunkItem, UpdateChunksRequest, ListChunksRequest;
 var init_chunk = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/chunk.js"() {
     init_base();
     UpdateChunkItem = class {
       chunkId;
@@ -739,10 +739,10 @@ var init_chunk = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js
 var RetrievalQuery, DenseVectorSearchConfiguration, FullTextSearchConfiguration, RRFConfiguration, ModelConfiguration, WeightConfiguration, RerankingConfiguration, RetrievalConfiguration, RetrieveRequest;
 var init_retrieve = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/retrieve.js"() {
     init_base();
     init_enums();
     RetrievalQuery = class {
@@ -886,10 +886,10 @@ var init_retrieve = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js
+// node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js
 var Scope, MessagePayload, CreateMemoryStoreRequest, GetMemoryStoreRequest, ListMemoryStoresRequest, UpdateMemoryStoreRequest, DeleteMemoryStoreRequest, AddMemoriesRequest, SearchMemoriesRequest, ListMemoriesRequest, GetMemoryRequest, UpdateMemoryRequest, DeleteMemoryRequest, ListMemoryStoreMessagesRequest, ListMemoryStoreRequestsRequest, GetMemoryTaskRequest, ListMemoryTasksRequest, ListMemoryStoreScopesRequest, CreateMemoryDreamTaskRequest, GetMemoryDreamTaskRequest, ListMemoryDreamTasksRequest, CancelMemoryDreamTaskRequest, ListMemoryDreamActionsRequest, ApplyMemoryDreamActionsRequest;
 var init_memory = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/models/memory.js"() {
     init_base();
     Scope = class {
       appId;
@@ -1384,7 +1384,7 @@ var init_memory = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js
+// node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js
 function toJSONRequest(value) {
   if (value && typeof value === "object" && "toJSONRequest" in value && typeof value.toJSONRequest === "function") {
     return value.toJSONRequest();
@@ -1392,11 +1392,11 @@ function toJSONRequest(value) {
   return value;
 }
 var init_to_json_request = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/serialization/to-json-request.js"() {
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js
+// node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js
 import { createHash } from "node:crypto";
 function md5Base64(content) {
   const hash = createHash("md5");
@@ -1404,20 +1404,20 @@ function md5Base64(content) {
   return hash.digest("base64");
 }
 var init_md5 = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/http/md5.js"() {
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/version.js
+// node_modules/@tablestore/agent-storage/dist/src/core/version.js
 var SDK_VERSION, DEFAULT_USER_AGENT;
 var init_version = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/version.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/version.js"() {
     SDK_VERSION = "0.0.8";
     DEFAULT_USER_AGENT = `@tablestore/agent-storage/${SDK_VERSION}`;
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js
+// node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js
 function buildDateHeader(date = /* @__PURE__ */ new Date()) {
   const iso = date.toISOString();
   return `${iso.slice(0, 19)}.000Z`;
@@ -1444,14 +1444,14 @@ function buildRequestHeaders(options) {
 }
 var API_VERSION;
 var init_headers = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/http/headers.js"() {
     init_md5();
     init_version();
     API_VERSION = "2015-12-31";
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js
+// node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js
 function normalizeHeaders(headers) {
   const normalized = {};
   headers.forEach((value, key) => {
@@ -1461,7 +1461,7 @@ function normalizeHeaders(headers) {
 }
 var OTSJSONClient;
 var init_ots_json_client = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/http/ots-json-client.js"() {
     init_client_error();
     init_service_error();
     init_sign_v2();
@@ -1598,10 +1598,10 @@ var init_ots_json_client = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js
+// node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js
 var AgentStorageClient;
 var init_agent_storage_client = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/core/client/agent-storage-client.js"() {
     init_ots_json_client();
     init_version();
     init_to_json_request();
@@ -1738,7 +1738,7 @@ var init_agent_storage_client = __esm({
   }
 });
 
-// ../../node_modules/@tablestore/agent-storage/dist/src/index.js
+// node_modules/@tablestore/agent-storage/dist/src/index.js
 var src_exports = {};
 __export(src_exports, {
   AddDocumentItem: () => AddDocumentItem,
@@ -1809,7 +1809,7 @@ __export(src_exports, {
   toJSONRequest: () => toJSONRequest
 });
 var init_src = __esm({
-  "../../node_modules/@tablestore/agent-storage/dist/src/index.js"() {
+  "node_modules/@tablestore/agent-storage/dist/src/index.js"() {
     init_client_error();
     init_service_error();
     init_request_context();
@@ -1830,11 +1830,24 @@ var init_src = __esm({
 
 // src/hooks/writeback.mjs
 import fs3 from "node:fs";
+import { randomUUID as randomUUID4 } from "node:crypto";
 
 // src/core/config.mjs
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+// src/core/capture-limits.mjs
+var MAX_CONFIGURED_PENDING_BYTES = 100 * 1024 * 1024;
+var MAX_CONFIGURED_PENDING_RECORDS = 1e4;
+var MAX_PERSISTED_CONTENT_EXPANSION = 2;
+var CAPTURE_STRUCTURE_RESERVE_BYTES = 64 * 1024 * 1024;
+var MAX_CAPTURE_DATA_BYTES = MAX_PERSISTED_CONTENT_EXPANSION * MAX_CONFIGURED_PENDING_BYTES + CAPTURE_STRUCTURE_RESERVE_BYTES;
+var CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES = 6 * (64 + 1024) + 128;
+var CAPTURE_OPERATIONAL_HEADROOM_BYTES = 512 * 1024;
+var MAX_CAPTURE_STATE_BYTES = MAX_CAPTURE_DATA_BYTES + CAPTURE_OPERATIONAL_HEADROOM_BYTES;
+
+// src/core/config.mjs
 var bool = (v, d) => v == null ? d : ["1", "true", "yes", "on"].includes(String(v).toLowerCase());
 var num = (v, d) => {
   const n = Number(v);
@@ -1844,10 +1857,80 @@ var str = (v) => {
   const s = v == null ? "" : String(v).trim();
   return s || void 0;
 };
+var boundedInt = (v, d, min, max) => Math.max(min, Math.min(max, Math.trunc(num(v, d))));
+var utf8Bytes = (v) => Buffer.byteLength(String(v ?? ""), "utf8");
+var MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES = 512;
+function parseJsonObject(value, label) {
+  if (value == null || value === "") return {};
+  let parsed = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch (e) {
+      throw new Error(`${label} must be valid JSON: ${e.message}`);
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${label} must be a JSON object`);
+  }
+  return parsed;
+}
+function parseDynamicMetadata(value) {
+  const raw = parseJsonObject(value, "dynamic metadata");
+  const entries = Object.entries(raw);
+  if (entries.length > 16) throw new Error("dynamic metadata supports at most 16 keys");
+  const out = {};
+  for (const [rawKey, rawSpec] of entries) {
+    const key = String(rawKey).trim();
+    if (!key || utf8Bytes(key) > 64) throw new Error(`invalid dynamic metadata key: ${rawKey}`);
+    if (Object.hasOwn(out, key)) throw new Error(`duplicate dynamic metadata key after trimming: ${key}`);
+    if (!rawSpec || typeof rawSpec !== "object" || Array.isArray(rawSpec)) {
+      throw new Error(`dynamic metadata ${key} must be an object`);
+    }
+    const description = str(rawSpec.description);
+    if (!description) throw new Error(`dynamic metadata ${key}.description is required`);
+    if (utf8Bytes(description) > MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES) {
+      throw new Error(
+        `dynamic metadata ${key}.description exceeds ${MAX_DYNAMIC_METADATA_DESCRIPTION_BYTES} UTF-8 bytes`
+      );
+    }
+    const hasRequired = Object.hasOwn(rawSpec, "required");
+    if (hasRequired && typeof rawSpec.required !== "boolean") {
+      throw new Error(`dynamic metadata ${key}.required must be a boolean`);
+    }
+    Object.defineProperty(out, key, {
+      value: { description, required: hasRequired ? rawSpec.required : false },
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  }
+  return out;
+}
+function resolveDreamInstructions(env, file) {
+  const envInline = str(env.TABLESTORE_MEMORY_DREAM_INSTRUCTIONS);
+  const envFile = str(env.TABLESTORE_MEMORY_DREAM_INSTRUCTIONS_FILE);
+  const useEnv = envInline != null || envFile != null;
+  const inline = useEnv ? envInline : str(file.dreamInstructions);
+  const filename = useEnv ? envFile : str(file.dreamInstructionsFile);
+  if (inline && filename) throw new Error("Dream instructions and instructions file are mutually exclusive");
+  let instructions = inline ?? "";
+  if (filename) {
+    const baseDir = str(file.__configDir) ?? process.cwd();
+    const resolved = path.isAbsolute(filename) ? filename : path.join(baseDir, filename);
+    try {
+      instructions = fs.readFileSync(resolved, "utf8").trim();
+    } catch {
+      throw new Error("Dream instructions file is unreadable");
+    }
+  }
+  if (utf8Bytes(instructions) > 4e3) throw new Error("Dream instructions exceed 4000 bytes");
+  return instructions;
+}
 function loadFileConfig(home = os.homedir()) {
   try {
     const p = path.join(home, ".tablestore-memory", "config.json");
-    return JSON.parse(fs.readFileSync(p, "utf8"));
+    return { ...JSON.parse(fs.readFileSync(p, "utf8")), __configDir: path.dirname(p) };
   } catch {
     return {};
   }
@@ -1870,6 +1953,36 @@ function resolveConfig(env = process.env, file = {}) {
   } else {
     return { ok: false, error: "missing auth: set TABLESTORE_MEMORY_API_KEY or TABLESTORE_ACCESS_KEY_ID+SECRET" };
   }
+  let writebackMode;
+  let dynamicMetadata;
+  try {
+    writebackMode = pick("TABLESTORE_MEMORY_WRITEBACK_MODE", "writebackMode") ?? "conversation";
+    if (!["conversation", "assistant_output", "legacy_transcript"].includes(writebackMode)) {
+      throw new Error("writeback mode must be conversation, assistant_output, or legacy_transcript");
+    }
+    dynamicMetadata = parseDynamicMetadata(
+      env.TABLESTORE_MEMORY_DYNAMIC_METADATA_JSON ?? file.dynamicMetadata
+    );
+    if (writebackMode === "legacy_transcript" && Object.values(dynamicMetadata).some((spec) => spec.required)) {
+      throw new Error("required metadata is not supported with legacy_transcript mode");
+    }
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  const requestedDreamTaskType = pick("TABLESTORE_MEMORY_DREAM_TASK_TYPE", "dreamTaskType") ?? "memory";
+  let dreamTaskType3 = requestedDreamTaskType;
+  let dreamInstructions2 = "";
+  let dreamConfigError = "";
+  if (!["memory", "profile", "skill"].includes(requestedDreamTaskType)) {
+    dreamTaskType3 = "memory";
+    dreamConfigError = "Dream task type must be memory, profile, or skill";
+  } else {
+    try {
+      dreamInstructions2 = resolveDreamInstructions(env, file);
+    } catch (e) {
+      dreamConfigError = e.message;
+    }
+  }
   const retrievalEnabled = bool(env.TABLESTORE_MEMORY_RETRIEVAL_ENABLED ?? file.retrievalEnabled, true);
   const config = {
     endpoint,
@@ -1888,11 +2001,40 @@ function resolveConfig(env = process.env, file = {}) {
       retrievalEnabled
     ),
     writebackEnabled: bool(env.TABLESTORE_MEMORY_WRITEBACK_ENABLED ?? file.writebackEnabled, true),
+    writeback: {
+      mode: writebackMode,
+      dynamicMetadata,
+      pendingMaxRecords: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_MAX_RECORDS ?? file.pendingMaxRecords,
+        1e3,
+        1,
+        1e4
+      ),
+      pendingMaxBytes: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_MAX_BYTES ?? file.pendingMaxBytes,
+        10 * 1024 * 1024,
+        32e3,
+        MAX_CONFIGURED_PENDING_BYTES
+      ),
+      pendingRetentionHours: Math.max(
+        1,
+        num(env.TABLESTORE_MEMORY_PENDING_RETENTION_HOURS ?? file.pendingRetentionHours, 168)
+      ),
+      claimTtlMs: boundedInt(
+        env.TABLESTORE_MEMORY_PENDING_CLAIM_TTL_SECONDS ?? file.pendingClaimTtlSeconds,
+        300,
+        30,
+        3600
+      ) * 1e3
+    },
     includeScores: bool(env.TABLESTORE_MEMORY_INCLUDE_SCORES ?? file.includeScores, true),
     minQueryLength: Math.max(0, num(env.TABLESTORE_MEMORY_MIN_QUERY_LENGTH ?? file.minQueryLength, 6)),
     autoCreateStore: bool(env.TABLESTORE_MEMORY_AUTO_CREATE_STORE ?? file.autoCreateStore, true),
     dream: {
-      enabled: bool(env.TABLESTORE_MEMORY_DREAM_ENABLED ?? file.dreamEnabled, true),
+      enabled: bool(env.TABLESTORE_MEMORY_DREAM_ENABLED ?? file.dreamEnabled, true) && !dreamConfigError,
+      taskType: dreamTaskType3,
+      instructions: dreamInstructions2,
+      configError: dreamConfigError,
       applyMode: (pick("TABLESTORE_MEMORY_DREAM_APPLY_MODE", "dreamApplyMode") ?? "safe_auto") === "proposal" ? "proposal" : "safe_auto",
       confidence: Math.max(0, Math.min(1, num(env.TABLESTORE_MEMORY_DREAM_CONFIDENCE ?? file.dreamConfidence, 0.9))),
       maxScopes: Math.max(1, Math.min(20, num(env.TABLESTORE_MEMORY_DREAM_MAX_SCOPES ?? file.dreamMaxScopes, 20))),
@@ -1992,7 +2134,179 @@ async function ensureMemoryStore(client, config, { ensured = globalEnsured } = {
 }
 
 // src/core/add.mjs
-var bytes = (s) => Buffer.byteLength(String(s ?? ""), "utf8");
+import { randomUUID } from "node:crypto";
+
+// src/core/capture.mjs
+import { createHash as createHash2 } from "node:crypto";
+var MAX_ADD_MESSAGES = 20;
+var MAX_ADD_BYTES = 32e3;
+var MAX_METADATA_INSTRUCTION_BYTES = 12 * 1024;
+var RESERVED_CHUNK_METADATA = ["chunk_group_id", "chunk_index", "chunk_count"];
+var MAX_CAPTURE_IDENTIFIER_BYTES = 512;
+var bytes = (value) => Buffer.byteLength(String(value ?? ""), "utf8");
+function recordIdFor(sessionId, sequence) {
+  const composite = `${sessionId}:${sequence}`;
+  if (bytes(composite) <= MAX_CAPTURE_IDENTIFIER_BYTES) return composite;
+  const digest = createHash2("sha256").update("capture-record-id\0").update(JSON.stringify([sessionId, sequence])).digest("hex");
+  return `r:${digest}:${sequence}`;
+}
+function positiveInteger(value, name) {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new RangeError(`${name} must be a positive integer`);
+  }
+  return value;
+}
+function codePointBytes(codePoint) {
+  if (codePoint <= 127) return 1;
+  if (codePoint <= 2047) return 2;
+  if (codePoint <= 65535) return 3;
+  return 4;
+}
+function splitContent(value, maxBytes) {
+  positiveInteger(maxBytes, "maxBytes");
+  const text = String(value ?? "");
+  const parts = [];
+  let chunkStart = 0;
+  let chunkBytes = 0;
+  let totalBytes = 0;
+  let lastLine = null;
+  let lastParagraph = null;
+  for (let index = 0; index < text.length; ) {
+    const codePoint = text.codePointAt(index);
+    const width = codePoint > 65535 ? 2 : 1;
+    const characterBytes = codePointBytes(codePoint);
+    if (characterBytes > maxBytes) {
+      throw new RangeError("a UTF-8 character exceeds the maxBytes limit");
+    }
+    while (chunkBytes + characterBytes > maxBytes) {
+      const boundary = lastParagraph?.index > chunkStart ? lastParagraph : lastLine?.index > chunkStart ? lastLine : { index, byteOffset: totalBytes };
+      if (boundary.index === chunkStart) {
+        throw new RangeError("a UTF-8 character exceeds the maxBytes limit");
+      }
+      parts.push(text.slice(chunkStart, boundary.index));
+      chunkStart = boundary.index;
+      chunkBytes = totalBytes - boundary.byteOffset;
+      if (lastParagraph?.index <= chunkStart) lastParagraph = null;
+      if (lastLine?.index <= chunkStart) lastLine = null;
+    }
+    const nextIndex = index + width;
+    totalBytes += characterBytes;
+    chunkBytes += characterBytes;
+    if (text[index] === "\n") {
+      lastLine = { index: nextIndex, byteOffset: totalBytes };
+      if (index > chunkStart && text[index - 1] === "\n") {
+        lastParagraph = lastLine;
+      }
+    }
+    index = nextIndex;
+  }
+  parts.push(text.slice(chunkStart));
+  return parts;
+}
+function splitMessageForRecord(message, recordId, messageIndex, maxBytes = MAX_ADD_BYTES, { assignUnsplitId = true } = {}) {
+  const content = String(message?.content ?? "");
+  const parts = splitContent(content, maxBytes);
+  const reservedKey = parts.length > 1 ? RESERVED_CHUNK_METADATA.find((key) => message?.metadata != null && Object.hasOwn(message.metadata, key)) : void 0;
+  if (reservedKey) {
+    throw new Error(`reserved chunk metadata field ${reservedKey} cannot be supplied when splitting`);
+  }
+  const group = createHash2("sha256").update(`${recordId}\0${messageIndex}\0${message?.role ?? ""}\0${content}`).digest("hex").slice(0, 24);
+  const hasCallerMessageId = message?.messageId != null;
+  const baseMessageId = String(message?.messageId ?? group);
+  return parts.map((part, index) => {
+    const assignMessageId = parts.length > 1 || hasCallerMessageId || assignUnsplitId;
+    const output = {
+      ...message,
+      content: part,
+      ...assignMessageId ? {
+        messageId: parts.length > 1 ? `${baseMessageId}:${index}` : baseMessageId
+      } : {},
+      ...parts.length > 1 ? {
+        metadata: {
+          ...message?.metadata ?? {},
+          chunk_group_id: group,
+          chunk_index: String(index),
+          chunk_count: String(parts.length)
+        }
+      } : {}
+    };
+    if (!assignMessageId) delete output.messageId;
+    return output;
+  });
+}
+function buildCapturedRecord({
+  sessionId,
+  sequence,
+  mode,
+  prompt = "",
+  finalOutput = "",
+  capturedAt = Date.now()
+}) {
+  const output = String(finalOutput ?? "");
+  const trustedPrompt = String(prompt ?? "");
+  const validSessionId = typeof sessionId === "string" && sessionId.trim().length > 0;
+  const validMode = mode === "conversation" || mode === "assistant_output";
+  if (!validSessionId || !validMode || !Number.isSafeInteger(sequence) || sequence < 1 || !output.trim()) {
+    return null;
+  }
+  const raw = mode === "assistant_output" ? [{ role: "assistant", content: output }] : [
+    { role: "user", content: trustedPrompt },
+    { role: "assistant", content: output }
+  ];
+  if (raw.some((message) => !message.content.trim())) return null;
+  const id = recordIdFor(sessionId, sequence);
+  return {
+    id,
+    sequence,
+    mode,
+    capturedAt,
+    messages: raw.flatMap((message, index) => splitMessageForRecord(message, id, index))
+  };
+}
+var messageBytes = (message) => bytes(message?.content);
+function batchCapturedRecords(records, maxCount = MAX_ADD_MESSAGES, maxBytes = MAX_ADD_BYTES) {
+  positiveInteger(maxCount, "maxCount");
+  positiveInteger(maxBytes, "maxBytes");
+  const batches = [];
+  let current = { messages: [], messageIds: [], recordIds: [] };
+  let currentBytes = 0;
+  const flush = () => {
+    if (current.messages.length) batches.push(current);
+    current = { messages: [], messageIds: [], recordIds: [] };
+    currentBytes = 0;
+  };
+  for (const record of records) {
+    const messages = record.messages;
+    if (messages.some((message) => messageBytes(message) > maxBytes)) {
+      throw new RangeError(
+        `captured record ${record.id} has a message that exceeds maxBytes; split it before persistence`
+      );
+    }
+    const recordBytes = messages.reduce(
+      (total, message) => total + messageBytes(message),
+      0
+    );
+    const fitsWhole = messages.length <= maxCount && recordBytes <= maxBytes;
+    if (fitsWhole && current.messages.length && (current.messages.length + messages.length > maxCount || currentBytes + recordBytes > maxBytes)) {
+      flush();
+    }
+    for (const message of messages) {
+      const size = messageBytes(message);
+      if (current.messages.length && (current.messages.length >= maxCount || currentBytes + size > maxBytes)) {
+        flush();
+      }
+      current.messages.push(message);
+      current.messageIds.push(message.messageId);
+      if (!current.recordIds.includes(record.id)) current.recordIds.push(record.id);
+      currentBytes += size;
+    }
+  }
+  flush();
+  return batches;
+}
+
+// src/core/add.mjs
+var bytes2 = (s) => Buffer.byteLength(String(s ?? ""), "utf8");
 function truncateUtf8(value, maxBytes) {
   const text = String(value ?? "");
   const buf = Buffer.from(text, "utf8");
@@ -2006,26 +2320,22 @@ function normalizeMessage(message, maxBytes) {
   return content === message?.content ? message : { ...message, content };
 }
 function chunkMessages(messages, maxCount = 20, maxBytes = 32e3) {
-  const batches = [];
-  let cur = [];
-  let curBytes = 0;
-  for (const input of messages) {
-    const m = normalizeMessage(input, maxBytes);
-    const b = bytes(m.content);
-    if (cur.length > 0 && (cur.length >= maxCount || curBytes + b > maxBytes)) {
-      batches.push(cur);
-      cur = [];
-      curBytes = 0;
-    }
-    cur.push(m);
-    curBytes += b;
-  }
-  if (cur.length) batches.push(cur);
-  return batches;
+  const namespace = `generic:${randomUUID()}`;
+  const records = messages.map((message, index) => ({
+    id: `${namespace}:${index}`,
+    messages: splitMessageForRecord(
+      message,
+      `${namespace}:${index}`,
+      0,
+      maxBytes,
+      { assignUnsplitId: false }
+    )
+  }));
+  return batchCapturedRecords(records, maxCount, maxBytes).map((batch) => batch.messages);
 }
 function fitCompletedTurn(messages, maxBytes) {
   const normalized = messages.map((message) => normalizeMessage(message, maxBytes));
-  const sizes = normalized.map((message) => bytes(message.content));
+  const sizes = normalized.map((message) => bytes2(message.content));
   if (sizes[0] + sizes[1] <= maxBytes) return normalized;
   const half = Math.floor(maxBytes / 2);
   let budgets;
@@ -2044,7 +2354,7 @@ function chunkCompletedTurns(messages, maxCount = 20, maxBytes = 32e3) {
   let currentBytes = 0;
   for (let i = 0; i + 1 < messages.length; i += 2) {
     const turn = fitCompletedTurn(messages.slice(i, i + 2), maxBytes);
-    const turnBytes = turn.reduce((total, message) => total + bytes(message.content), 0);
+    const turnBytes = turn.reduce((total, message) => total + bytes2(message.content), 0);
     if (current.length && (current.length + turn.length > maxCount || currentBytes + turnBytes > maxBytes)) {
       batches.push(current);
       current = [];
@@ -2056,54 +2366,2781 @@ function chunkCompletedTurns(messages, maxCount = 20, maxBytes = 32e3) {
   if (current.length) batches.push(current);
   return batches;
 }
-async function addMemories(client, config, { messages, text, scope, sync = false }) {
+async function addMemoryBatch(client, config, {
+  messages,
+  scope,
+  metadata,
+  sync = false
+}) {
+  return client.addMemories({
+    memoryStoreName: config.storeName,
+    scope,
+    messages,
+    ...metadata && Object.keys(metadata).length ? { metadata } : {},
+    sync
+  });
+}
+async function addMemories(client, config, {
+  messages,
+  text,
+  scope,
+  metadata,
+  sync = false
+}) {
   if (text != null) {
-    await client.addMemories({ memoryStoreName: config.storeName, scope, text, sync });
+    await client.addMemories({ memoryStoreName: config.storeName, scope, text, metadata, sync });
     return;
   }
   const batches = chunkMessages(messages ?? []);
   for (const batch of batches) {
-    await client.addMemories({ memoryStoreName: config.storeName, scope, messages: batch, sync });
+    await addMemoryBatch(client, config, { messages: batch, scope, metadata, sync });
   }
+}
+
+// src/core/capture-state.mjs
+import path3 from "node:path";
+import { TextDecoder } from "node:util";
+
+// src/core/state.mjs
+import fs2 from "node:fs";
+import os3 from "node:os";
+import path2 from "node:path";
+import { createHash as createHash3, randomUUID as randomUUID2 } from "node:crypto";
+import { execFileSync } from "node:child_process";
+
+// src/core/error-category.mjs
+var CATEGORIES = [
+  "timeout",
+  "network",
+  "auth",
+  "rate_limit",
+  "invalid_response",
+  "unknown"
+];
+var SAFE_ERROR_CATEGORIES = new Set(CATEGORIES);
+var SAFE_CATEGORIZED_ERROR = /* @__PURE__ */ Symbol("safeCategorizedError");
+var MAX_SIGNAL_BYTES = 128;
+var MAX_CAUSE_DEPTH = 3;
+var CODE_CATEGORIES = /* @__PURE__ */ new Map([
+  ["401", "auth"],
+  ["403", "auth"],
+  ["UNAUTHORIZED", "auth"],
+  ["FORBIDDEN", "auth"],
+  ["ACCESS_DENIED", "auth"],
+  ["AUTH_ERROR", "auth"],
+  ["AUTHENTICATION_ERROR", "auth"],
+  ["INVALID_CREDENTIALS", "auth"],
+  ["429", "rate_limit"],
+  ["RATE_LIMIT", "rate_limit"],
+  ["RATE_LIMITED", "rate_limit"],
+  ["ERR_RATE_LIMIT", "rate_limit"],
+  ["THROTTLED", "rate_limit"],
+  ["TOO_MANY_REQUESTS", "rate_limit"],
+  ["ETIMEDOUT", "timeout"],
+  ["ESOCKETTIMEDOUT", "timeout"],
+  ["ERR_REQUEST_TIMEOUT", "timeout"],
+  ["UND_ERR_CONNECT_TIMEOUT", "timeout"],
+  ["UND_ERR_HEADERS_TIMEOUT", "timeout"],
+  ["TIMEOUT", "timeout"],
+  ["ABORT_ERR", "timeout"],
+  ["ECONNRESET", "network"],
+  ["ECONNREFUSED", "network"],
+  ["ECONNABORTED", "network"],
+  ["ENETUNREACH", "network"],
+  ["ENETDOWN", "network"],
+  ["ENETRESET", "network"],
+  ["EHOSTUNREACH", "network"],
+  ["EPIPE", "network"],
+  ["EAI_AGAIN", "network"],
+  ["ENOTFOUND", "network"],
+  ["ERR_NETWORK", "network"],
+  ["NETWORK_ERROR", "network"],
+  ["FETCH_ERROR", "network"],
+  ["FETCH_FAILED", "network"],
+  ["UND_ERR_SOCKET", "network"],
+  ["UND_ERR_CONNECT", "network"],
+  ["INVALID_RESPONSE", "invalid_response"],
+  ["ERR_INVALID_RESPONSE", "invalid_response"],
+  ["MALFORMED_RESPONSE", "invalid_response"],
+  ["UNEXPECTED_STATUS", "invalid_response"]
+]);
+var NAME_CATEGORIES = /* @__PURE__ */ new Map([
+  ["timeouterror", "timeout"],
+  ["aborterror", "timeout"],
+  ["networkerror", "network"],
+  ["fetcherror", "network"],
+  ["socketerror", "network"],
+  ["dnserror", "network"],
+  ["authenticationerror", "auth"],
+  ["authorizationerror", "auth"],
+  ["unauthorizederror", "auth"],
+  ["forbiddenerror", "auth"],
+  ["credentialerror", "auth"],
+  ["ratelimiterror", "rate_limit"],
+  ["throttleerror", "rate_limit"],
+  ["throttlingerror", "rate_limit"],
+  ["toomanyrequestserror", "rate_limit"],
+  ["invalidresponseerror", "invalid_response"]
+]);
+function isSafeErrorCategory(value) {
+  return SAFE_ERROR_CATEGORIES.has(value);
+}
+function dataProperty(source, key) {
+  if (source == null || typeof source !== "object") return void 0;
+  const descriptor = Object.getOwnPropertyDescriptor(source, key);
+  return descriptor && Object.hasOwn(descriptor, "value") ? descriptor.value : void 0;
+}
+function boundedString(value) {
+  if (typeof value !== "string" || value.length > MAX_SIGNAL_BYTES || Buffer.byteLength(value, "utf8") > MAX_SIGNAL_BYTES) {
+    return void 0;
+  }
+  return value;
+}
+function categoryFromStatus(value) {
+  let status = value;
+  if (typeof status === "string") {
+    const bounded = boundedString(status);
+    if (!bounded || !/^[0-9]{3}$/.test(bounded)) return void 0;
+    status = Number(bounded);
+  }
+  if (!Number.isSafeInteger(status)) return void 0;
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429) return "rate_limit";
+  if (status === 408 || status === 504) return "timeout";
+  if (status === 502 || status === 503) return "network";
+  return void 0;
+}
+function categoryFromCode(value) {
+  if (typeof value === "number") return categoryFromStatus(value);
+  const code = boundedString(value);
+  return code ? CODE_CATEGORIES.get(code.toUpperCase()) : void 0;
+}
+function categoryFromName(value) {
+  const name = boundedString(value);
+  return name ? NAME_CATEGORIES.get(name.toLowerCase()) : void 0;
+}
+function categoryFromTransportString(value, allowEmpty) {
+  if (allowEmpty && value === "") return "";
+  const signal = boundedString(value);
+  if (signal === void 0) return "unknown";
+  const exact = signal.toLowerCase();
+  if (isSafeErrorCategory(exact)) return exact;
+  const codeCategory = categoryFromCode(signal);
+  if (codeCategory) return codeCategory;
+  if (exact === "fetch failed" || exact === "network error" || exact === "network failure") {
+    return "network";
+  }
+  const http = /^HTTP (401|403|408|429|502|503|504)(?: (?:Unauthorized|Forbidden|Request Timeout|Too Many Requests|Bad Gateway|Service Unavailable|Gateway Timeout))?$/i.exec(signal);
+  return http ? categoryFromStatus(Number(http[1])) : "unknown";
+}
+function classifyStructuredError(error, depth, seen) {
+  if (error == null || typeof error !== "object" || seen.has(error)) return "unknown";
+  seen.add(error);
+  const marker = dataProperty(error, SAFE_CATEGORIZED_ERROR);
+  const storedCategory = boundedString(dataProperty(error, "category"));
+  if (typeof marker === "string" && isSafeErrorCategory(storedCategory)) {
+    return storedCategory;
+  }
+  const direct = categoryFromCode(dataProperty(error, "code")) ?? categoryFromStatus(dataProperty(error, "status")) ?? categoryFromStatus(dataProperty(error, "statusCode")) ?? categoryFromName(dataProperty(error, "name"));
+  if (direct) return direct;
+  if (depth >= MAX_CAUSE_DEPTH) return "unknown";
+  const cause = dataProperty(error, "cause");
+  return cause != null && typeof cause === "object" ? classifyStructuredError(cause, depth + 1, seen) : "unknown";
+}
+function safeErrorCategory(error, { allowEmpty = false } = {}) {
+  try {
+    return typeof error === "string" ? categoryFromTransportString(error, allowEmpty) : classifyStructuredError(error, 0, /* @__PURE__ */ new WeakSet());
+  } catch {
+    return "unknown";
+  }
+}
+function categorizedError(prefix, categoryOrError, name) {
+  const category = safeErrorCategory(categoryOrError);
+  const error = new Error(`${prefix}: ${category}`);
+  error.name = name;
+  error.category = category;
+  error[SAFE_CATEGORIZED_ERROR] = prefix;
+  return error;
+}
+function isCategorizedError(error, prefix) {
+  try {
+    return dataProperty(error, SAFE_CATEGORIZED_ERROR) === prefix && isSafeErrorCategory(dataProperty(error, "category"));
+  } catch {
+    return false;
+  }
+}
+
+// src/core/state.mjs
+var LOCK_WAIT_MS = 5e3;
+var LOCK_STALE_MS = 3e4;
+var LOCK_RETRY_MS = 10;
+var PRIVATE_DIRECTORY_MODE = 448;
+var PRIVATE_FILE_MODE = 384;
+var LOCK_OWNER_FILE = "owner.json";
+var LOCK_RECLAIM_FILE = "reclaim.json";
+var MAX_PROCESS_STAT_BYTES = 4096;
+var MAX_PROCESS_IDENTITY_OUTPUT_BYTES = 4096;
+var PROCESS_IDENTITY_TIMEOUT_MS = 1e3;
+var PROCESS_IDENTITY_FALLBACK_GRACE_MS = 5 * 60 * 1e3;
+var MAX_DREAM_OWNER_BYTES = 128;
+var MAX_DREAM_ID_BYTES = 512;
+var MAX_DREAM_ERROR_BYTES = 2e3;
+var MAX_STATE_TEMP_ATTEMPTS = 8;
+var MAX_SESSION_STATE_BYTES = 8 * 1024 * 1024;
+var LOCAL_STATE_READ_ERROR = "cannot read local state JSON";
+var LOCAL_STATE_DIRECTORY_ERROR = "invalid local state directory";
+var STATE_SIZE_ERROR = /* @__PURE__ */ Symbol("stateSizeError");
+var DREAM_TASK_TYPES = /* @__PURE__ */ new Set(["memory", "profile", "skill"]);
+var DREAM_STATUSES = /* @__PURE__ */ new Set([
+  "queued",
+  "running",
+  "planning",
+  "applying",
+  "completed",
+  "completed_with_failures",
+  "failed",
+  "cancelled"
+]);
+var UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+var WAITER = new Int32Array(new SharedArrayBuffer(4));
+function hardenMode(target, mode) {
+  if (process.platform !== "win32") fs2.chmodSync(target, mode);
+}
+function invalidStateDirectory() {
+  return new Error(LOCAL_STATE_DIRECTORY_ERROR);
+}
+function stateSizeError() {
+  const error = new RangeError("local state JSON exceeds its durable size limit");
+  error[STATE_SIZE_ERROR] = true;
+  return error;
+}
+function sameIdentity(left, right) {
+  return left.dev === right.dev && left.ino === right.ino;
+}
+function validatePrivateDirectory(dir, { created = false } = {}) {
+  try {
+    let pathStat = fs2.lstatSync(dir);
+    const posix = process.platform !== "win32";
+    if (pathStat.isSymbolicLink() || !pathStat.isDirectory() || posix && pathStat.uid !== process.getuid()) {
+      throw invalidStateDirectory();
+    }
+    if (created && posix) {
+      fs2.chmodSync(dir, PRIVATE_DIRECTORY_MODE);
+      const hardened = fs2.lstatSync(dir);
+      if (!sameIdentity(pathStat, hardened)) throw invalidStateDirectory();
+      pathStat = hardened;
+    }
+    if (posix && (pathStat.mode & 511) !== PRIVATE_DIRECTORY_MODE) {
+      throw invalidStateDirectory();
+    }
+    if (!posix) return { dev: pathStat.dev, ino: pathStat.ino };
+    const flags = fs2.constants.O_RDONLY | (fs2.constants.O_DIRECTORY ?? 0) | (fs2.constants.O_NOFOLLOW ?? 0) | (fs2.constants.O_NONBLOCK ?? 0);
+    const descriptor = fs2.openSync(dir, flags);
+    try {
+      const descriptorStat = fs2.fstatSync(descriptor);
+      if (!descriptorStat.isDirectory() || descriptorStat.uid !== process.getuid() || (descriptorStat.mode & 511) !== PRIVATE_DIRECTORY_MODE || !sameIdentity(pathStat, descriptorStat)) {
+        throw invalidStateDirectory();
+      }
+    } finally {
+      fs2.closeSync(descriptor);
+    }
+    return { dev: pathStat.dev, ino: pathStat.ino };
+  } catch {
+    throw invalidStateDirectory();
+  }
+}
+function ensurePrivateDirectory(dir) {
+  let created = false;
+  try {
+    fs2.lstatSync(dir);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw invalidStateDirectory();
+    try {
+      created = fs2.mkdirSync(dir, {
+        recursive: true,
+        mode: PRIVATE_DIRECTORY_MODE
+      }) !== void 0;
+    } catch {
+      throw invalidStateDirectory();
+    }
+  }
+  return validatePrivateDirectory(dir, { created });
+}
+function verifyPrivateDirectory(dir, identity) {
+  const current = validatePrivateDirectory(dir);
+  if (!sameIdentity(current, identity)) throw invalidStateDirectory();
+}
+function stateDir(home = os3.homedir()) {
+  return path2.join(home, ".tablestore-memory");
+}
+function readJson(file, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
+  const source = readPrivateJson(file, maxBytes);
+  return source === void 0 ? {} : source;
+}
+function stateTempFlags() {
+  return fs2.constants.O_WRONLY | fs2.constants.O_CREAT | fs2.constants.O_EXCL | (process.platform !== "win32" ? fs2.constants.O_NOFOLLOW ?? 0 : 0);
+}
+function openStateTemp(file) {
+  for (let attempt = 0; attempt < MAX_STATE_TEMP_ATTEMPTS; attempt += 1) {
+    const temporary = `${file}.tmp.${process.pid}.${randomUUID2()}`;
+    let descriptor;
+    try {
+      descriptor = fs2.openSync(temporary, stateTempFlags(), PRIVATE_FILE_MODE);
+      return {
+        descriptor,
+        identity: fs2.fstatSync(descriptor),
+        temporary
+      };
+    } catch (error) {
+      if (descriptor !== void 0) {
+        try {
+          fs2.closeSync(descriptor);
+        } catch {
+        }
+      }
+      if (error?.code === "EEXIST") continue;
+      throw error;
+    }
+  }
+  throw new Error("cannot create local state temporary file");
+}
+function removeOwnedStateTemp(temporary, identity) {
+  try {
+    const current = fs2.lstatSync(temporary);
+    if (!sameIdentity(current, identity)) return;
+    fs2.unlinkSync(temporary);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+}
+function writeJson(file, obj, { maxBytes = MAX_SESSION_STATE_BYTES } = {}) {
+  if (maxBytes !== Number.POSITIVE_INFINITY && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
+    throw new TypeError("local state JSON size limit must be a non-negative safe integer");
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(obj, null, 2);
+  } catch (error) {
+    if (maxBytes !== Number.POSITIVE_INFINITY && error instanceof RangeError) {
+      throw stateSizeError();
+    }
+    throw error;
+  }
+  if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
+    throw stateSizeError();
+  }
+  const dir = path2.dirname(file);
+  const directoryIdentity = ensurePrivateDirectory(dir);
+  verifyPrivateDirectory(dir, directoryIdentity);
+  const { descriptor, identity: temporaryIdentity, temporary } = openStateTemp(file);
+  let descriptorOpen = true;
+  let failure;
+  try {
+    if (process.platform !== "win32") fs2.fchmodSync(descriptor, PRIVATE_FILE_MODE);
+    fs2.writeFileSync(descriptor, serialized, { encoding: "utf8" });
+    fs2.closeSync(descriptor);
+    descriptorOpen = false;
+  } catch (error) {
+    failure = error;
+  }
+  if (descriptorOpen) {
+    try {
+      fs2.closeSync(descriptor);
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (failure) {
+    try {
+      removeOwnedStateTemp(temporary, temporaryIdentity);
+    } catch {
+    }
+    throw failure;
+  }
+  try {
+    verifyPrivateDirectory(dir, directoryIdentity);
+    const current = fs2.lstatSync(temporary);
+    if (!validPrivateFileStat(current, process.platform !== "win32") || !sameIdentity(current, temporaryIdentity)) {
+      throw new Error("local state temporary file identity changed");
+    }
+    fs2.renameSync(temporary, file);
+  } catch (error) {
+    try {
+      removeOwnedStateTemp(temporary, temporaryIdentity);
+    } catch {
+    }
+    throw error;
+  }
+}
+function isStateSizeError(error) {
+  try {
+    return error?.[STATE_SIZE_ERROR] === true;
+  } catch {
+    return false;
+  }
+}
+function lockIdentity() {
+  const createdAt = Date.now();
+  return {
+    pid: process.pid,
+    nonce: randomUUID2(),
+    processStartIdentity: resolveProcessStartIdentity(process.pid) ?? `fallback:${process.platform}`,
+    createdAt
+  };
+}
+function writeLockIdentity(file, identity) {
+  const descriptor = fs2.openSync(file, "wx", PRIVATE_FILE_MODE);
+  try {
+    if (process.platform !== "win32") fs2.fchmodSync(descriptor, PRIVATE_FILE_MODE);
+    fs2.writeFileSync(descriptor, JSON.stringify(identity), { encoding: "utf8" });
+  } finally {
+    fs2.closeSync(descriptor);
+  }
+  hardenMode(file, PRIVATE_FILE_MODE);
+}
+function readLockIdentity(file) {
+  try {
+    const parsed = JSON.parse(fs2.readFileSync(file, "utf8"));
+    const source = ownDataObject(
+      parsed,
+      ["pid", "nonce", "processStartIdentity", "createdAt"],
+      "state lock owner"
+    );
+    if (!Number.isSafeInteger(source.pid) || source.pid < 1 || typeof source.nonce !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(source.nonce) || typeof source.processStartIdentity !== "string" || Buffer.byteLength(source.processStartIdentity, "utf8") > 256 || !validProcessStartIdentity(source.processStartIdentity) || !Number.isSafeInteger(source.createdAt) || source.createdAt < 0) {
+      return { status: "invalid" };
+    }
+    return {
+      status: "valid",
+      identity: {
+        pid: source.pid,
+        nonce: source.nonce,
+        processStartIdentity: source.processStartIdentity,
+        createdAt: source.createdAt
+      }
+    };
+  } catch (error) {
+    return { status: error?.code === "ENOENT" ? "missing" : "invalid" };
+  }
+}
+function sameLockIdentity(left, right) {
+  return left?.pid === right?.pid && left?.nonce === right?.nonce && left?.processStartIdentity === right?.processStartIdentity && left?.createdAt === right?.createdAt;
+}
+function processExists(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error?.code === "ESRCH") return false;
+    return true;
+  }
+}
+function linuxProcessStartIdentity(pid) {
+  const stat = fs2.readFileSync(`/proc/${pid}/stat`, "utf8");
+  if (Buffer.byteLength(stat, "utf8") > MAX_PROCESS_STAT_BYTES) {
+    throw new Error("process stat exceeds the bounded identity size");
+  }
+  const close = stat.lastIndexOf(")");
+  if (close < 2) throw new Error("process stat has no bounded comm field");
+  const fields = stat.slice(close + 1).trim().split(/\s+/);
+  const startTime = fields[19];
+  if (!/^[0-9]{1,32}$/.test(startTime ?? "")) {
+    throw new Error("process stat has no valid start time");
+  }
+  const bootId = fs2.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  if (!/^[0-9a-f-]{16,64}$/i.test(bootId)) throw new Error("invalid Linux boot ID");
+  return `linux:${bootId}:${startTime}`;
+}
+function hashedProcessIdentity(tag, command, args, env) {
+  const output = execFileSync(command, args, {
+    encoding: "utf8",
+    timeout: PROCESS_IDENTITY_TIMEOUT_MS,
+    maxBuffer: MAX_PROCESS_IDENTITY_OUTPUT_BYTES,
+    stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
+    ...env ? { env } : {}
+  }).trim();
+  if (!output || Buffer.byteLength(output, "utf8") > MAX_PROCESS_IDENTITY_OUTPUT_BYTES) {
+    throw new Error("process identity output is empty or oversized");
+  }
+  const digest = createHash3("sha256").update(output).digest("hex");
+  return `${tag}:${digest}`;
+}
+function psProcessStartIdentity(pid, platform) {
+  return hashedProcessIdentity(
+    `ps:${platform}`,
+    "ps",
+    ["-p", String(pid), "-o", "lstart="],
+    { ...process.env, TZ: "UTC", LC_ALL: "C", LANG: "C" }
+  );
+}
+function windowsProcessStartIdentity(pid) {
+  const script = [
+    "$id = [int]$args[0]",
+    "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $id)",
+    "if ($null -eq $p) { exit 3 }",
+    "[Console]::Out.Write($p.CreationDate.ToUniversalTime().Ticks)"
+  ].join("; ");
+  return hashedProcessIdentity(
+    "windows",
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script, String(pid)]
+  );
+}
+function validProcessStartIdentity(value) {
+  return /^linux:[0-9a-f-]{16,64}:[0-9]{1,32}$/i.test(value) || /^ps:(darwin|freebsd|openbsd|netbsd|dragonfly):[0-9a-f]{64}$/i.test(value) || /^windows:[0-9a-f]{64}$/i.test(value) || /^fallback:[a-z0-9._-]{1,32}$/i.test(value);
+}
+function resolveProcessStartIdentity(pid) {
+  if (!Number.isSafeInteger(pid) || pid < 1) return null;
+  try {
+    if (process.platform === "linux") return linuxProcessStartIdentity(pid);
+    if (["darwin", "freebsd", "openbsd", "netbsd", "dragonfly"].includes(process.platform)) {
+      return psProcessStartIdentity(pid, process.platform);
+    }
+    if (process.platform === "win32") return windowsProcessStartIdentity(pid);
+  } catch {
+    return null;
+  }
+  return null;
+}
+function evaluateLockOwnerLiveness(identity, {
+  now = Date.now(),
+  processExists: exists = processExists,
+  resolveProcessStartIdentity: resolveIdentity = resolveProcessStartIdentity
+} = {}) {
+  if (!exists(identity.pid)) return false;
+  const age = now - identity.createdAt;
+  if (identity.processStartIdentity.startsWith("fallback:")) {
+    return age < PROCESS_IDENTITY_FALLBACK_GRACE_MS;
+  }
+  let currentIdentity = null;
+  try {
+    currentIdentity = resolveIdentity(identity.pid);
+  } catch {
+  }
+  if (typeof currentIdentity === "string" && validProcessStartIdentity(currentIdentity)) {
+    return currentIdentity === identity.processStartIdentity;
+  }
+  return age < PROCESS_IDENTITY_FALLBACK_GRACE_MS;
+}
+function lockOwnerIsLive(identity) {
+  return evaluateLockOwnerLiveness(identity);
+}
+function removeIdentityFile(file, identity) {
+  const current = readLockIdentity(file);
+  if (current.status !== "valid" || !sameLockIdentity(current.identity, identity)) return;
+  try {
+    fs2.unlinkSync(file);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+}
+function acquireReclaimMarker(lock, identity) {
+  const marker = path2.join(lock, LOCK_RECLAIM_FILE);
+  try {
+    writeLockIdentity(marker, identity);
+    return true;
+  } catch (error) {
+    if (error?.code !== "EEXIST") {
+      if (error?.code === "ENOENT") return false;
+      throw error;
+    }
+    const existing = readLockIdentity(marker);
+    if (existing.status === "valid" && !lockOwnerIsLive(existing.identity)) {
+      removeIdentityFile(marker, existing.identity);
+    }
+    return false;
+  }
+}
+function recoverableLock(lock, staleMs) {
+  let stat;
+  try {
+    stat = fs2.statSync(lock);
+  } catch (error) {
+    if (error?.code === "ENOENT") return { recoverable: true };
+    throw error;
+  }
+  const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+  if (owner.status === "valid") {
+    return { recoverable: !lockOwnerIsLive(owner.identity), stat };
+  }
+  return { recoverable: Date.now() - stat.mtimeMs > staleMs, stat };
+}
+function reclaimLock(lock, staleMs, identity) {
+  const candidate = recoverableLock(lock, staleMs);
+  if (!candidate.recoverable) return false;
+  if (!candidate.stat) return true;
+  if (!acquireReclaimMarker(lock, identity)) return false;
+  let currentStat;
+  try {
+    currentStat = fs2.statSync(lock);
+  } catch (error) {
+    if (error?.code === "ENOENT") return true;
+    throw error;
+  }
+  const currentOwner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+  const currentRecoverable = currentOwner.status !== "valid" || !lockOwnerIsLive(currentOwner.identity);
+  if (!currentRecoverable || currentStat.dev !== candidate.stat.dev || currentStat.ino !== candidate.stat.ino) {
+    removeIdentityFile(path2.join(lock, LOCK_RECLAIM_FILE), identity);
+    return false;
+  }
+  const quarantine = `${lock}.reclaimed.${identity.pid}.${identity.nonce}`;
+  try {
+    fs2.renameSync(lock, quarantine);
+  } catch (error) {
+    if (error?.code === "ENOENT") return true;
+    throw error;
+  }
+  fs2.rmSync(quarantine, { recursive: true, force: true });
+  return true;
+}
+function releaseLock(lock, identity) {
+  const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+  if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) return;
+  const quarantine = `${lock}.released.${identity.pid}.${identity.nonce}`;
+  try {
+    fs2.renameSync(lock, quarantine);
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+  fs2.rmSync(quarantine, { recursive: true, force: true });
+}
+function canonicalLockOptions(options) {
+  if (options == null || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("state lock options must be an object");
+  }
+  const waitMs = options.waitMs ?? LOCK_WAIT_MS;
+  const staleMs = options.staleMs ?? LOCK_STALE_MS;
+  if (!Number.isFinite(waitMs) || waitMs < 0 || !Number.isFinite(staleMs) || staleMs < 0) {
+    throw new TypeError("state lock wait and stale times must be finite non-negative numbers");
+  }
+  return { waitMs, staleMs };
+}
+function withStateLock(dir, fn, options = {}) {
+  const { waitMs, staleMs } = canonicalLockOptions(options);
+  const directoryIdentity = ensurePrivateDirectory(dir);
+  const lock = path2.join(dir, ".state.lock");
+  const identity = lockIdentity();
+  const deadline = Date.now() + waitMs;
+  for (; ; ) {
+    try {
+      verifyPrivateDirectory(dir, directoryIdentity);
+      fs2.mkdirSync(lock, { mode: PRIVATE_DIRECTORY_MODE });
+      hardenMode(lock, PRIVATE_DIRECTORY_MODE);
+      try {
+        writeLockIdentity(path2.join(lock, LOCK_OWNER_FILE), identity);
+        const owner = readLockIdentity(path2.join(lock, LOCK_OWNER_FILE));
+        if (owner.status !== "valid" || !sameLockIdentity(owner.identity, identity)) {
+          const lost = new Error(`state lock ownership changed during acquisition: ${lock}`);
+          lost.code = "EEXIST";
+          throw lost;
+        }
+      } catch (error) {
+        releaseLock(lock, identity);
+        throw error;
+      }
+      break;
+    } catch (e) {
+      if (e?.code !== "EEXIST") throw e;
+      if (reclaimLock(lock, staleMs, identity)) continue;
+      if (Date.now() >= deadline) throw new Error(`timed out acquiring state lock: ${lock}`);
+      Atomics.wait(WAITER, 0, 0, LOCK_RETRY_MS);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    releaseLock(lock, identity);
+  }
+}
+var cursorsFile = (dir) => path2.join(dir, "writeback-state.json");
+var sessionsFile = (dir) => path2.join(dir, "session-state.json");
+function writeSessionState(dir, sessions) {
+  writeJson(sessionsFile(dir), sessions, { maxBytes: MAX_SESSION_STATE_BYTES });
+}
+function readStateMap(file) {
+  const source = readJson(file, { maxBytes: MAX_SESSION_STATE_BYTES });
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  return stateMapFrom(source);
+}
+function validPrivateFileStat(stat, posix) {
+  return stat.isFile() && Number.isSafeInteger(stat.size) && stat.size >= 0 && (!posix || stat.uid === process.getuid() && (stat.mode & 63) === 0);
+}
+function readPrivateBytes(file, maxBytes) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+    throw new TypeError("local state JSON read limit must be a non-negative safe integer");
+  }
+  const posix = process.platform !== "win32";
+  const dir = path2.dirname(file);
+  let directoryIdentity;
+  try {
+    try {
+      fs2.lstatSync(dir);
+    } catch (error) {
+      if (error?.code === "ENOENT") return void 0;
+      throw error;
+    }
+    directoryIdentity = validatePrivateDirectory(dir);
+  } catch (error) {
+    if (error?.message === LOCAL_STATE_DIRECTORY_ERROR) throw error;
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  let pathStat;
+  try {
+    pathStat = fs2.lstatSync(file);
+    if (pathStat.isSymbolicLink() || !validPrivateFileStat(pathStat, posix)) throw new Error();
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      try {
+        verifyPrivateDirectory(dir, directoryIdentity);
+      } catch {
+        throw new Error(LOCAL_STATE_READ_ERROR);
+      }
+      return void 0;
+    }
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  let descriptor;
+  try {
+    const flags = fs2.constants.O_RDONLY | (posix ? (fs2.constants.O_NOFOLLOW ?? 0) | (fs2.constants.O_NONBLOCK ?? 0) : 0);
+    descriptor = fs2.openSync(file, flags);
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      try {
+        verifyPrivateDirectory(dir, directoryIdentity);
+      } catch {
+        throw new Error(LOCAL_STATE_READ_ERROR);
+      }
+      return void 0;
+    }
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+  let result;
+  let failed = false;
+  try {
+    const before = fs2.fstatSync(descriptor);
+    if (!validPrivateFileStat(before, posix) || before.size > maxBytes || !sameIdentity(pathStat, before)) {
+      throw new Error();
+    }
+    const buffer = Buffer.allocUnsafe(before.size);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = fs2.readSync(descriptor, buffer, offset, buffer.length - offset, null);
+      if (count === 0) break;
+      offset += count;
+    }
+    const after = fs2.fstatSync(descriptor);
+    if (offset !== before.size || after.size !== before.size || after.dev !== before.dev || after.ino !== before.ino || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) {
+      throw new Error();
+    }
+    result = buffer;
+  } catch {
+    failed = true;
+  }
+  try {
+    fs2.closeSync(descriptor);
+  } catch {
+    failed = true;
+  }
+  try {
+    verifyPrivateDirectory(dir, directoryIdentity);
+  } catch {
+    failed = true;
+  }
+  if (failed) throw new Error(LOCAL_STATE_READ_ERROR);
+  return result;
+}
+function parsePrivateJson(content) {
+  if (content === void 0) return void 0;
+  try {
+    return JSON.parse(content.toString("utf8"));
+  } catch {
+    throw new Error(LOCAL_STATE_READ_ERROR);
+  }
+}
+function readPrivateJson(file, maxBytes) {
+  return parsePrivateJson(readPrivateBytes(file, maxBytes));
+}
+function stateMapFrom(source) {
+  const output = /* @__PURE__ */ Object.create(null);
+  if (source == null || typeof source !== "object" || Array.isArray(source)) return output;
+  for (const key of Object.keys(source)) {
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) continue;
+    Object.defineProperty(output, key, {
+      value: descriptor.value,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  }
+  return output;
+}
+function stateMapValue(map, key) {
+  return Object.hasOwn(map, key) ? map[key] : void 0;
+}
+function setStateMapValue(map, key, value) {
+  Object.defineProperty(map, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+}
+function ownDataObject(source, expectedKeys, location) {
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    throw new TypeError(`${location} must be an object`);
+  }
+  const expected = new Set(expectedKeys);
+  const keys = Reflect.ownKeys(source);
+  if (keys.length !== expected.size || keys.some((key) => typeof key !== "string" || !expected.has(key))) {
+    throw new TypeError(`${location} has invalid fields`);
+  }
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of expectedKeys) {
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+function dreamTaskType(value) {
+  if (!DREAM_TASK_TYPES.has(value)) {
+    throw new TypeError("Dream task type must be memory, profile, or skill");
+  }
+  return value;
+}
+function dreamId(value) {
+  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > MAX_DREAM_ID_BYTES) {
+    throw new TypeError("Dream ID must be a bounded non-empty string");
+  }
+  return value;
+}
+function dreamStatus(value) {
+  if (!DREAM_STATUSES.has(value)) {
+    throw new TypeError("Dream status is invalid");
+  }
+  return value;
+}
+function dreamLastError(value) {
+  if (value !== "" && !isSafeErrorCategory(value)) {
+    throw new TypeError("Dream last error must be empty or a safe category");
+  }
+  return value;
+}
+function normalizePersistedDreamLastError(value) {
+  if (typeof value !== "string" || Buffer.byteLength(value, "utf8") > MAX_DREAM_ERROR_BYTES) {
+    throw new TypeError("Dream last error must be a bounded string");
+  }
+  return safeErrorCategory(value, { allowEmpty: true });
+}
+function dreamOwnerId(value) {
+  if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > MAX_DREAM_OWNER_BYTES) {
+    throw new TypeError("Dream lease ownerId must be a bounded non-empty string");
+  }
+  return value;
+}
+function dreamTargetTurn(value) {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new TypeError("Dream target turn must be a positive safe integer");
+  }
+  return value;
+}
+function dreamClaimedAt(value) {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new TypeError("Dream lease claimedAt must be a finite non-negative number");
+  }
+  return value;
+}
+function dreamLeaseTtl(value) {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new TypeError("Dream lease TTL must be a finite positive number");
+  }
+  return value;
+}
+function normalizeDreamLease(value, location = "Dream lease") {
+  const source = ownDataObject(
+    value,
+    ["taskType", "ownerId", "targetTurn", "claimedAt"],
+    location
+  );
+  return {
+    taskType: dreamTaskType(source.taskType),
+    ownerId: dreamOwnerId(source.ownerId),
+    targetTurn: dreamTargetTurn(source.targetTurn),
+    claimedAt: dreamClaimedAt(source.claimedAt)
+  };
+}
+function normalizeDreamPendingTargets(value, taskType = "memory") {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Dream pending targets must be an object");
+  }
+  const keys = Reflect.ownKeys(value);
+  if (keys.length > 1 || keys.some((key) => key !== taskType)) {
+    throw new TypeError("Dream pending targets have invalid task types");
+  }
+  if (!keys.length) return void 0;
+  const descriptor = Object.getOwnPropertyDescriptor(value, taskType);
+  if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+    throw new TypeError("Dream pending target must be an enumerable data property");
+  }
+  return { [taskType]: dreamTargetTurn(descriptor.value) };
+}
+function canonicalDreamClaimOptions(options) {
+  const source = ownDataObject(
+    options,
+    ["taskType", "ownerId", "targetTurn", "now", "leaseTtlMs"],
+    "Dream claim options"
+  );
+  return {
+    taskType: dreamTaskType(source.taskType),
+    ownerId: dreamOwnerId(source.ownerId),
+    targetTurn: dreamTargetTurn(source.targetTurn),
+    now: dreamClaimedAt(source.now),
+    leaseTtlMs: dreamLeaseTtl(source.leaseTtlMs)
+  };
+}
+function canonicalDreamOwnerOptions(options, { completion = false, renewal = false } = {}) {
+  const requiredKeys = completion ? ["taskType", "ownerId", "targetTurn", "dreamId", "now"] : renewal ? ["taskType", "ownerId", "targetTurn", "now"] : ["taskType", "ownerId", "targetTurn"];
+  const optionalKeys = completion ? ["dreamStatus", "dreamLastError"] : [];
+  if (options == null || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("Dream lease options must be an object");
+  }
+  const allowed = /* @__PURE__ */ new Set([...requiredKeys, ...optionalKeys]);
+  const keys = Reflect.ownKeys(options);
+  if (requiredKeys.some((key) => !keys.includes(key)) || keys.some((key) => typeof key !== "string" || !allowed.has(key))) {
+    throw new TypeError("Dream lease options have invalid fields");
+  }
+  const source = /* @__PURE__ */ Object.create(null);
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`Dream lease options.${key} must be an enumerable data property`);
+    }
+    source[key] = descriptor.value;
+  }
+  const canonical = {
+    taskType: dreamTaskType(source.taskType),
+    ownerId: dreamOwnerId(source.ownerId),
+    targetTurn: dreamTargetTurn(source.targetTurn)
+  };
+  if (completion) {
+    if (source.dreamId != null) canonical.dreamId = dreamId(source.dreamId);
+    if (Object.hasOwn(source, "dreamStatus")) {
+      canonical.dreamStatus = dreamStatus(source.dreamStatus);
+    }
+    if (Object.hasOwn(source, "dreamLastError")) {
+      canonical.dreamLastError = dreamLastError(source.dreamLastError);
+    }
+  }
+  if (completion || renewal) canonical.now = dreamClaimedAt(source.now);
+  return canonical;
+}
+function canonicalDreamFailureOptions(options) {
+  const source = ownDataObject(
+    options,
+    ["taskType", "ownerId", "targetTurn", "dreamLastError"],
+    "Dream failure options"
+  );
+  return {
+    taskType: dreamTaskType(source.taskType),
+    ownerId: dreamOwnerId(source.ownerId),
+    targetTurn: dreamTargetTurn(source.targetTurn),
+    dreamLastError: dreamLastError(source.dreamLastError)
+  };
+}
+function canonicalLegacyDreamRebaseOptions(options) {
+  const source = ownDataObject(
+    options,
+    [
+      "taskType",
+      "completedTurns",
+      "expectedLegacyTranscriptEpoch",
+      "expectedCursor",
+      "resetCursor"
+    ],
+    "Dream progress rebase options"
+  );
+  if (!Number.isSafeInteger(source.completedTurns) || source.completedTurns < 0) {
+    throw new TypeError("completed turns must be a non-negative safe integer");
+  }
+  if (!Number.isSafeInteger(source.expectedCursor) || source.expectedCursor < 0) {
+    throw new TypeError("expected cursor must be a non-negative safe integer");
+  }
+  if (!Number.isSafeInteger(source.resetCursor) || source.resetCursor < 0) {
+    throw new TypeError("reset cursor must be a non-negative safe integer");
+  }
+  return {
+    taskType: dreamTaskType(source.taskType),
+    completedTurns: source.completedTurns,
+    expectedLegacyTranscriptEpoch: normalizeLegacyTranscriptEpoch(
+      source.expectedLegacyTranscriptEpoch,
+      { nullable: true }
+    ),
+    expectedCursor: source.expectedCursor,
+    resetCursor: source.resetCursor
+  };
+}
+function normalizeLegacyTranscriptEpoch(value, { nullable = false } = {}) {
+  if (nullable && value === null) return null;
+  if (typeof value !== "string" || !UUID_V4.test(value)) {
+    throw new TypeError("legacy transcript epoch must be a UUID or null");
+  }
+  return value;
+}
+function normalizePendingLegacyReset(value) {
+  const source = ownDataObject(
+    value,
+    ["legacyTranscriptEpoch", "cursor"],
+    "pending legacy reset"
+  );
+  if (!Number.isSafeInteger(source.cursor) || source.cursor < 0) {
+    throw new TypeError("pending legacy reset cursor must be a non-negative safe integer");
+  }
+  return {
+    legacyTranscriptEpoch: normalizeLegacyTranscriptEpoch(source.legacyTranscriptEpoch),
+    cursor: source.cursor
+  };
+}
+function canonicalLegacyResetOwnerOptions(options) {
+  const source = ownDataObject(
+    options,
+    ["legacyTranscriptEpoch"],
+    "legacy reset owner options"
+  );
+  return {
+    legacyTranscriptEpoch: normalizeLegacyTranscriptEpoch(source.legacyTranscriptEpoch)
+  };
+}
+function canonicalLegacyCursorOptions(options) {
+  const source = ownDataObject(
+    options,
+    ["legacyTranscriptEpoch", "cursor"],
+    "legacy writeback cursor options"
+  );
+  if (!Number.isSafeInteger(source.cursor) || source.cursor < 0) {
+    throw new TypeError("legacy writeback cursor must be a non-negative safe integer");
+  }
+  return {
+    legacyTranscriptEpoch: normalizeLegacyTranscriptEpoch(
+      source.legacyTranscriptEpoch,
+      { nullable: true }
+    ),
+    cursor: source.cursor
+  };
+}
+function canonicalLegacyCompletedTurnsOptions(options) {
+  const source = ownDataObject(
+    options,
+    ["legacyTranscriptEpoch", "completedTurns"],
+    "legacy writeback completion options"
+  );
+  if (!Number.isSafeInteger(source.completedTurns) || source.completedTurns < 0) {
+    throw new TypeError("completed turns must be a non-negative safe integer");
+  }
+  return {
+    legacyTranscriptEpoch: normalizeLegacyTranscriptEpoch(
+      source.legacyTranscriptEpoch,
+      { nullable: true }
+    ),
+    completedTurns: source.completedTurns
+  };
+}
+function canonicalLegacyDreamClaimOptions(options) {
+  const source = ownDataObject(
+    options,
+    ["taskType", "ownerId", "targetTurn", "now", "leaseTtlMs", "legacyTranscriptEpoch"],
+    "legacy Dream claim options"
+  );
+  return {
+    ...canonicalDreamClaimOptions({
+      taskType: source.taskType,
+      ownerId: source.ownerId,
+      targetTurn: source.targetTurn,
+      now: source.now,
+      leaseTtlMs: source.leaseTtlMs
+    }),
+    legacyTranscriptEpoch: normalizeLegacyTranscriptEpoch(
+      source.legacyTranscriptEpoch,
+      { nullable: true }
+    )
+  };
+}
+function ownDataSubset(value, allowedKeys, location, { missing = false } = {}) {
+  if (value === void 0 && missing) return /* @__PURE__ */ Object.create(null);
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError(`${location} must be an object`);
+  }
+  const allowed = new Set(allowedKeys);
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || !allowed.has(key)) {
+      throw new TypeError(`${location} has invalid fields`);
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${String(key)} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+function nonNegativeSafeInteger(value, location) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError(`${location} must be a non-negative safe integer`);
+  }
+  return value;
+}
+function normalizeDreamState(value, taskType) {
+  const source = ownDataSubset(value, [
+    "lastDreamTurn",
+    "dreamId",
+    "dreamStatus",
+    "dreamLastError",
+    "dreamLease",
+    "pendingTarget"
+  ], `Dream state for ${taskType}`);
+  const state = {
+    lastDreamTurn: Object.hasOwn(source, "lastDreamTurn") ? nonNegativeSafeInteger(source.lastDreamTurn, "last Dream turn") : 0
+  };
+  if (Object.hasOwn(source, "dreamId")) state.dreamId = dreamId(source.dreamId);
+  if (Object.hasOwn(source, "dreamStatus")) {
+    state.dreamStatus = dreamStatus(source.dreamStatus);
+  }
+  if (Object.hasOwn(source, "dreamLastError")) {
+    state.dreamLastError = normalizePersistedDreamLastError(source.dreamLastError);
+  }
+  if (Object.hasOwn(source, "dreamLease")) {
+    state.dreamLease = normalizeDreamLease(source.dreamLease);
+    if (state.dreamLease.taskType !== taskType) {
+      throw new TypeError("Dream lease task type must match its Dream state");
+    }
+  }
+  if (Object.hasOwn(source, "pendingTarget")) {
+    state.pendingTarget = dreamTargetTurn(source.pendingTarget);
+  }
+  return state;
+}
+function normalizeDreams(value) {
+  const source = ownDataSubset(
+    value,
+    [...DREAM_TASK_TYPES],
+    "session dreams",
+    { missing: true }
+  );
+  const dreams = /* @__PURE__ */ Object.create(null);
+  for (const taskType of Object.keys(source)) {
+    setStateMapValue(dreams, taskType, normalizeDreamState(source[taskType], taskType));
+  }
+  return dreams;
+}
+var LEGACY_DREAM_FIELDS = [
+  "lastDreamTurn",
+  "dreamId",
+  "dreamStatus",
+  "dreamLastError",
+  "dreamLease",
+  "dreamPendingTargets"
+];
+var SESSION_STATE_FIELDS = [
+  "completedTurns",
+  "dreams",
+  "legacyTranscriptEpoch",
+  "pendingLegacyReset",
+  ...LEGACY_DREAM_FIELDS
+];
+function normalizeSessionState(value) {
+  const source = ownDataSubset(
+    value,
+    SESSION_STATE_FIELDS,
+    "session state",
+    { missing: true }
+  );
+  const completedTurns = Object.hasOwn(source, "completedTurns") ? nonNegativeSafeInteger(source.completedTurns, "completed turns") : 0;
+  const hasLegacyDream = LEGACY_DREAM_FIELDS.some((key) => Object.hasOwn(source, key));
+  if (Object.hasOwn(source, "dreams") && hasLegacyDream) {
+    throw new TypeError("session state cannot mix legacy Dream fields with dreams");
+  }
+  const state = {
+    completedTurns,
+    dreams: normalizeDreams(source.dreams)
+  };
+  if (hasLegacyDream) {
+    const memory = {
+      lastDreamTurn: Object.hasOwn(source, "lastDreamTurn") ? source.lastDreamTurn : 0,
+      ...Object.hasOwn(source, "dreamId") ? { dreamId: source.dreamId } : {},
+      ...Object.hasOwn(source, "dreamStatus") ? { dreamStatus: source.dreamStatus } : {},
+      ...Object.hasOwn(source, "dreamLastError") ? { dreamLastError: source.dreamLastError } : {},
+      ...Object.hasOwn(source, "dreamLease") ? { dreamLease: source.dreamLease } : {}
+    };
+    if (Object.hasOwn(source, "dreamPendingTargets")) {
+      const pending = normalizeDreamPendingTargets(source.dreamPendingTargets, "memory");
+      if (pending) memory.pendingTarget = pending.memory;
+    }
+    setStateMapValue(state.dreams, "memory", normalizeDreamState(memory, "memory"));
+  }
+  if (Object.hasOwn(source, "legacyTranscriptEpoch")) {
+    state.legacyTranscriptEpoch = normalizeLegacyTranscriptEpoch(source.legacyTranscriptEpoch);
+  }
+  if (Object.hasOwn(source, "pendingLegacyReset")) {
+    state.pendingLegacyReset = normalizePendingLegacyReset(source.pendingLegacyReset);
+    if (state.pendingLegacyReset.legacyTranscriptEpoch !== state.legacyTranscriptEpoch) {
+      throw new TypeError(
+        "pending legacy reset epoch must match the legacy transcript epoch"
+      );
+    }
+  }
+  for (const taskType of Object.keys(state.dreams)) {
+    const dream = state.dreams[taskType];
+    if (dream.dreamLease?.targetTurn > state.completedTurns || dream.pendingTarget > state.completedTurns) {
+      throw new TypeError("Dream lease targets cannot exceed completed turns");
+    }
+  }
+  return state;
+}
+function sessionDreamState(state, taskType, { create = false } = {}) {
+  const existing = stateMapValue(state.dreams, taskType);
+  if (existing) return existing;
+  const empty = { lastDreamTurn: 0 };
+  if (create) setStateMapValue(state.dreams, taskType, empty);
+  return empty;
+}
+function publicSessionState(state, taskType = "memory") {
+  dreamTaskType(taskType);
+  const dream = sessionDreamState(state, taskType);
+  return {
+    completedTurns: state.completedTurns,
+    lastDreamTurn: dream.lastDreamTurn,
+    ...Object.hasOwn(dream, "dreamId") ? { dreamId: dream.dreamId } : {},
+    ...Object.hasOwn(dream, "dreamStatus") ? { dreamStatus: dream.dreamStatus } : {},
+    ...Object.hasOwn(dream, "dreamLastError") ? { dreamLastError: dream.dreamLastError } : {},
+    ...dream.dreamLease ? { dreamLease: { ...dream.dreamLease } } : {},
+    ...dream.pendingTarget ? { dreamPendingTargets: { [taskType]: dream.pendingTarget } } : {}
+  };
+}
+function currentLegacyTranscriptEpoch(state) {
+  return state.legacyTranscriptEpoch ?? null;
+}
+function getSessionState(dir, sessionId, taskType = "memory") {
+  dreamTaskType(taskType);
+  return publicSessionState(
+    normalizeSessionState(stateMapValue(readStateMap(sessionsFile(dir)), sessionId)),
+    taskType
+  );
+}
+function advanceSessionCompletedTurns(dir, sessionId, completedTurns, taskType = "memory") {
+  dreamTaskType(taskType);
+  if (!Number.isSafeInteger(completedTurns) || completedTurns < 0) {
+    throw new TypeError("completed turns must be a non-negative safe integer");
+  }
+  return withStateLock(dir, () => {
+    const all = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    current.completedTurns = Math.max(current.completedTurns, completedTurns);
+    const next = normalizeSessionState(current);
+    setStateMapValue(all, sessionId, next);
+    writeSessionState(dir, all);
+    return publicSessionState(next, taskType);
+  });
+}
+function checkpointLegacyWritebackCursor(dir, sessionId, options) {
+  const checkpoint = canonicalLegacyCursorOptions(options);
+  return withStateLock(dir, () => {
+    const sessions = readStateMap(sessionsFile(dir));
+    const session = normalizeSessionState(stateMapValue(sessions, sessionId));
+    if (session.pendingLegacyReset || currentLegacyTranscriptEpoch(session) !== checkpoint.legacyTranscriptEpoch) {
+      return { status: "stale" };
+    }
+    const cursors = readStateMap(cursorsFile(dir));
+    setStateMapValue(cursors, sessionId, checkpoint.cursor);
+    writeJson(cursorsFile(dir), cursors, { maxBytes: MAX_SESSION_STATE_BYTES });
+    return { status: "updated" };
+  });
+}
+function commitLegacySessionCompletedTurns(dir, sessionId, options) {
+  const completion = canonicalLegacyCompletedTurnsOptions(options);
+  return withStateLock(dir, () => {
+    const all = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    if (current.pendingLegacyReset || currentLegacyTranscriptEpoch(current) !== completion.legacyTranscriptEpoch) {
+      return { status: "stale" };
+    }
+    const next = normalizeSessionState({
+      ...current,
+      completedTurns: completion.completedTurns
+    });
+    setStateMapValue(all, sessionId, next);
+    writeSessionState(dir, all);
+    return { status: "updated", state: publicSessionState(next) };
+  });
+}
+function rebaseLegacySessionDreamProgress(dir, sessionId, options) {
+  const rebase = canonicalLegacyDreamRebaseOptions(options);
+  return withStateLock(dir, () => {
+    const all = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    const cursors = readStateMap(cursorsFile(dir));
+    const cursor = stateMapValue(cursors, sessionId);
+    const currentCursor = Number.isInteger(cursor) ? cursor : 0;
+    if (current.pendingLegacyReset || currentLegacyTranscriptEpoch(current) !== rebase.expectedLegacyTranscriptEpoch || currentCursor !== rebase.expectedCursor) {
+      return { status: "stale" };
+    }
+    const legacyTranscriptEpoch = randomUUID2();
+    const next = {
+      completedTurns: rebase.completedTurns,
+      dreams: /* @__PURE__ */ Object.create(null),
+      legacyTranscriptEpoch,
+      pendingLegacyReset: {
+        legacyTranscriptEpoch,
+        cursor: rebase.resetCursor
+      }
+    };
+    setStateMapValue(all, sessionId, next);
+    writeSessionState(dir, all);
+    return { status: "rebased", legacyTranscriptEpoch };
+  });
+}
+function finalizeLegacySessionResetLocked(dir, sessionId, sessions, current, legacyTranscriptEpoch) {
+  const pending = current.pendingLegacyReset;
+  if (!pending || currentLegacyTranscriptEpoch(current) !== legacyTranscriptEpoch || pending.legacyTranscriptEpoch !== legacyTranscriptEpoch) {
+    return { status: "stale" };
+  }
+  const cursors = readStateMap(cursorsFile(dir));
+  setStateMapValue(cursors, sessionId, pending.cursor);
+  writeJson(cursorsFile(dir), cursors, { maxBytes: MAX_SESSION_STATE_BYTES });
+  const next = { ...current };
+  delete next.pendingLegacyReset;
+  setStateMapValue(sessions, sessionId, next);
+  writeSessionState(dir, sessions);
+  return { status: "finalized", cursor: pending.cursor };
+}
+function finalizeLegacySessionReset(dir, sessionId, options) {
+  const owner = canonicalLegacyResetOwnerOptions(options);
+  return withStateLock(dir, () => {
+    const sessions = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(sessions, sessionId));
+    return finalizeLegacySessionResetLocked(
+      dir,
+      sessionId,
+      sessions,
+      current,
+      owner.legacyTranscriptEpoch
+    );
+  });
+}
+function recoverLegacySessionReset(dir, sessionId) {
+  return withStateLock(dir, () => {
+    const sessions = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(sessions, sessionId));
+    const pending = current.pendingLegacyReset;
+    if (pending) {
+      const result = finalizeLegacySessionResetLocked(
+        dir,
+        sessionId,
+        sessions,
+        current,
+        pending.legacyTranscriptEpoch
+      );
+      return {
+        status: "recovered",
+        cursor: result.cursor,
+        legacyTranscriptEpoch: pending.legacyTranscriptEpoch
+      };
+    }
+    const cursors = readStateMap(cursorsFile(dir));
+    const cursor = stateMapValue(cursors, sessionId);
+    return {
+      status: "ready",
+      cursor: Number.isInteger(cursor) ? cursor : 0,
+      legacyTranscriptEpoch: currentLegacyTranscriptEpoch(current)
+    };
+  });
+}
+function sameDreamLease(lease, options) {
+  return lease?.taskType === options.taskType && lease?.ownerId === options.ownerId && lease?.targetTurn === options.targetTurn;
+}
+function pendingDreamTarget(dream) {
+  return dream.pendingTarget ?? 0;
+}
+function setPendingDreamTarget(dream, targetTurn) {
+  if (targetTurn > dream.lastDreamTurn) dream.pendingTarget = targetTurn;
+  else delete dream.pendingTarget;
+}
+function claimSessionDreamWithEpoch(dir, sessionId, claim, legacyTranscriptEpoch) {
+  return withStateLock(dir, () => {
+    const all = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    if (legacyTranscriptEpoch !== void 0 && (current.pendingLegacyReset || currentLegacyTranscriptEpoch(current) !== legacyTranscriptEpoch)) {
+      return { status: "stale" };
+    }
+    if (claim.targetTurn > current.completedTurns) {
+      throw new RangeError("Dream target turn cannot exceed completed turns");
+    }
+    const dream = sessionDreamState(current, claim.taskType, { create: true });
+    const liveLease = dream.dreamLease && claim.now - dream.dreamLease.claimedAt < claim.leaseTtlMs;
+    if (liveLease) {
+      const pendingTarget = Math.max(pendingDreamTarget(dream), claim.targetTurn);
+      if (pendingTarget > dream.dreamLease.targetTurn) {
+        setPendingDreamTarget(dream, pendingTarget);
+        setStateMapValue(all, sessionId, current);
+        writeSessionState(dir, all);
+      }
+      return {
+        status: "blocked",
+        targetTurn: dream.dreamLease.targetTurn,
+        ...pendingDreamTarget(dream) > dream.dreamLease.targetTurn ? { pendingTarget: pendingDreamTarget(dream) } : {}
+      };
+    }
+    const targetTurn = Math.max(
+      claim.targetTurn,
+      dream.dreamLease?.targetTurn ?? 0,
+      pendingDreamTarget(dream)
+    );
+    if (dream.lastDreamTurn >= targetTurn) {
+      delete dream.dreamLease;
+      delete dream.pendingTarget;
+      setStateMapValue(all, sessionId, current);
+      writeSessionState(dir, all);
+      return { status: "complete", targetTurn };
+    }
+    dream.dreamLease = {
+      taskType: claim.taskType,
+      ownerId: claim.ownerId,
+      targetTurn,
+      claimedAt: claim.now
+    };
+    delete dream.pendingTarget;
+    setStateMapValue(all, sessionId, current);
+    writeSessionState(dir, all);
+    return { status: "claimed", targetTurn };
+  });
+}
+function claimSessionDream(dir, sessionId, options) {
+  return claimSessionDreamWithEpoch(
+    dir,
+    sessionId,
+    canonicalDreamClaimOptions(options),
+    void 0
+  );
+}
+function claimLegacySessionDream(dir, sessionId, options) {
+  const claim = canonicalLegacyDreamClaimOptions(options);
+  return claimSessionDreamWithEpoch(
+    dir,
+    sessionId,
+    claim,
+    claim.legacyTranscriptEpoch
+  );
+}
+function renewSessionDream(dir, sessionId, options) {
+  const owner = canonicalDreamOwnerOptions(options, { renewal: true });
+  return withStateLock(dir, () => {
+    const all = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    const dream = sessionDreamState(current, owner.taskType);
+    if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
+    dream.dreamLease.claimedAt = owner.now;
+    setStateMapValue(all, sessionId, current);
+    writeSessionState(dir, all);
+    return { status: "renewed" };
+  });
+}
+function releaseSessionDream(dir, sessionId, options) {
+  const owner = canonicalDreamOwnerOptions(options);
+  return withStateLock(dir, () => {
+    const all = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    const dream = sessionDreamState(current, owner.taskType);
+    if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
+    const pendingTarget = Math.max(pendingDreamTarget(dream), owner.targetTurn);
+    setPendingDreamTarget(dream, pendingTarget);
+    delete dream.dreamLease;
+    setStateMapValue(all, sessionId, current);
+    writeSessionState(dir, all);
+    return { status: "released", pendingTarget };
+  });
+}
+function completeSessionDream(dir, sessionId, options) {
+  const owner = canonicalDreamOwnerOptions(options, { completion: true });
+  return withStateLock(dir, () => {
+    const all = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    const dream = sessionDreamState(current, owner.taskType);
+    if (!sameDreamLease(dream.dreamLease, owner)) return { status: "lost" };
+    dream.lastDreamTurn = Math.max(dream.lastDreamTurn, owner.targetTurn);
+    if (owner.dreamId != null) dream.dreamId = owner.dreamId;
+    if (Object.hasOwn(owner, "dreamStatus")) dream.dreamStatus = owner.dreamStatus;
+    if (Object.hasOwn(owner, "dreamLastError")) {
+      dream.dreamLastError = owner.dreamLastError;
+    }
+    const pendingTarget = pendingDreamTarget(dream);
+    if (pendingTarget > dream.lastDreamTurn) {
+      dream.dreamLease = {
+        taskType: owner.taskType,
+        ownerId: owner.ownerId,
+        targetTurn: pendingTarget,
+        claimedAt: owner.now
+      };
+      delete dream.pendingTarget;
+      setStateMapValue(all, sessionId, current);
+      writeSessionState(dir, all);
+      return {
+        status: "continued",
+        lastDreamTurn: dream.lastDreamTurn,
+        targetTurn: pendingTarget
+      };
+    }
+    delete dream.dreamLease;
+    delete dream.pendingTarget;
+    setStateMapValue(all, sessionId, current);
+    writeSessionState(dir, all);
+    return { status: "committed", lastDreamTurn: dream.lastDreamTurn };
+  });
+}
+function failSessionDream(dir, sessionId, options) {
+  const failure = canonicalDreamFailureOptions(options);
+  return withStateLock(dir, () => {
+    const all = readStateMap(sessionsFile(dir));
+    const current = normalizeSessionState(stateMapValue(all, sessionId));
+    const dream = sessionDreamState(current, failure.taskType);
+    if (!sameDreamLease(dream.dreamLease, failure)) return { status: "lost" };
+    const pendingTarget = Math.max(pendingDreamTarget(dream), failure.targetTurn);
+    setPendingDreamTarget(dream, pendingTarget);
+    delete dream.dreamLease;
+    dream.dreamStatus = "failed";
+    dream.dreamLastError = failure.dreamLastError;
+    setStateMapValue(all, sessionId, current);
+    writeSessionState(dir, all);
+    return { status: "failed", pendingTarget };
+  });
+}
+
+// src/core/capture-state.mjs
+var fileOf = (dir) => path3.join(dir, "capture-state.json");
+var bytes3 = (value) => Buffer.byteLength(value, "utf8");
+var CAPTURE_STATE_VERSION = 2;
+var SAFE_MODES = /* @__PURE__ */ new Set(["conversation", "assistant_output"]);
+var MAX_SESSION_ID_BYTES = 512;
+var MAX_SESSION_TOKEN_BYTES = 512;
+var MAX_RECORD_ID_BYTES = 512;
+var MAX_MESSAGE_ID_BYTES = 512;
+var MAX_CHUNK_GROUP_BYTES = 128;
+var MAX_CLAIM_RECORDS = 100;
+var MAX_CLAIM_ID_BYTES = 512;
+var MAX_RECORD_MESSAGES = 3e4;
+var MAX_METADATA_KEYS = 16;
+var MAX_METADATA_KEY_BYTES = 64;
+var CHUNK_METADATA_KEYS = /* @__PURE__ */ new Set(["chunk_group_id", "chunk_index", "chunk_count"]);
+var PERSISTED_ROOT_FIELDS = /* @__PURE__ */ new Set(["version", "sessions", "tokens"]);
+var PERSISTED_SESSION_FIELDS = /* @__PURE__ */ new Set([
+  "token",
+  "nextSequence",
+  "prompt",
+  "metadata",
+  "requiredMetadataKeys",
+  "queue",
+  "lastCapturedSequence",
+  "uploadedRecords",
+  "uploadedBatches",
+  "capturePaused",
+  "lastError"
+]);
+var PERSISTED_PROMPT_FIELDS = /* @__PURE__ */ new Set(["sequence", "content", "capturedAt"]);
+var UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+function isPlainObject(value) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function ownObject(value) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    return /* @__PURE__ */ Object.create(null);
+  }
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const [key, entry] of Object.entries(value)) output[key] = entry;
+  return output;
+}
+function cloneJson(value) {
+  if (Array.isArray(value)) return value.map((entry) => cloneJson(entry));
+  if (!isPlainObject(value)) return value;
+  const output = {};
+  for (const [key, entry] of Object.entries(value)) {
+    Object.defineProperty(output, key, {
+      value: cloneJson(entry),
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  }
+  return output;
+}
+function blankRoot() {
+  return { sessions: /* @__PURE__ */ Object.create(null), tokens: /* @__PURE__ */ Object.create(null) };
+}
+function invalidState(detail) {
+  return new Error(`invalid capture state: ${detail}`);
+}
+function encodeContent(value) {
+  const content = Buffer.from(value, "utf8");
+  if (UTF8_DECODER.decode(content) !== value) {
+    throw new TypeError("capture content must be valid UTF-8");
+  }
+  return content.toString("base64");
+}
+function base64Value(code) {
+  if (code >= 65 && code <= 90) return code - 65;
+  if (code >= 97 && code <= 122) return code - 97 + 26;
+  if (code >= 48 && code <= 57) return code - 48 + 52;
+  if (code === 43) return 62;
+  if (code === 47) return 63;
+  return -1;
+}
+function hasCanonicalBase64Shape(value) {
+  if (value.length % 4 !== 0) return false;
+  let contentLength = value.length;
+  let padding = 0;
+  if (value.endsWith("==")) padding = 2;
+  else if (value.endsWith("=")) padding = 1;
+  contentLength -= padding;
+  for (let index = 0; index < contentLength; index += 1) {
+    if (base64Value(value.charCodeAt(index)) < 0) return false;
+  }
+  for (let index = contentLength; index < value.length; index += 1) {
+    if (value.charCodeAt(index) !== 61) return false;
+  }
+  if (padding === 2 && (base64Value(value.charCodeAt(contentLength - 1)) & 15) !== 0) {
+    return false;
+  }
+  if (padding === 1 && (base64Value(value.charCodeAt(contentLength - 1)) & 3) !== 0) {
+    return false;
+  }
+  return true;
+}
+function decodeContent(value) {
+  if (typeof value !== "string" || !hasCanonicalBase64Shape(value)) {
+    throw invalidState("encoded content is malformed");
+  }
+  const encodedBytes = Buffer.from(value, "base64");
+  try {
+    return UTF8_DECODER.decode(encodedBytes);
+  } catch {
+    throw invalidState("encoded content is malformed");
+  }
+}
+function optionalCounter(source, key, location, fallback = 0) {
+  if (!Object.hasOwn(source, key)) return fallback;
+  if (!Number.isSafeInteger(source[key]) || source[key] < 0) {
+    throw invalidState(`${location}.${key} must be a non-negative safe integer`);
+  }
+  return source[key];
+}
+function rejectUnknownFields(source, allowed, location) {
+  if (Reflect.ownKeys(source).some((key) => typeof key !== "string" || !allowed.has(key))) {
+    throw invalidState(`${location} has unknown fields`);
+  }
+}
+function normalizePersistedSession(source, location, { strict = false, encodedContent = false } = {}) {
+  if (!isPlainObject(source)) throw invalidState(`${location} must be an object`);
+  if (strict) rejectUnknownFields(source, PERSISTED_SESSION_FIELDS, location);
+  if (Object.hasOwn(source, "token") && typeof source.token !== "string") {
+    throw invalidState(`${location}.token must be a string`);
+  }
+  if (typeof source.token === "string" && source.token !== "") {
+    try {
+      validateSessionToken(source.token);
+    } catch {
+      throw invalidState(`${location}.token is malformed`);
+    }
+  }
+  let prompt = null;
+  if (Object.hasOwn(source, "prompt") && source.prompt != null) {
+    if (strict && isPlainObject(source.prompt)) {
+      rejectUnknownFields(source.prompt, PERSISTED_PROMPT_FIELDS, `${location}.prompt`);
+    }
+    if (!isPlainObject(source.prompt) || !Number.isSafeInteger(source.prompt.sequence) || source.prompt.sequence < 1 || typeof source.prompt.content !== "string" || !Number.isFinite(source.prompt.capturedAt) || source.prompt.capturedAt < 0) {
+      throw invalidState(`${location}.prompt is malformed`);
+    }
+    prompt = {
+      sequence: source.prompt.sequence,
+      content: encodedContent ? decodeContent(source.prompt.content) : source.prompt.content,
+      capturedAt: source.prompt.capturedAt
+    };
+  }
+  let metadata = /* @__PURE__ */ Object.create(null);
+  if (Object.hasOwn(source, "metadata")) {
+    if (!isPlainObject(source.metadata)) {
+      throw invalidState(`${location}.metadata must be an object`);
+    }
+    metadata = ownObject(source.metadata);
+    const metadataEntries = Object.entries(metadata);
+    if (metadataEntries.length > MAX_METADATA_KEYS || metadataEntries.some(([key]) => !key || bytes3(key) > MAX_METADATA_KEY_BYTES)) {
+      throw invalidState(`${location}.metadata keys must be bounded`);
+    }
+    for (const [key, value] of metadataEntries) {
+      if (typeof value !== "string" || !value.trim() || bytes3(value) > 1024) {
+        throw invalidState(`${location}.metadata.${key} must be a non-empty bounded string`);
+      }
+    }
+  }
+  if (!Object.hasOwn(source, "requiredMetadataKeys")) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  if (!Array.isArray(source.requiredMetadataKeys) || source.requiredMetadataKeys.length > MAX_METADATA_KEYS) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  const uniqueKeys = /* @__PURE__ */ new Set();
+  for (let index = 0; index < source.requiredMetadataKeys.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      source.requiredMetadataKeys,
+      String(index)
+    );
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || typeof descriptor.value !== "string" || !descriptor.value || bytes3(descriptor.value) > MAX_METADATA_KEY_BYTES || uniqueKeys.has(descriptor.value)) {
+      throw invalidState("required metadata identity is invalid");
+    }
+    uniqueKeys.add(descriptor.value);
+  }
+  const requiredMetadataKeys = [...uniqueKeys].sort();
+  if (requiredMetadataKeys.some((key, index) => source.requiredMetadataKeys[index] !== key)) {
+    throw invalidState("required metadata identity is invalid");
+  }
+  let queue = [];
+  if (Object.hasOwn(source, "queue")) {
+    if (!Array.isArray(source.queue)) throw invalidState(`${location}.queue must be an array`);
+    if (source.queue.length > MAX_CONFIGURED_PENDING_RECORDS) {
+      throw invalidState(`${location}.queue must be bounded`);
+    }
+    let previousSequence = 0;
+    const recordIds = /* @__PURE__ */ new Set();
+    const messageIds = /* @__PURE__ */ new Set();
+    for (let index = 0; index < source.queue.length; index += 1) {
+      let record;
+      try {
+        record = canonicalizeRecord(source.queue[index], {
+          allowOperationalFields: true,
+          encodedContent
+        });
+      } catch (error) {
+        throw invalidState(`${location}.queue[${index}] ${error.message}`);
+      }
+      if (record.sequence <= previousSequence) {
+        throw invalidState(`${location}.queue records must have increasing sequences`);
+      }
+      if (recordIds.has(record.id)) {
+        throw invalidState(`${location}.queue record ids must be unique`);
+      }
+      previousSequence = record.sequence;
+      recordIds.add(record.id);
+      for (const message of record.messages) {
+        if (messageIds.has(message.messageId)) {
+          throw invalidState(`${location}.queue messageIds must be unique`);
+        }
+        messageIds.add(message.messageId);
+      }
+      queue.push(record);
+    }
+  }
+  if (Object.hasOwn(source, "capturePaused") && typeof source.capturePaused !== "boolean") {
+    throw invalidState(`${location}.capturePaused must be a boolean`);
+  }
+  if (Object.hasOwn(source, "lastError") && typeof source.lastError !== "string") {
+    throw invalidState(`${location}.lastError must be a string`);
+  }
+  const queueSequence = queue.at(-1)?.sequence ?? 0;
+  const lastCapturedSequence = optionalCounter(
+    source,
+    "lastCapturedSequence",
+    location,
+    queueSequence
+  );
+  const minimumNextSequence = Math.max(
+    lastCapturedSequence,
+    prompt?.sequence ?? 0
+  );
+  const nextSequence = optionalCounter(source, "nextSequence", location, minimumNextSequence);
+  if (nextSequence < minimumNextSequence || queue.some((record) => record.sequence > lastCapturedSequence)) {
+    throw invalidState(`${location} sequence counters are inconsistent with its queue`);
+  }
+  return {
+    token: typeof source.token === "string" ? source.token : "",
+    nextSequence,
+    prompt,
+    metadata,
+    requiredMetadataKeys,
+    queue,
+    lastCapturedSequence,
+    uploadedRecords: optionalCounter(source, "uploadedRecords", location),
+    uploadedBatches: optionalCounter(source, "uploadedBatches", location),
+    capturePaused: source.capturePaused === true,
+    lastError: typeof source.lastError === "string" ? safeErrorCategory(source.lastError, { allowEmpty: true }) : ""
+  };
+}
+function normalizePersistedRoot(value, { strict = false } = {}) {
+  if (!isPlainObject(value)) throw invalidState("root must be an object");
+  if (strict) rejectUnknownFields(value, PERSISTED_ROOT_FIELDS, "root");
+  if (!Object.hasOwn(value, "version") || value.version !== CAPTURE_STATE_VERSION) {
+    throw invalidState("version is unsupported");
+  }
+  const encodedContent = true;
+  if (Object.hasOwn(value, "sessions") && !isPlainObject(value.sessions)) {
+    throw invalidState("sessions must be an object");
+  }
+  if (Object.hasOwn(value, "tokens") && !isPlainObject(value.tokens)) {
+    throw invalidState("tokens must be an object");
+  }
+  const root = blankRoot();
+  for (const [sessionId, source] of Object.entries(value.sessions ?? {})) {
+    try {
+      validateSessionId(sessionId);
+    } catch {
+      throw invalidState("session mapping contains an invalid identifier");
+    }
+    root.sessions[sessionId] = normalizePersistedSession(
+      source,
+      `sessions.${sessionId}`,
+      { strict, encodedContent }
+    );
+  }
+  for (const [token, sessionId] of Object.entries(value.tokens ?? {})) {
+    try {
+      validateSessionToken(token);
+      validateSessionId(sessionId);
+    } catch {
+      throw invalidState("token mapping is malformed");
+    }
+    if (!Object.hasOwn(root.sessions, sessionId)) {
+      throw invalidState("token mapping does not identify a stored session");
+    }
+    if (root.sessions[sessionId].token !== token) {
+      throw invalidState("token mapping does not match its stored session");
+    }
+    root.tokens[token] = sessionId;
+  }
+  for (const [sessionId, session] of Object.entries(root.sessions)) {
+    if (session.token && (!Object.hasOwn(root.tokens, session.token) || root.tokens[session.token] !== sessionId)) {
+      throw invalidState(`sessions.${sessionId}.token has no matching mapping`);
+    }
+  }
+  return root;
+}
+function readCaptureRoot(dir) {
+  let parsed;
+  try {
+    parsed = readPrivateJson(fileOf(dir), MAX_CAPTURE_STATE_BYTES);
+  } catch {
+    throw new Error("cannot read capture state JSON");
+  }
+  if (parsed === void 0) return blankRoot();
+  return normalizePersistedRoot(parsed);
+}
+function persistedCaptureRoot(root) {
+  const sessions = /* @__PURE__ */ Object.create(null);
+  for (const [sessionId, session] of Object.entries(root.sessions)) {
+    sessions[sessionId] = {
+      ...session,
+      prompt: session.prompt == null ? null : { ...session.prompt, content: encodeContent(session.prompt.content) },
+      queue: session.queue.map((record) => ({
+        ...record,
+        messages: record.messages.map((message) => ({
+          ...message,
+          content: encodeContent(message.content)
+        }))
+      }))
+    };
+  }
+  return {
+    version: CAPTURE_STATE_VERSION,
+    sessions,
+    tokens: root.tokens
+  };
+}
+function pendingRequiredMetadataReserve(root) {
+  let missingFields = 0;
+  const maximumReservableFields = Math.floor(
+    MAX_CAPTURE_DATA_BYTES / CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES
+  );
+  for (const session of Object.values(root.sessions)) {
+    if (session.queue.length === 0) continue;
+    for (const key of session.requiredMetadataKeys) {
+      if (!Object.hasOwn(session.metadata, key)) {
+        missingFields += 1;
+        if (missingFields > maximumReservableFields) return MAX_CAPTURE_DATA_BYTES + 1;
+      }
+    }
+  }
+  return missingFields * CAPTURE_REQUIRED_METADATA_FIELD_RESERVE_BYTES;
+}
+function writeCaptureRoot(dir, root, maxBytes = MAX_CAPTURE_STATE_BYTES, reservedBytes = 0) {
+  writeJson(fileOf(dir), persistedCaptureRoot(root), {
+    maxBytes: Math.max(0, maxBytes - reservedBytes)
+  });
+}
+function mutate(dir, operation, {
+  maxBytes = MAX_CAPTURE_STATE_BYTES,
+  reservePendingMetadata = false,
+  onCapacity
+} = {}) {
+  return withStateLock(dir, () => {
+    const root = readCaptureRoot(dir);
+    const result = operation(root);
+    try {
+      const reservedBytes = reservePendingMetadata ? pendingRequiredMetadataReserve(root) : 0;
+      writeCaptureRoot(dir, root, maxBytes, reservedBytes);
+      return result;
+    } catch (error) {
+      if (!isStateSizeError(error) || typeof onCapacity !== "function") throw error;
+      const original = readCaptureRoot(dir);
+      const capacityResult = onCapacity(original);
+      writeCaptureRoot(dir, original);
+      return capacityResult;
+    }
+  });
+}
+function mutateCaptureData(dir, operation, { onCapacity } = {}) {
+  return mutate(dir, operation, {
+    maxBytes: MAX_CAPTURE_DATA_BYTES,
+    reservePendingMetadata: true,
+    onCapacity
+  });
+}
+function requiredMetadataKeysFromSchema(schema) {
+  if (schema == null || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new TypeError("metadata schema must be a bounded object");
+  }
+  const schemaKeys = Reflect.ownKeys(schema);
+  if (schemaKeys.length > MAX_METADATA_KEYS || schemaKeys.some((key) => typeof key !== "string" || !key || bytes3(key) > MAX_METADATA_KEY_BYTES)) {
+    throw new TypeError("metadata schema keys must be bounded");
+  }
+  return schemaKeys.filter((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(schema, key);
+    return descriptor?.enumerable === true && Object.hasOwn(descriptor, "value") && descriptor.value?.required === true;
+  }).sort();
+}
+function assertRequiredMetadataIdentity(session, requiredMetadataKeys) {
+  if (session.requiredMetadataKeys.length !== requiredMetadataKeys.length || session.requiredMetadataKeys.some((key, index) => key !== requiredMetadataKeys[index])) {
+    throw new Error("metadata schema conflicts with fixed required keys");
+  }
+}
+function pauseForGlobalCapacity(root, sessionId) {
+  if (Object.hasOwn(root.sessions, sessionId)) {
+    root.sessions[sessionId].capturePaused = true;
+  }
+  return { accepted: false, reason: "pending state limit reached" };
+}
+function sessionFrom(root, sessionId, requiredMetadataKeys) {
+  if (Object.hasOwn(root.sessions, sessionId)) {
+    const session = root.sessions[sessionId];
+    if (requiredMetadataKeys !== void 0) {
+      assertRequiredMetadataIdentity(session, requiredMetadataKeys);
+    }
+    return session;
+  }
+  return normalizePersistedSession(
+    { requiredMetadataKeys: requiredMetadataKeys ?? [] },
+    `sessions.${sessionId}`
+  );
+}
+function getCaptureSession(dir, sessionId) {
+  validateSessionId(sessionId);
+  const root = readCaptureRoot(dir);
+  return cloneJson(sessionFrom(root, sessionId));
+}
+function enqueueStandaloneOutput(dir, sessionId, finalOutput, limits, { capturedAt = Date.now(), metadataSchema } = {}) {
+  validateSessionId(sessionId);
+  if (typeof finalOutput !== "string") {
+    throw new TypeError("standalone output must be a string");
+  }
+  if (!finalOutput.trim()) {
+    throw new TypeError("standalone output must be a non-empty string");
+  }
+  const canonicalLimits = canonicalizeLimits(limits);
+  const requiredMetadataKeys = metadataSchema === void 0 ? void 0 : requiredMetadataKeysFromSchema(metadataSchema);
+  return mutateCaptureData(dir, (root) => {
+    const session = sessionFrom(root, sessionId, requiredMetadataKeys);
+    if (session.queue.length >= canonicalLimits.pendingMaxRecords) {
+      session.capturePaused = true;
+      root.sessions[sessionId] = session;
+      return { accepted: false, reason: "pending record limit reached" };
+    }
+    if (queueBytes(session.queue) + bytes3(finalOutput) > canonicalLimits.pendingMaxBytes) {
+      session.capturePaused = true;
+      root.sessions[sessionId] = session;
+      return { accepted: false, reason: "pending byte limit reached" };
+    }
+    if (session.nextSequence === Number.MAX_SAFE_INTEGER) {
+      throw new RangeError("nextSequence cannot exceed the maximum safe integer");
+    }
+    const sequence = session.nextSequence + 1;
+    const record = buildCapturedRecord({
+      sessionId,
+      sequence,
+      mode: "assistant_output",
+      finalOutput,
+      capturedAt
+    });
+    if (!record) throw new TypeError("standalone output could not be captured");
+    const queued = enqueueCanonicalRecord(
+      session,
+      canonicalizeRecord(record),
+      canonicalLimits
+    );
+    if (!queued.accepted) {
+      root.sessions[sessionId] = session;
+      return queued;
+    }
+    root.sessions[sessionId] = session;
+    return { ...queued, sequence };
+  }, {
+    onCapacity: (root) => pauseForGlobalCapacity(root, sessionId)
+  });
+}
+function queueBytes(queue) {
+  return queue.reduce((total, record) => total + (Array.isArray(record?.messages) ? record.messages : []).reduce(
+    (sum, message) => sum + bytes3(message?.content),
+    0
+  ), 0);
+}
+function dataValues(value, allowedKeys, requiredKeys, location) {
+  if (!isPlainObject(value)) throw new TypeError(`${location} must be a plain object`);
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || !allowedKeys.has(key)) {
+      throw new TypeError(`${location} has an unknown field`);
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  for (const key of requiredKeys) {
+    if (!Object.hasOwn(output, key)) throw new TypeError(`${location}.${key} is required`);
+  }
+  return output;
+}
+function canonicalizeMetadata(metadata) {
+  if (!isPlainObject(metadata)) {
+    throw new TypeError("record message metadata must be a plain object");
+  }
+  const output = /* @__PURE__ */ Object.create(null);
+  const keys = Reflect.ownKeys(metadata);
+  if (keys.length !== 0 && (keys.length !== CHUNK_METADATA_KEYS.size || keys.some((key) => typeof key !== "string" || !CHUNK_METADATA_KEYS.has(key)))) {
+    throw new TypeError("record message metadata must contain only complete chunk fields");
+  }
+  for (const key of keys) {
+    if (typeof key !== "string") {
+      throw new TypeError("record message metadata keys must be strings");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(metadata, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || typeof descriptor.value !== "string") {
+      throw new TypeError("record message metadata must contain enumerable string values");
+    }
+    output[key] = descriptor.value;
+  }
+  if (keys.length === 0) return output;
+  const group = output.chunk_group_id;
+  const indexText = output.chunk_index;
+  const countText = output.chunk_count;
+  if (!group || bytes3(group) > MAX_CHUNK_GROUP_BYTES) {
+    throw new TypeError("record chunk_group_id must be a bounded non-empty string");
+  }
+  if (!/^(0|[1-9]\d*)$/.test(indexText) || !/^[1-9]\d*$/.test(countText)) {
+    throw new TypeError("record chunk index and count must be canonical integers");
+  }
+  const index = Number(indexText);
+  const count = Number(countText);
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(count) || index >= count) {
+    throw new TypeError("record chunk index must be less than its safe chunk count");
+  }
+  return output;
+}
+function canonicalizeMessage(message, { encodedContent = false } = {}) {
+  const values = dataValues(
+    message,
+    /* @__PURE__ */ new Set(["role", "content", "messageId", "metadata"]),
+    ["role", "content", "messageId"],
+    "record message"
+  );
+  if (values.role !== "user" && values.role !== "assistant") {
+    throw new TypeError("record message role must be user or assistant");
+  }
+  if (typeof values.content !== "string") {
+    throw new TypeError("record message content must be a string");
+  }
+  if (typeof values.messageId !== "string" || values.messageId.length === 0 || bytes3(values.messageId) > MAX_MESSAGE_ID_BYTES) {
+    throw new TypeError("record messageId must be a bounded non-empty string");
+  }
+  const output = Object.assign(/* @__PURE__ */ Object.create(null), {
+    role: values.role,
+    content: encodedContent ? decodeContent(values.content) : values.content,
+    messageId: values.messageId
+  });
+  if (Object.hasOwn(values, "metadata")) {
+    output.metadata = canonicalizeMetadata(values.metadata);
+  }
+  return output;
+}
+function canonicalizeMessages(messages, { encodedContent = false } = {}) {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    throw new TypeError("record messages must be a non-empty array");
+  }
+  if (messages.length > MAX_RECORD_MESSAGES) {
+    throw new TypeError("record messages must be a bounded non-empty array");
+  }
+  const allowedKeys = /* @__PURE__ */ new Set(["length"]);
+  for (let index = 0; index < messages.length; index += 1) allowedKeys.add(String(index));
+  for (const key of Reflect.ownKeys(messages)) {
+    if (typeof key !== "string" || !allowedKeys.has(key)) {
+      throw new TypeError("record messages array has an unknown field");
+    }
+  }
+  const output = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(messages, String(index));
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("record messages must contain only data elements");
+    }
+    output.push(canonicalizeMessage(descriptor.value, { encodedContent }));
+  }
+  return output;
+}
+function canonicalizeRecord(record, { allowOperationalFields = false, encodedContent = false } = {}) {
+  const allowedKeys = /* @__PURE__ */ new Set(["id", "sequence", "mode", "capturedAt", "messages"]);
+  if (allowOperationalFields) {
+    allowedKeys.add("claimId");
+    allowedKeys.add("claimedAt");
+  }
+  const values = dataValues(
+    record,
+    allowedKeys,
+    ["id", "sequence", "mode", "capturedAt", "messages"],
+    "record"
+  );
+  if (typeof values.id !== "string" || values.id.length === 0 || bytes3(values.id) > MAX_RECORD_ID_BYTES) {
+    throw new TypeError("record id must be a bounded non-empty string");
+  }
+  if (!Number.isSafeInteger(values.sequence) || values.sequence < 1) {
+    throw new TypeError("record sequence must be a positive safe integer");
+  }
+  if (!Number.isFinite(values.capturedAt) || values.capturedAt < 0) {
+    throw new TypeError("record capturedAt must be a finite non-negative number");
+  }
+  if (!SAFE_MODES.has(values.mode)) {
+    throw new TypeError("record mode must be conversation or assistant_output");
+  }
+  const messages = canonicalizeMessages(values.messages, { encodedContent });
+  const messageIds = /* @__PURE__ */ new Set();
+  for (const message of messages) {
+    if (messageIds.has(message.messageId)) {
+      throw new TypeError("record messageIds must be unique");
+    }
+    messageIds.add(message.messageId);
+  }
+  const output = Object.assign(/* @__PURE__ */ Object.create(null), {
+    id: values.id,
+    sequence: values.sequence,
+    mode: values.mode,
+    capturedAt: values.capturedAt,
+    messages
+  });
+  const hasClaimId = Object.hasOwn(values, "claimId");
+  const hasClaimedAt = Object.hasOwn(values, "claimedAt");
+  if (hasClaimId !== hasClaimedAt) {
+    throw new TypeError("record claim fields must appear together");
+  }
+  if (hasClaimId) {
+    validateClaimId(values.claimId);
+    if (!Number.isFinite(values.claimedAt) || values.claimedAt < 0) {
+      throw new TypeError("record claimedAt must be a finite non-negative number");
+    }
+    output.claimId = values.claimId;
+    output.claimedAt = values.claimedAt;
+  }
+  return output;
+}
+function canonicalizeLimits(limits) {
+  let values;
+  try {
+    values = dataValues(
+      limits,
+      /* @__PURE__ */ new Set(["pendingMaxRecords", "pendingMaxBytes"]),
+      ["pendingMaxRecords", "pendingMaxBytes"],
+      "pending limits"
+    );
+  } catch (error) {
+    throw new TypeError(`pending limits are invalid: ${error.message}`);
+  }
+  if (!Number.isSafeInteger(values.pendingMaxRecords) || values.pendingMaxRecords < 1 || values.pendingMaxRecords > MAX_CONFIGURED_PENDING_RECORDS || !Number.isSafeInteger(values.pendingMaxBytes) || values.pendingMaxBytes < 1 || values.pendingMaxBytes > MAX_CONFIGURED_PENDING_BYTES) {
+    throw new TypeError("pending limits must be bounded positive safe integers");
+  }
+  return {
+    pendingMaxRecords: values.pendingMaxRecords,
+    pendingMaxBytes: values.pendingMaxBytes
+  };
+}
+function validateSessionId(sessionId) {
+  if (typeof sessionId !== "string" || sessionId.trim().length === 0) {
+    throw new TypeError("sessionId must be a non-empty string");
+  }
+  if (bytes3(sessionId) > MAX_SESSION_ID_BYTES) {
+    throw new TypeError("sessionId must be a bounded non-empty string");
+  }
+}
+function validateSessionToken(token) {
+  if (typeof token !== "string" || token.trim().length === 0) {
+    throw new TypeError("session token must be a non-empty string");
+  }
+  if (bytes3(token) > MAX_SESSION_TOKEN_BYTES) {
+    throw new TypeError("session token must be a bounded non-empty string");
+  }
+}
+function validateClaimId(claimId) {
+  if (typeof claimId !== "string" || claimId.length === 0 || bytes3(claimId) > MAX_CLAIM_ID_BYTES) {
+    throw new TypeError("claimId must be a bounded non-empty string");
+  }
+}
+function validateClaimTiming(now, claimTtlMs) {
+  if (!Number.isFinite(now) || now < 0) {
+    throw new TypeError("claim now must be a finite non-negative number");
+  }
+  if (!Number.isFinite(claimTtlMs) || claimTtlMs <= 0) {
+    throw new TypeError("claim TTL must be a finite positive number");
+  }
+}
+function validateClaimLimit(maxRecords) {
+  if (!Number.isSafeInteger(maxRecords) || maxRecords < 1 || maxRecords > MAX_CLAIM_RECORDS) {
+    throw new TypeError(`claim maxRecords must be between 1 and ${MAX_CLAIM_RECORDS}`);
+  }
+}
+function canonicalizeRecordIds(recordIds) {
+  if (!Array.isArray(recordIds) || recordIds.length < 1 || recordIds.length > MAX_CLAIM_RECORDS) {
+    throw new TypeError("record IDs must be a non-empty bounded array");
+  }
+  const output = /* @__PURE__ */ new Set();
+  for (let index = 0; index < recordIds.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(recordIds, String(index));
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || typeof descriptor.value !== "string" || descriptor.value.length === 0 || bytes3(descriptor.value) > MAX_RECORD_ID_BYTES || output.has(descriptor.value)) {
+      throw new TypeError("record IDs must contain unique own bounded non-empty strings");
+    }
+    output.add(descriptor.value);
+  }
+  return output;
+}
+function canonicalizeMessageIds(messageIds) {
+  if (!Array.isArray(messageIds) || messageIds.length > 1e4) {
+    throw new TypeError("message IDs must be a bounded array");
+  }
+  const output = [];
+  for (let index = 0; index < messageIds.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(messageIds, String(index));
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || typeof descriptor.value !== "string" || descriptor.value.length === 0 || bytes3(descriptor.value) > MAX_MESSAGE_ID_BYTES) {
+      throw new TypeError("message IDs must contain own bounded non-empty string values");
+    }
+    output.push(descriptor.value);
+  }
+  return new Set(output);
+}
+function enqueueCanonicalRecord(session, record, limits) {
+  if (record.sequence <= session.lastCapturedSequence || session.queue.some((queued) => queued?.id === record.id)) {
+    return { accepted: true, duplicate: true };
+  }
+  const pendingMessageIds = new Set(session.queue.flatMap((queued) => queued.messages.map((message) => message.messageId)));
+  if (record.messages.some((message) => pendingMessageIds.has(message.messageId))) {
+    throw new Error("record messageId already exists in the pending queue");
+  }
+  if (session.queue.length >= limits.pendingMaxRecords) {
+    session.capturePaused = true;
+    return { accepted: false, reason: "pending record limit reached" };
+  }
+  const stagedPromptBytes = session.prompt?.sequence === record.sequence ? 0 : bytes3(session.prompt?.content ?? "");
+  if (queueBytes(session.queue) + queueBytes([record]) + stagedPromptBytes > limits.pendingMaxBytes) {
+    session.capturePaused = true;
+    return { accepted: false, reason: "pending byte limit reached" };
+  }
+  session.queue.push(record);
+  session.lastCapturedSequence = record.sequence;
+  session.nextSequence = Math.max(session.nextSequence, record.sequence);
+  session.capturePaused = false;
+  return { accepted: true, duplicate: false };
+}
+function enqueueRecord(dir, sessionId, record, limits, { metadataSchema } = {}) {
+  validateSessionId(sessionId);
+  const canonicalRecord = canonicalizeRecord(record);
+  const canonicalLimits = canonicalizeLimits(limits);
+  const requiredMetadataKeys = metadataSchema === void 0 ? void 0 : requiredMetadataKeysFromSchema(metadataSchema);
+  return mutateCaptureData(dir, (root) => {
+    const session = sessionFrom(root, sessionId, requiredMetadataKeys);
+    const queued = enqueueCanonicalRecord(session, canonicalRecord, canonicalLimits);
+    if (queued.accepted && session.prompt?.sequence === canonicalRecord.sequence) {
+      session.prompt.content = "";
+    }
+    root.sessions[sessionId] = session;
+    return queued;
+  }, {
+    onCapacity: (root) => pauseForGlobalCapacity(root, sessionId)
+  });
+}
+function claimRecords(dir, sessionId, { claimId, now, claimTtlMs, maxRecords = MAX_CLAIM_RECORDS }) {
+  validateSessionId(sessionId);
+  validateClaimId(claimId);
+  validateClaimTiming(now, claimTtlMs);
+  validateClaimLimit(maxRecords);
+  return mutate(dir, (root) => {
+    const session = sessionFrom(root, sessionId);
+    const claimed = [];
+    for (const record of session.queue) {
+      const hasClaim = Object.hasOwn(record, "claimId");
+      const foreignClaim = hasClaim && record.claimId !== claimId;
+      const claimedAt = Number(record.claimedAt);
+      const liveForeignClaim = foreignClaim && Number.isFinite(claimedAt) && now - claimedAt < claimTtlMs;
+      if (liveForeignClaim) break;
+      record.claimId = claimId;
+      record.claimedAt = now;
+      claimed.push(record);
+      if (claimed.length >= maxRecords) break;
+    }
+    root.sessions[sessionId] = session;
+    return {
+      status: claimed.length > 0 ? "claimed" : session.queue.length > 0 ? "blocked" : "empty",
+      claimId,
+      metadata: cloneJson(session.metadata),
+      records: cloneJson(claimed)
+    };
+  });
+}
+function renewClaim(dir, sessionId, { claimId, recordIds, now }) {
+  validateSessionId(sessionId);
+  validateClaimId(claimId);
+  if (!Number.isFinite(now) || now < 0) {
+    throw new TypeError("claim renewal now must be a finite non-negative number");
+  }
+  const requested = canonicalizeRecordIds(recordIds);
+  return mutate(dir, (root) => {
+    const session = sessionFrom(root, sessionId);
+    const records = new Map(session.queue.map((record) => [record.id, record]));
+    for (const recordId of requested) {
+      const record = records.get(recordId);
+      if (!record || record.claimId !== claimId) {
+        root.sessions[sessionId] = session;
+        return { status: "lost", renewedRecords: 0 };
+      }
+    }
+    for (const recordId of requested) records.get(recordId).claimedAt = now;
+    root.sessions[sessionId] = session;
+    return { status: "renewed", renewedRecords: requested.size };
+  });
+}
+function acknowledgeMessages(dir, sessionId, claimId, messageIds) {
+  validateSessionId(sessionId);
+  validateClaimId(claimId);
+  const requested = canonicalizeMessageIds(messageIds);
+  return mutate(dir, (root) => {
+    const session = sessionFrom(root, sessionId);
+    const completed = /* @__PURE__ */ new Set();
+    let acknowledgedMessages = 0;
+    for (const record of session.queue) {
+      if (!Object.hasOwn(record, "claimId") || record.claimId !== claimId || !Array.isArray(record.messages)) continue;
+      const remaining = [];
+      let recordAcknowledgedMessages = 0;
+      for (const message of record.messages) {
+        if (requested.has(message?.messageId)) recordAcknowledgedMessages += 1;
+        else remaining.push(message);
+      }
+      acknowledgedMessages += recordAcknowledgedMessages;
+      record.messages = remaining;
+      if (remaining.length === 0 && recordAcknowledgedMessages > 0) completed.add(record);
+    }
+    const completedRecords = completed.size;
+    if (completedRecords > 0) {
+      if (session.uploadedRecords > Number.MAX_SAFE_INTEGER - completedRecords) {
+        throw new RangeError("uploadedRecords cannot exceed the maximum safe integer");
+      }
+      session.queue = session.queue.filter((record) => !completed.has(record));
+      session.uploadedRecords += completedRecords;
+    }
+    if (acknowledgedMessages > 0) {
+      if (session.uploadedBatches === Number.MAX_SAFE_INTEGER) {
+        throw new RangeError("uploadedBatches cannot exceed the maximum safe integer");
+      }
+      session.uploadedBatches += 1;
+      session.capturePaused = false;
+      session.lastError = "";
+    }
+    root.sessions[sessionId] = session;
+    return { completedRecords, uploadedRecords: session.uploadedRecords };
+  });
+}
+function releaseClaim(dir, sessionId, claimId, error = "") {
+  validateSessionId(sessionId);
+  validateClaimId(claimId);
+  return mutate(dir, (root) => {
+    const session = sessionFrom(root, sessionId);
+    for (const record of session.queue) {
+      if (!Object.hasOwn(record, "claimId") || record.claimId !== claimId) continue;
+      delete record.claimId;
+      delete record.claimedAt;
+    }
+    session.lastError = safeErrorCategory(error, { allowEmpty: true });
+    root.sessions[sessionId] = session;
+    return { released: true };
+  });
+}
+function requiredMetadataReady(session, schema) {
+  const requiredMetadataKeys = requiredMetadataKeysFromSchema(schema ?? {});
+  assertRequiredMetadataIdentity(session, requiredMetadataKeys);
+  const metadata = session?.metadata;
+  return requiredMetadataKeys.every((key) => metadata != null && typeof metadata === "object" && Object.hasOwn(metadata, key) && typeof metadata[key] === "string" && metadata[key].trim().length > 0);
 }
 
 // src/core/dream.mjs
 var TERMINAL = /* @__PURE__ */ new Set(["completed", "completed_with_failures", "failed", "cancelled"]);
+var DREAM_TASK_TYPES2 = /* @__PURE__ */ new Set(["memory", "profile", "skill"]);
+var MAX_TIMER_DELAY_MS = 2147483647;
+var DREAM_OPTION_KEYS = /* @__PURE__ */ new Set([
+  "scopes",
+  "taskType",
+  "instructions",
+  "applyMode",
+  "incremental",
+  "wait",
+  "pollIntervalMs",
+  "pollTimeoutMs"
+]);
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function dreamTaskType2(value) {
+  if (!DREAM_TASK_TYPES2.has(value)) {
+    throw new TypeError("Dream task type must be memory, profile, or skill");
+  }
+  return value;
+}
+function dreamInstructions(value) {
+  if (typeof value !== "string") {
+    throw new TypeError("Dream instructions must be a string");
+  }
+  if (Buffer.byteLength(value, "utf8") > 4e3) {
+    throw new TypeError("Dream instructions must not exceed 4000 UTF-8 bytes");
+  }
+  return value;
+}
+function assertPlainObject(value, location) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError(`${location} must be a plain object`);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(`${location} must have a plain prototype`);
+  }
+}
+function dreamApplyMode(value) {
+  if (value !== "proposal" && value !== "safe_auto") {
+    throw new TypeError("Dream apply mode must be proposal or safe_auto");
+  }
+  return value;
+}
+function dreamConfidence(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new TypeError("Dream confidence must be a finite number from 0 to 1");
+  }
+  return value;
+}
+function dreamBoolean(value, location) {
+  if (typeof value !== "boolean") throw new TypeError(`${location} must be a boolean`);
+  return value;
+}
+function dreamPollInteger(value, location, { positive = false } = {}) {
+  if (!Number.isSafeInteger(value) || value < (positive ? 1 : 0)) {
+    throw new TypeError(
+      `${location} must be a ${positive ? "positive" : "non-negative"} safe integer`
+    );
+  }
+  return value;
+}
+function dreamOptions(options) {
+  assertPlainObject(options, "Dream options");
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of Reflect.ownKeys(options)) {
+    if (typeof key !== "string" || !DREAM_OPTION_KEYS.has(key)) {
+      throw new TypeError("Dream options have invalid fields");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`Dream option ${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
+  }
+  return output;
+}
+function optionalDataProperty(source, key, location) {
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    throw new TypeError(`${location} must be an object`);
+  }
+  if (!Object.hasOwn(source, key)) return void 0;
+  const descriptor = Object.getOwnPropertyDescriptor(source, key);
+  if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+    throw new TypeError(`${location}.${key} must be an enumerable data property`);
+  }
+  return descriptor.value;
+}
+function validateDreamOptions(options) {
+  const requested = dreamOptions(options);
+  if (Object.hasOwn(requested, "taskType")) dreamTaskType2(requested.taskType);
+  if (Object.hasOwn(requested, "instructions")) dreamInstructions(requested.instructions);
+  if (Object.hasOwn(requested, "applyMode")) dreamApplyMode(requested.applyMode);
+  if (Object.hasOwn(requested, "incremental")) {
+    dreamBoolean(requested.incremental, "Dream incremental");
+  }
+  if (Object.hasOwn(requested, "wait")) dreamBoolean(requested.wait, "Dream wait");
+  if (Object.hasOwn(requested, "pollIntervalMs")) {
+    dreamPollInteger(requested.pollIntervalMs, "Dream poll interval", { positive: true });
+  }
+  if (Object.hasOwn(requested, "pollTimeoutMs")) {
+    dreamPollInteger(requested.pollTimeoutMs, "Dream poll timeout");
+  }
+  return requested;
+}
 function shouldRunTurnDream(lastDreamTurn, completedTurns, interval = 20) {
   if (completedTurns <= lastDreamTurn) return false;
   return Math.floor(completedTurns / interval) > Math.floor(lastDreamTurn / interval);
 }
-async function runDream(client, config, {
-  scopes,
-  applyMode,
-  wait = false,
-  pollIntervalMs = 3e3,
-  pollTimeoutMs = 6e4
-}) {
-  const mode = applyMode ?? config.dream.applyMode;
-  const conf = config.dream.confidence;
-  const created = await client.createMemoryDreamTask({
+async function runDream(client, config, options) {
+  const requested = validateDreamOptions(options);
+  const configured = optionalDataProperty(config, "dream", "Dream config") ?? {};
+  assertPlainObject(configured, "Dream config");
+  if (Reflect.ownKeys(configured).some((key) => typeof key !== "string")) {
+    throw new TypeError("Dream config must not contain symbol fields");
+  }
+  const configuredTaskType = optionalDataProperty(configured, "taskType", "Dream config");
+  const configuredInstructions = optionalDataProperty(
+    configured,
+    "instructions",
+    "Dream config"
+  );
+  const configuredApplyModeValue = optionalDataProperty(configured, "applyMode", "Dream config");
+  const configuredConfidenceValue = optionalDataProperty(
+    configured,
+    "confidence",
+    "Dream config"
+  );
+  const configuredApplyMode = Object.hasOwn(configured, "applyMode") ? dreamApplyMode(configuredApplyModeValue) : void 0;
+  const conf = Object.hasOwn(configured, "confidence") ? dreamConfidence(configuredConfidenceValue) : void 0;
+  const taskType = dreamTaskType2(
+    Object.hasOwn(requested, "taskType") ? requested.taskType : Object.hasOwn(configured, "taskType") ? configuredTaskType : "memory"
+  );
+  const instructions = dreamInstructions(
+    Object.hasOwn(requested, "instructions") ? requested.instructions : Object.hasOwn(configured, "instructions") ? configuredInstructions : ""
+  );
+  const requestedApplyMode = Object.hasOwn(requested, "applyMode") ? dreamApplyMode(requested.applyMode) : void 0;
+  const mode = Object.hasOwn(requested, "applyMode") ? requestedApplyMode : configuredApplyMode;
+  const incremental = Object.hasOwn(requested, "incremental") ? dreamBoolean(requested.incremental, "Dream incremental") : false;
+  const wait = Object.hasOwn(requested, "wait") ? dreamBoolean(requested.wait, "Dream wait") : false;
+  const pollIntervalMs = Object.hasOwn(requested, "pollIntervalMs") ? dreamPollInteger(requested.pollIntervalMs, "Dream poll interval", { positive: true }) : 3e3;
+  const pollTimeoutMs = Object.hasOwn(requested, "pollTimeoutMs") ? dreamPollInteger(requested.pollTimeoutMs, "Dream poll timeout") : 6e4;
+  if (mode === "safe_auto" && conf === void 0) {
+    throw new TypeError("Dream confidence is required for safe_auto apply mode");
+  }
+  const body = {
     memoryStoreName: config.storeName,
-    scopes,
-    taskType: "memory",
-    applyMode: mode,
-    incremental: true,
-    ...mode === "safe_auto" ? { confidenceThresholds: { add: conf, update: conf, merge: conf } } : {}
-  });
-  const dreamId = created?.dreamId;
-  if (!wait || !dreamId) return created;
-  const deadline = Date.now() + pollTimeoutMs;
+    scopes: requested.scopes,
+    taskType,
+    ...instructions.length > 0 ? { instructions } : {},
+    ...incremental ? { incremental: true } : {},
+    ...taskType === "memory" && mode != null ? { applyMode: mode } : {},
+    ...taskType === "memory" && mode === "safe_auto" ? { confidenceThresholds: { add: conf, update: conf, merge: conf } } : {}
+  };
+  const created = await client.createMemoryDreamTask(body);
+  if (!wait) return created;
+  const dreamId2 = created?.dreamId;
+  if (!dreamId2) return created;
+  const deadline = Math.min(Number.MAX_SAFE_INTEGER, Date.now() + pollTimeoutMs);
   let last = created;
   while (Date.now() < deadline) {
-    await sleep(pollIntervalMs);
+    const remainingMs = deadline - Date.now();
+    await sleep(Math.min(pollIntervalMs, remainingMs, MAX_TIMER_DELAY_MS));
+    if (Date.now() >= deadline) break;
     try {
-      last = await client.getMemoryDreamTask({ memoryStoreName: config.storeName, dreamId });
+      last = await client.getMemoryDreamTask({ memoryStoreName: config.storeName, dreamId: dreamId2 });
       if (TERMINAL.has(last?.status)) break;
     } catch {
     }
   }
   return last;
+}
+
+// src/core/session-dream.mjs
+import { randomUUID as randomUUID3 } from "node:crypto";
+var MAX_DREAM_DRAIN_TASKS = 4;
+var MAX_DREAM_DRAIN_ADMISSION_MS = 2e4;
+var DREAM_FAILURE_PREFIX = "dream failed";
+var DREAM_TASK_STATUSES = /* @__PURE__ */ new Set([
+  "queued",
+  "running",
+  "planning",
+  "applying",
+  "completed",
+  "completed_with_failures",
+  "failed",
+  "cancelled"
+]);
+function invalidDreamResponse() {
+  const error = new TypeError("invalid Dream response");
+  error.code = "INVALID_RESPONSE";
+  return error;
+}
+function responseDataProperty(response, key) {
+  if (!Object.hasOwn(response, key)) return { present: false };
+  const descriptor = Object.getOwnPropertyDescriptor(response, key);
+  if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+    throw invalidDreamResponse();
+  }
+  return { present: true, value: descriptor.value };
+}
+function canonicalDreamResponse(response) {
+  if (response == null || typeof response !== "object" || Array.isArray(response)) {
+    throw invalidDreamResponse();
+  }
+  const statusProperty = responseDataProperty(response, "status");
+  const status = statusProperty.present ? statusProperty.value : "queued";
+  if (!DREAM_TASK_STATUSES.has(status)) throw invalidDreamResponse();
+  const dreamIdProperty = responseDataProperty(response, "dreamId");
+  if (dreamIdProperty.present && dreamIdProperty.value != null && (typeof dreamIdProperty.value !== "string" || dreamIdProperty.value.length === 0)) {
+    throw invalidDreamResponse();
+  }
+  return {
+    status,
+    dreamId: dreamIdProperty.present ? dreamIdProperty.value : void 0
+  };
+}
+function failOwnedDream(dir, sessionId, owner, error) {
+  const category = safeErrorCategory(error);
+  try {
+    failSessionDream(dir, sessionId, {
+      ...owner,
+      dreamLastError: category
+    });
+  } catch {
+  }
+  throw categorizedError(DREAM_FAILURE_PREFIX, category, "DreamFailureError");
+}
+function renewOwnedDream(dir, sessionId, owner) {
+  try {
+    return renewSessionDream(dir, sessionId, {
+      ...owner,
+      now: Date.now()
+    }).status === "renewed";
+  } catch {
+    return false;
+  }
+}
+async function createOwnedDream({
+  client,
+  config,
+  dir,
+  sessionId,
+  scope,
+  owner,
+  leaseTtlMs,
+  taskType,
+  instructions
+}) {
+  if (!renewOwnedDream(dir, sessionId, owner)) return { status: "lost" };
+  let ownershipLost = false;
+  const heartbeatMs = Math.max(1, Math.min(1e3, Math.floor(leaseTtlMs / 3)));
+  const heartbeat = setInterval(() => {
+    if (!renewOwnedDream(dir, sessionId, owner)) ownershipLost = true;
+  }, heartbeatMs);
+  heartbeat.unref?.();
+  let result;
+  try {
+    result = await runDream(client, config, {
+      scopes: [scope],
+      taskType,
+      instructions,
+      incremental: true,
+      wait: false
+    });
+  } finally {
+    clearInterval(heartbeat);
+  }
+  if (ownershipLost || !renewOwnedDream(dir, sessionId, owner)) {
+    return { status: "lost" };
+  }
+  return { status: "created", result };
+}
+async function runSessionDreams({
+  client,
+  config,
+  logger,
+  dir,
+  sessionId,
+  scope,
+  targetTurn,
+  leaseTtlMs,
+  legacyTranscriptEpoch,
+  taskType: requestedTaskType,
+  instructions: requestedInstructions
+}) {
+  const taskType = requestedTaskType ?? config.dream?.taskType ?? "memory";
+  const instructions = requestedInstructions ?? config.dream?.instructions ?? "";
+  const ownerId = randomUUID3();
+  const claim = legacyTranscriptEpoch === void 0 ? claimSessionDream : claimLegacySessionDream;
+  const reservation = claim(dir, sessionId, {
+    taskType,
+    ownerId,
+    targetTurn,
+    now: Date.now(),
+    leaseTtlMs,
+    ...legacyTranscriptEpoch === void 0 ? {} : { legacyTranscriptEpoch }
+  });
+  if (reservation.status !== "claimed") return reservation;
+  const admissionDeadline = Date.now() + MAX_DREAM_DRAIN_ADMISSION_MS;
+  let currentTarget = reservation.targetTurn;
+  for (let completedTasks = 0; ; completedTasks += 1) {
+    const owner = { taskType, ownerId, targetTurn: currentTarget };
+    if (completedTasks >= MAX_DREAM_DRAIN_TASKS || Date.now() >= admissionDeadline) {
+      releaseSessionDream(dir, sessionId, owner);
+      return { status: "budget", targetTurn: currentTarget };
+    }
+    let created;
+    try {
+      created = await createOwnedDream({
+        client,
+        config,
+        dir,
+        sessionId,
+        scope,
+        owner,
+        leaseTtlMs,
+        taskType,
+        instructions
+      });
+    } catch (error) {
+      failOwnedDream(dir, sessionId, owner, error);
+    }
+    if (created.status === "lost") return created;
+    let response;
+    let committed;
+    try {
+      response = canonicalDreamResponse(created.result);
+      committed = completeSessionDream(dir, sessionId, {
+        ...owner,
+        dreamId: response.dreamId,
+        dreamStatus: response.status,
+        dreamLastError: "",
+        now: Date.now()
+      });
+    } catch (error) {
+      failOwnedDream(dir, sessionId, owner, error);
+    }
+    if (committed.status === "lost") return committed;
+    logger.debug(
+      `session dream queued dreamId=${response.dreamId} session=${sessionId} turns=${currentTarget}`
+    );
+    if (committed.status !== "continued") return committed;
+    currentTarget = committed.targetTurn;
+  }
 }
 
 // src/core/transcript.mjs
@@ -2204,114 +5241,84 @@ function countCompletedTurns(jsonl, options = {}) {
   return parseCompletedTurns(jsonl, options).turns.length;
 }
 
-// src/core/state.mjs
-import fs2 from "node:fs";
-import os3 from "node:os";
-import path2 from "node:path";
-var LOCK_WAIT_MS = 5e3;
-var LOCK_STALE_MS = 3e4;
-var LOCK_RETRY_MS = 10;
-var WAITER = new Int32Array(new SharedArrayBuffer(4));
-function stateDir(home = os3.homedir()) {
-  return path2.join(home, ".tablestore-memory");
-}
-function readJson(file) {
-  try {
-    return JSON.parse(fs2.readFileSync(file, "utf8"));
-  } catch {
-    return {};
-  }
-}
-function writeJson(file, obj) {
-  fs2.mkdirSync(path2.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp.${process.pid}`;
-  fs2.writeFileSync(tmp, JSON.stringify(obj, null, 2));
-  fs2.renameSync(tmp, file);
-}
-function withStateLock(dir, fn) {
-  fs2.mkdirSync(dir, { recursive: true });
-  const lock = path2.join(dir, ".state.lock");
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (; ; ) {
-    try {
-      fs2.mkdirSync(lock);
-      break;
-    } catch (e) {
-      if (e?.code !== "EEXIST") throw e;
-      try {
-        if (Date.now() - fs2.statSync(lock).mtimeMs > LOCK_STALE_MS) {
-          fs2.rmSync(lock, { recursive: true, force: true });
-          continue;
-        }
-      } catch (statError) {
-        if (statError?.code === "ENOENT") continue;
-        throw statError;
-      }
-      if (Date.now() >= deadline) throw new Error(`timed out acquiring state lock: ${lock}`);
-      Atomics.wait(WAITER, 0, 0, LOCK_RETRY_MS);
-    }
-  }
-  try {
-    return fn();
-  } finally {
-    fs2.rmSync(lock, { recursive: true, force: true });
-  }
-}
-var cursorsFile = (dir) => path2.join(dir, "writeback-state.json");
-var sessionsFile = (dir) => path2.join(dir, "session-state.json");
-function normalizeSessionState(value = {}) {
-  const state = {
-    completedTurns: Number.isInteger(value.completedTurns) ? value.completedTurns : 0,
-    lastDreamTurn: Number.isInteger(value.lastDreamTurn) ? value.lastDreamTurn : 0
-  };
-  if (typeof value.dreamId === "string" && value.dreamId) state.dreamId = value.dreamId;
-  return state;
-}
-function getCursor(dir, sessionId) {
-  const n = readJson(cursorsFile(dir))[sessionId];
-  return Number.isInteger(n) ? n : 0;
-}
-function setCursor(dir, sessionId, n) {
-  withStateLock(dir, () => {
-    const all = readJson(cursorsFile(dir));
-    all[sessionId] = n;
-    writeJson(cursorsFile(dir), all);
-  });
-}
-function updateSessionState(dir, sessionId, patch) {
-  return withStateLock(dir, () => {
-    const all = readJson(sessionsFile(dir));
-    const next = normalizeSessionState({
-      ...normalizeSessionState(all[sessionId]),
-      ...patch
-    });
-    all[sessionId] = next;
-    writeJson(sessionsFile(dir), all);
-    return next;
-  });
-}
-
 // src/hooks/writeback.mjs
-async function runWriteback(input, { client, config, logger = makeLogger(), stateDir: stateDir2 }) {
-  if (!config.writebackEnabled) return;
-  const dir = stateDir2 ?? stateDir();
-  const sessionId = String(input.session_id ?? "").trim() || "__default__";
+var SAFE_WRITEBACK_FAILURE = /* @__PURE__ */ Symbol("safeWritebackFailure");
+var MAX_DRAIN_BATCHES = 8;
+var MAX_DRAIN_ADMISSION_MS = 2e4;
+function safeWritebackFailure(category = "unknown") {
+  const safeCategory = isSafeErrorCategory(category) ? category : "unknown";
+  const error = new Error(`safe writeback failed: ${safeCategory}`);
+  error.name = "SafeWritebackError";
+  error.category = safeCategory;
+  error[SAFE_WRITEBACK_FAILURE] = true;
+  return error;
+}
+function sanitizedWritebackFailure(error) {
+  return error?.[SAFE_WRITEBACK_FAILURE] === true ? error : safeWritebackFailure();
+}
+async function queueAutomaticDream({
+  client,
+  config,
+  logger,
+  dir,
+  sessionId,
+  scope,
+  targetTurn,
+  legacyTranscriptEpoch
+}) {
+  const taskType = config.dream?.taskType ?? "memory";
+  return runSessionDreams({
+    client,
+    config,
+    logger,
+    dir,
+    sessionId,
+    scope,
+    taskType,
+    targetTurn,
+    leaseTtlMs: config.writeback.claimTtlMs,
+    ...legacyTranscriptEpoch === void 0 ? {} : { legacyTranscriptEpoch }
+  });
+}
+async function runLegacyWriteback(input, {
+  client,
+  config,
+  logger,
+  dir,
+  sessionId,
+  readTranscript
+}) {
+  const taskType = config.dream?.taskType ?? "memory";
+  const { cursor, legacyTranscriptEpoch } = recoverLegacySessionReset(dir, sessionId);
   let jsonl = "";
   try {
-    jsonl = fs3.readFileSync(input.transcript_path, "utf8");
+    jsonl = readTranscript(input.transcript_path);
   } catch (e) {
     logger.warn(`cannot read transcript: ${e?.message || e}`);
     return;
   }
-  const cursor = getCursor(dir, sessionId);
+  const checkpointCursor = (nextCursor, expectedEpoch = legacyTranscriptEpoch) => checkpointLegacyWritebackCursor(dir, sessionId, {
+    legacyTranscriptEpoch: expectedEpoch,
+    cursor: nextCursor
+  }).status === "updated";
   const turnOptions = { lastAssistantMessage: input.last_assistant_message };
   const { messages, messageCursors, newCursor, reset } = readNewCompletedTurns(jsonl, cursor, turnOptions);
   if (reset) {
-    setCursor(dir, sessionId, newCursor);
+    const rebased = rebaseLegacySessionDreamProgress(dir, sessionId, {
+      taskType,
+      completedTurns: countCompletedTurns(jsonl, turnOptions),
+      expectedLegacyTranscriptEpoch: legacyTranscriptEpoch,
+      expectedCursor: cursor,
+      resetCursor: newCursor
+    });
+    if (rebased.status !== "rebased") return;
+    finalizeLegacySessionReset(dir, sessionId, {
+      legacyTranscriptEpoch: rebased.legacyTranscriptEpoch
+    });
     return;
   }
   if (!messages.length) {
-    setCursor(dir, sessionId, newCursor);
+    checkpointCursor(newCursor);
     return;
   }
   await ensureMemoryStore(client, config);
@@ -2321,19 +5328,332 @@ async function runWriteback(input, { client, config, logger = makeLogger(), stat
   for (const batch of batches) {
     await addMemories(client, config, { messages: batch, scope, sync: false });
     completedMessages += batch.length;
-    setCursor(dir, sessionId, messageCursors[completedMessages - 1]);
+    if (!checkpointCursor(messageCursors[completedMessages - 1])) return;
   }
-  setCursor(dir, sessionId, newCursor);
+  if (!checkpointCursor(newCursor)) return;
   const completedTurns = countCompletedTurns(jsonl, turnOptions);
-  const sessionState = updateSessionState(dir, sessionId, { completedTurns });
-  if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
-  const result = await runDream(client, config, { scopes: [scope], wait: false });
-  updateSessionState(dir, sessionId, {
-    completedTurns,
-    lastDreamTurn: completedTurns,
-    dreamId: result?.dreamId
+  const committed = commitLegacySessionCompletedTurns(dir, sessionId, {
+    legacyTranscriptEpoch,
+    completedTurns
   });
-  logger.debug(`session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${completedTurns}`);
+  if (committed.status !== "updated") return;
+  const sessionState = getSessionState(dir, sessionId, taskType);
+  if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
+  await queueAutomaticDream({
+    client,
+    config,
+    logger,
+    dir,
+    sessionId,
+    scope,
+    targetTurn: sessionState.completedTurns,
+    legacyTranscriptEpoch
+  });
+}
+function pendingLimits(config) {
+  return {
+    pendingMaxRecords: config.writeback.pendingMaxRecords,
+    pendingMaxBytes: config.writeback.pendingMaxBytes
+  };
+}
+function resolvedWriteMetadata(schema, metadata) {
+  const output = /* @__PURE__ */ Object.create(null);
+  for (const key of Object.keys(schema ?? {})) {
+    if (metadata != null && Object.hasOwn(metadata, key)) output[key] = metadata[key];
+  }
+  return output;
+}
+function renewOwnedRecords(dir, sessionId, claimId, recordIds) {
+  try {
+    return renewClaim(dir, sessionId, {
+      claimId,
+      recordIds,
+      now: Date.now()
+    }).status === "renewed";
+  } catch {
+    return false;
+  }
+}
+async function uploadClaimedBatch({
+  client,
+  config,
+  dir,
+  sessionId,
+  claimId,
+  recordIds,
+  batch,
+  scope,
+  metadata
+}) {
+  if (!renewOwnedRecords(dir, sessionId, claimId, recordIds)) return { status: "lost" };
+  let ownershipLost = false;
+  const heartbeatMs = Math.max(1, Math.min(1e3, Math.floor(config.writeback.claimTtlMs / 3)));
+  const heartbeat = setInterval(() => {
+    if (!renewOwnedRecords(dir, sessionId, claimId, recordIds)) ownershipLost = true;
+  }, heartbeatMs);
+  heartbeat.unref?.();
+  try {
+    await addMemoryBatch(client, config, {
+      messages: batch.messages,
+      scope,
+      metadata,
+      sync: false
+    });
+  } finally {
+    clearInterval(heartbeat);
+  }
+  if (ownershipLost || !renewOwnedRecords(dir, sessionId, claimId, recordIds)) {
+    return { status: "lost" };
+  }
+  return { status: "uploaded" };
+}
+function consumeBatchRecords(remainingMessages, messageOwners, messageIds) {
+  for (const messageId of messageIds) {
+    const recordId = messageOwners.get(messageId);
+    if (!recordId || !remainingMessages.has(recordId)) continue;
+    const remaining = remainingMessages.get(recordId) - 1;
+    if (remaining === 0) remainingMessages.delete(recordId);
+    else remainingMessages.set(recordId, remaining);
+  }
+}
+function logDeferredDrain(logger, result) {
+  if (result.status === "budget") {
+    logger.warn("safe writeback drain deferred: budget reached");
+  } else if (result.status === "ownership_lost") {
+    logger.warn("safe writeback drain deferred: claim ownership lost");
+  }
+}
+async function flushSafeQueue({ client, config, dir, sessionId, scope }) {
+  const session = getCaptureSession(dir, sessionId);
+  const schema = config.writeback.dynamicMetadata ?? {};
+  if (!requiredMetadataReady(session, schema)) {
+    return { status: "metadata", uploadedRecords: session.uploadedRecords };
+  }
+  const claimId = randomUUID4();
+  const admissionDeadline = Date.now() + MAX_DRAIN_ADMISSION_MS;
+  let completedBatches = 0;
+  let uploadedRecords = session.uploadedRecords;
+  try {
+    for (; ; ) {
+      const claim = claimRecords(dir, sessionId, {
+        claimId,
+        now: Date.now(),
+        claimTtlMs: config.writeback.claimTtlMs
+      });
+      if (claim.status === "empty") return { status: "empty", uploadedRecords };
+      if (claim.status === "blocked") return { status: "blocked", uploadedRecords };
+      if (completedBatches >= MAX_DRAIN_BATCHES || Date.now() >= admissionDeadline) {
+        releaseClaim(dir, sessionId, claimId);
+        return { status: "budget", uploadedRecords };
+      }
+      const metadata = resolvedWriteMetadata(schema, claim.metadata);
+      const remainingMessages = new Map(
+        claim.records.map((record) => [record.id, record.messages.length])
+      );
+      const messageOwners = new Map(claim.records.flatMap((record) => record.messages.map((message) => [message.messageId, record.id])));
+      for (const batch of batchCapturedRecords(claim.records)) {
+        if (completedBatches >= MAX_DRAIN_BATCHES || Date.now() >= admissionDeadline) {
+          releaseClaim(dir, sessionId, claimId);
+          return { status: "budget", uploadedRecords };
+        }
+        const ownedRecordIds = [...remainingMessages.keys()];
+        const uploaded = await uploadClaimedBatch({
+          client,
+          config,
+          dir,
+          sessionId,
+          claimId,
+          recordIds: ownedRecordIds,
+          batch,
+          scope,
+          metadata
+        });
+        if (uploaded.status === "lost") {
+          releaseClaim(dir, sessionId, claimId);
+          return { status: "ownership_lost", uploadedRecords };
+        }
+        const acknowledged = acknowledgeMessages(
+          dir,
+          sessionId,
+          claimId,
+          batch.messageIds
+        );
+        uploadedRecords = acknowledged.uploadedRecords;
+        completedBatches += 1;
+        consumeBatchRecords(remainingMessages, messageOwners, batch.messageIds);
+      }
+    }
+  } catch (error) {
+    releaseClaim(dir, sessionId, claimId, error);
+    throw safeWritebackFailure(getCaptureSession(dir, sessionId).lastError);
+  }
+}
+async function runSafeWriteback(input, { client, config, logger, dir, sessionId }) {
+  const taskType = config.dream?.taskType ?? "memory";
+  const session = getCaptureSession(dir, sessionId);
+  const finalOutput = String(input.last_assistant_message ?? "");
+  if (!finalOutput.trim()) {
+    logger.warn("safe writeback skipped: missing trusted final assistant output");
+    return;
+  }
+  const needsPrompt = config.writeback.mode === "conversation";
+  const prompt = session.prompt?.content ?? "";
+  const pairedPrompt = session.prompt != null && prompt === "" && session.prompt.sequence <= session.lastCapturedSequence;
+  if (needsPrompt && !prompt.trim() && !pairedPrompt) {
+    logger.warn("safe writeback skipped: missing trusted user prompt");
+    return;
+  }
+  const limits = pendingLimits(config);
+  const schema = config.writeback.dynamicMetadata ?? {};
+  let enqueueCurrent;
+  if (pairedPrompt) {
+    enqueueCurrent = () => ({ accepted: true, duplicate: true });
+  } else if (session.prompt == null) {
+    const capturedAt = Date.now();
+    enqueueCurrent = () => enqueueStandaloneOutput(
+      dir,
+      sessionId,
+      finalOutput,
+      limits,
+      { capturedAt, metadataSchema: schema }
+    );
+  } else {
+    const record = buildCapturedRecord({
+      sessionId,
+      sequence: session.prompt.sequence,
+      mode: config.writeback.mode,
+      prompt,
+      finalOutput
+    });
+    if (!record) {
+      logger.warn("safe writeback skipped: invalid trusted capture");
+      return;
+    }
+    enqueueCurrent = () => enqueueRecord(
+      dir,
+      sessionId,
+      record,
+      limits,
+      { metadataSchema: schema }
+    );
+  }
+  let queued = enqueueCurrent();
+  if (!queued.accepted) {
+    const pending2 = getCaptureSession(dir, sessionId);
+    if (requiredMetadataReady(pending2, schema)) {
+      const recoveryScope = writeScope(config, { sessionId });
+      try {
+        await ensureMemoryStore(client, config);
+        const recovery = await flushSafeQueue({
+          client,
+          config,
+          dir,
+          sessionId,
+          scope: recoveryScope
+        });
+        logDeferredDrain(logger, recovery);
+      } catch (error) {
+        const safeError = sanitizedWritebackFailure(error);
+        queued = enqueueCurrent();
+        if (queued.accepted) logger.warn(safeError.message);
+        else {
+          logger.warn(
+            `safe writeback capture paused: writeback failed: ${safeError.category}`
+          );
+        }
+        throw safeError;
+      }
+      queued = enqueueCurrent();
+    }
+    if (!queued.accepted) {
+      logger.warn(`safe writeback capture paused: ${queued.reason}`);
+      return;
+    }
+  }
+  const pending = getCaptureSession(dir, sessionId);
+  if (!requiredMetadataReady(pending, schema)) return;
+  const scope = writeScope(config, { sessionId });
+  let uploadedRecords;
+  if (queued.duplicate && pending.queue.length === 0) {
+    uploadedRecords = pending.uploadedRecords;
+  } else {
+    try {
+      await ensureMemoryStore(client, config);
+      const drained = await flushSafeQueue({
+        client,
+        config,
+        dir,
+        sessionId,
+        scope
+      });
+      ({ uploadedRecords } = drained);
+      logDeferredDrain(logger, drained);
+    } catch (error) {
+      const safeError = sanitizedWritebackFailure(error);
+      logger.warn(safeError.message);
+      throw safeError;
+    }
+  }
+  const sessionState = advanceSessionCompletedTurns(
+    dir,
+    sessionId,
+    uploadedRecords,
+    taskType
+  );
+  if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, sessionState.completedTurns)) return;
+  try {
+    await queueAutomaticDream({
+      client,
+      config,
+      logger,
+      dir,
+      sessionId,
+      scope,
+      targetTurn: sessionState.completedTurns
+    });
+  } catch (error) {
+    if (isCategorizedError(error, "dream failed")) {
+      logger.warn(error.message);
+      throw error;
+    }
+    const safeError = sanitizedWritebackFailure(error);
+    logger.warn(safeError.message);
+    throw safeError;
+  }
+}
+async function runWriteback(input, {
+  client,
+  config,
+  logger = makeLogger(),
+  stateDir: stateDir2,
+  readTranscript = (file) => fs3.readFileSync(file, "utf8")
+}) {
+  if (!config.writebackEnabled) return;
+  const dir = stateDir2 ?? stateDir();
+  const rawSessionId = String(input.session_id ?? "").trim();
+  const mode = config.writeback?.mode ?? "legacy_transcript";
+  if (mode === "legacy_transcript") {
+    const sessionId = rawSessionId || "__default__";
+    return runLegacyWriteback(input, {
+      client,
+      config,
+      logger,
+      dir,
+      sessionId,
+      readTranscript
+    });
+  }
+  if (!rawSessionId) {
+    logger.warn("safe writeback skipped: missing session_id");
+    return;
+  }
+  return runSafeWriteback(input, {
+    client,
+    config,
+    logger,
+    dir,
+    sessionId: rawSessionId
+  });
 }
 function readStdin() {
   return new Promise((resolve) => {
@@ -2354,8 +5674,8 @@ async function main() {
     }
     const client = await createClient(config);
     await runWriteback(input, { client, config, logger });
-  } catch (e) {
-    logger.warn(`writeback failed: ${e?.message || e}`);
+  } catch {
+    logger.warn("writeback failed");
   }
 }
 if (import.meta.url === `file://${process.argv[1]}`) main();
