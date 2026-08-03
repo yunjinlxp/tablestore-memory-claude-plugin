@@ -7,8 +7,16 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runWriteback } from "../src/hooks/writeback.mjs";
+import { runConsolidate } from "../src/hooks/consolidate.mjs";
+import { runSessionDreams } from "../src/core/session-dream.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
-import { getCursor, getSessionState, updateSessionState } from "../src/core/state.mjs";
+import {
+  advanceSessionCompletedTurns,
+  claimSessionDream,
+  getCursor,
+  getSessionState,
+  updateSessionState,
+} from "../src/core/state.mjs";
 import {
   claimRecords,
   getCaptureSession,
@@ -743,6 +751,7 @@ test("concurrent duplicate Stops reserve one Dream boundary before remote creati
 
   const dreamConfig = {
     ...seedConfig,
+    writeback: { ...seedConfig.writeback, claimTtlMs: 30 },
     dream: { enabled: true, applyMode: "safe_auto", confidence: 0.9 },
   };
   const firstRun = runWriteback(lastStop, {
@@ -753,6 +762,12 @@ test("concurrent duplicate Stops reserve one Dream boundary before remote creati
     await firstRun.catch(() => {});
   });
   await firstDreamStarted.promise;
+  const firstClaimedAt = getSessionState(dir, "s1").dreamLease.claimedAt;
+  await waitUntil(
+    () => Date.now() - firstClaimedAt >= dreamConfig.writeback.claimTtlMs + 10,
+    "Dream lease TTL did not elapse",
+  );
+  assert.ok(getSessionState(dir, "s1").dreamLease.claimedAt > firstClaimedAt);
   await runWriteback(lastStop, { client, config: dreamConfig, stateDir: dir });
 
   assert.equal(
@@ -762,6 +777,114 @@ test("concurrent duplicate Stops reserve one Dream boundary before remote creati
   releaseFirstDream.resolve();
   await firstRun;
   assert.equal(getSessionState(dir, "s1").lastDreamTurn, 20);
+});
+
+test("a SessionEnd owner drains a higher Stop target without a future hook", async (t) => {
+  const dir = tmp(t);
+  const firstDreamStarted = deferred();
+  const releaseFirstDream = deferred();
+  let dreamAttempt = 0;
+  const client = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: {},
+    createMemoryDreamTask: async () => {
+      dreamAttempt += 1;
+      if (dreamAttempt === 1) {
+        firstDreamStarted.resolve();
+        await releaseFirstDream.promise;
+      }
+      return { dreamId: `dream-${dreamAttempt}`, status: "queued" };
+    },
+  });
+  const seedConfig = safeConfig("assistant_output");
+  for (let turn = 1; turn <= 39; turn += 1) {
+    registerPrompt(dir, "s1", `u${turn}`);
+    await runWriteback(
+      { session_id: "s1", last_assistant_message: `a${turn}` },
+      { client, config: seedConfig, stateDir: dir },
+    );
+  }
+  updateSessionState(dir, "s1", { lastDreamTurn: 20 });
+  const dreamConfig = {
+    ...seedConfig,
+    dream: { enabled: true, applyMode: "safe_auto", confidence: 0.9 },
+  };
+
+  const sessionEnd = runConsolidate(
+    { session_id: "s1" },
+    { client, config: dreamConfig, stateDir: dir },
+  );
+  t.after(async () => {
+    releaseFirstDream.resolve();
+    await sessionEnd.catch(() => {});
+  });
+  await firstDreamStarted.promise;
+  registerPrompt(dir, "s1", "u40");
+  await runWriteback(
+    { session_id: "s1", last_assistant_message: "a40" },
+    { client, config: dreamConfig, stateDir: dir },
+  );
+  assert.deepEqual(getSessionState(dir, "s1").dreamPendingTargets, { memory: 40 });
+
+  releaseFirstDream.resolve();
+  await sessionEnd;
+
+  assert.equal(
+    client.calls.filter((call) => call.name === "createMemoryDreamTask").length,
+    2,
+  );
+  assert.equal(getSessionState(dir, "s1").lastDreamTurn, 40);
+  assert.equal(Object.hasOwn(getSessionState(dir, "s1"), "dreamLease"), false);
+  assert.equal(Object.hasOwn(getSessionState(dir, "s1"), "dreamPendingTargets"), false);
+});
+
+test("the Dream continuation budget leaves a higher target durable and unclaimed", async (t) => {
+  const dir = tmp(t);
+  advanceSessionCompletedTurns(dir, "s1", 1);
+  const cfg = {
+    ...safeConfig("assistant_output"),
+    dream: { enabled: true, applyMode: "safe_auto", confidence: 0.9 },
+  };
+  let dreamAttempt = 0;
+  const client = makeFakeClient({
+    createMemoryDreamTask: () => {
+      dreamAttempt += 1;
+      const higherTarget = dreamAttempt + 1;
+      advanceSessionCompletedTurns(dir, "s1", higherTarget);
+      assert.deepEqual(claimSessionDream(dir, "s1", {
+        taskType: "memory",
+        ownerId: `blocked-${higherTarget}`,
+        targetTurn: higherTarget,
+        now: Date.now(),
+        leaseTtlMs: cfg.writeback.claimTtlMs,
+      }), {
+        status: "blocked",
+        targetTurn: dreamAttempt,
+        pendingTarget: higherTarget,
+      });
+      return { dreamId: `dream-${dreamAttempt}`, status: "queued" };
+    },
+  });
+
+  const result = await runSessionDreams({
+    client,
+    config: cfg,
+    logger: recordingLogger(),
+    dir,
+    sessionId: "s1",
+    scope: { appId: "a", tenantId: "t", agentId: "g", runId: "s1" },
+    targetTurn: 1,
+    leaseTtlMs: cfg.writeback.claimTtlMs,
+  });
+
+  assert.deepEqual(result, { status: "budget", targetTurn: 5 });
+  assert.equal(client.calls.filter((call) => call.name === "createMemoryDreamTask").length, 4);
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 5,
+    lastDreamTurn: 4,
+    dreamId: "dream-4",
+    dreamPendingTargets: { memory: 5 },
+  });
 });
 
 test("the active drain owner uploads records enqueued behind its live claim", async (t) => {

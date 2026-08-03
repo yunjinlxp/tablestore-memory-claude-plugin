@@ -172,12 +172,14 @@ test("session Dream leases are atomic, expirable, retryable, and owner-committed
     ownerId: "owner-1",
     targetTurn: 20,
     dreamId: "stale-dream",
+    now: 1160,
   }), { status: "lost" });
   assert.deepEqual(complete(dir, "s1", {
     taskType: "memory",
     ownerId: "owner-2",
     targetTurn: 20,
     dreamId: "d20",
+    now: 1160,
   }), { status: "committed", lastDreamTurn: 20 });
   assert.deepEqual(getSessionState(dir, "s1"), {
     completedTurns: 20,
@@ -209,9 +211,108 @@ test("session Dream leases are atomic, expirable, retryable, and owner-committed
     taskType: "memory",
     ownerId: "owner-3",
     targetTurn: 40,
-  }), { status: "released" });
+  }), { status: "released", pendingTarget: 40 });
   assert.equal(getSessionState(dir, "s1").lastDreamTurn, 20);
   assert.equal(Object.hasOwn(getSessionState(dir, "s1"), "dreamLease"), false);
+  assert.deepEqual(getSessionState(dir, "s1").dreamPendingTargets, { memory: 40 });
+});
+
+test("higher Dream targets coalesce, transfer to the owner, and survive release", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  updateSessionState(dir, "s1", { completedTurns: 41, lastDreamTurn: 20 });
+
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-39",
+    targetTurn: 39,
+    now: 1000,
+    leaseTtlMs: 100,
+  }), { status: "claimed", targetTurn: 39 });
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "blocked-40",
+    targetTurn: 40,
+    now: 1010,
+    leaseTtlMs: 100,
+  }), { status: "blocked", targetTurn: 39, pendingTarget: 40 });
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "blocked-41",
+    targetTurn: 41,
+    now: 1020,
+    leaseTtlMs: 100,
+  }), { status: "blocked", targetTurn: 39, pendingTarget: 41 });
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "blocked-lower",
+    targetTurn: 40,
+    now: 1030,
+    leaseTtlMs: 100,
+  }), { status: "blocked", targetTurn: 39, pendingTarget: 41 });
+  assert.deepEqual(getSessionState(dir, "s1").dreamPendingTargets, { memory: 41 });
+
+  assert.deepEqual(stateModule.completeSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-39",
+    targetTurn: 39,
+    dreamId: "d39",
+    now: 1040,
+  }), { status: "continued", lastDreamTurn: 39, targetTurn: 41 });
+  assert.deepEqual(getSessionState(dir, "s1").dreamLease, {
+    taskType: "memory",
+    ownerId: "owner-39",
+    targetTurn: 41,
+    claimedAt: 1040,
+  });
+  assert.equal(Object.hasOwn(getSessionState(dir, "s1"), "dreamPendingTargets"), false);
+
+  assert.deepEqual(stateModule.renewSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "stale-owner",
+    targetTurn: 41,
+    now: 1050,
+  }), { status: "lost" });
+  assert.deepEqual(stateModule.renewSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-39",
+    targetTurn: 41,
+    now: 1050,
+  }), { status: "renewed" });
+  assert.equal(getSessionState(dir, "s1").dreamLease.claimedAt, 1050);
+
+  assert.deepEqual(stateModule.releaseSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-39",
+    targetTurn: 41,
+  }), { status: "released", pendingTarget: 41 });
+  assert.deepEqual(getSessionState(dir, "s1").dreamPendingTargets, { memory: 41 });
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-41",
+    targetTurn: 40,
+    now: 1060,
+    leaseTtlMs: 100,
+  }), { status: "claimed", targetTurn: 41 });
+  assert.deepEqual(stateModule.completeSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-39",
+    targetTurn: 41,
+    dreamId: "stale",
+    now: 1070,
+  }), { status: "lost" });
+  assert.deepEqual(stateModule.completeSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "owner-41",
+    targetTurn: 41,
+    dreamId: "d41",
+    now: 1070,
+  }), { status: "committed", lastDreamTurn: 41 });
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 41,
+    lastDreamTurn: 41,
+    dreamId: "d41",
+  });
 });
 
 test("session Dream lease arguments and persisted schema are strict and atomic", (t) => {
@@ -244,12 +345,84 @@ test("session Dream lease arguments and persisted schema are strict and atomic",
   assert.throws(() => getSessionState(dir, "s1"), /Dream lease/i);
 });
 
+test("persisted Dream pending targets reject unsafe, future, and unknown task keys", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  updateSessionState(dir, "s1", { completedTurns: 20 });
+  const file = path.join(dir, "session-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  const invalidTargets = [
+    { memory: Number.MAX_SAFE_INTEGER + 1 },
+    { memory: 21 },
+    { memory: 20, profile: 20 },
+    JSON.parse('{"__proto__":20}'),
+    { constructor: 20 },
+    { toString: 20 },
+  ];
+
+  for (const dreamPendingTargets of invalidTargets) {
+    assert.throws(
+      () => updateSessionState(dir, "s1", { dreamPendingTargets }),
+      /Dream pending|Dream target|completed turns/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+});
+
 test("separate keys do not collide", () => {
   const dir = tmp();
   setCursor(dir, "s1", 1);
   setCursor(dir, "s2", 2);
   assert.equal(getCursor(dir, "s1"), 1);
   assert.equal(getCursor(dir, "s2"), 2);
+});
+
+test("cursor, Dream, and session maps preserve prototype-named own keys", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const keys = ["__proto__", "constructor", "toString"];
+
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index];
+    const turn = index + 1;
+    assert.equal(getDreamWatermark(dir, key), null);
+    setCursor(dir, key, turn);
+    setDreamWatermark(dir, key, { lastRunAt: turn, dreamId: `legacy-${turn}` });
+    updateSessionState(dir, key, { completedTurns: turn });
+    stateModule.advanceSessionCompletedTurns(dir, key, turn + 1);
+    assert.deepEqual(stateModule.claimSessionDream(dir, key, {
+      taskType: "memory",
+      ownerId: `owner-${turn}`,
+      targetTurn: turn + 1,
+      now: 1000 + turn,
+      leaseTtlMs: 100,
+    }), { status: "claimed", targetTurn: turn + 1 });
+    assert.deepEqual(stateModule.completeSessionDream(dir, key, {
+      taskType: "memory",
+      ownerId: `owner-${turn}`,
+      targetTurn: turn + 1,
+      dreamId: `dream-${turn}`,
+      now: 1100 + turn,
+    }), { status: "committed", lastDreamTurn: turn + 1 });
+
+    assert.equal(getCursor(dir, key), turn);
+    assert.deepEqual(getDreamWatermark(dir, key), {
+      lastRunAt: turn,
+      dreamId: `legacy-${turn}`,
+    });
+    assert.deepEqual(getSessionState(dir, key), {
+      completedTurns: turn + 1,
+      lastDreamTurn: turn + 1,
+      dreamId: `dream-${turn}`,
+    });
+  }
+
+  for (const filename of ["writeback-state.json", "dream-state.json", "session-state.json"]) {
+    const persisted = JSON.parse(fs.readFileSync(path.join(dir, filename), "utf8"));
+    for (const key of keys) assert.equal(Object.hasOwn(persisted, key), true);
+  }
+  assert.equal(Object.prototype.completedTurns, undefined);
+  assert.equal(Object.prototype.lastRunAt, undefined);
 });
 
 test("recovers a stale state lock left by a terminated process", () => {
@@ -280,11 +453,93 @@ test("state locks persist private owner identity", (t) => {
   });
   assert.equal(owner.pid, process.pid);
   assert.match(owner.nonce, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.ok(Number.isSafeInteger(owner.createdAt));
+  assert.ok(owner.createdAt >= 0);
   if (process.platform === "linux") {
     assert.match(owner.processStartIdentity, /^linux:[0-9a-f-]{16,}:[0-9]+$/i);
+  } else if (["darwin", "freebsd", "openbsd", "netbsd", "dragonfly"].includes(process.platform)) {
+    assert.match(owner.processStartIdentity, /^(ps:[a-z]+:[0-9a-f]{64}|fallback:[a-z0-9._-]+)$/i);
+  } else if (process.platform === "win32") {
+    assert.match(owner.processStartIdentity, /^(windows:[0-9a-f]{64}|fallback:win32)$/i);
   } else {
-    assert.match(owner.processStartIdentity, /^pid-only:/);
+    assert.match(owner.processStartIdentity, /^fallback:/);
   }
+});
+
+test("process-start liveness detects PID reuse and bounds provider failure", () => {
+  const evaluate = stateModule.evaluateLockOwnerLiveness;
+  assert.equal(typeof evaluate, "function");
+  const owner = {
+    pid: 42,
+    nonce: "00000000-0000-4000-8000-000000000042",
+    processStartIdentity: `ps:darwin:${"a".repeat(64)}`,
+    createdAt: 1000,
+  };
+  const exists = () => true;
+
+  assert.equal(evaluate(owner, {
+    now: 2000,
+    processExists: exists,
+    resolveProcessStartIdentity: () => owner.processStartIdentity,
+  }), true);
+  assert.equal(evaluate(owner, {
+    now: 2000,
+    processExists: exists,
+    resolveProcessStartIdentity: () => `ps:darwin:${"b".repeat(64)}`,
+  }), false);
+  assert.equal(evaluate(owner, {
+    now: owner.createdAt + 4 * 60 * 1000,
+    processExists: exists,
+    resolveProcessStartIdentity: () => null,
+  }), true);
+  assert.equal(evaluate(owner, {
+    now: owner.createdAt + 6 * 60 * 1000,
+    processExists: exists,
+    resolveProcessStartIdentity: () => null,
+  }), false);
+  assert.equal(evaluate({
+    ...owner,
+    processStartIdentity: "fallback:darwin",
+  }, {
+    now: owner.createdAt + 4 * 60 * 1000,
+    processExists: exists,
+    resolveProcessStartIdentity: () => owner.processStartIdentity,
+  }), true);
+  assert.equal(evaluate({
+    ...owner,
+    processStartIdentity: "fallback:darwin",
+  }, {
+    now: owner.createdAt + 6 * 60 * 1000,
+    processExists: exists,
+    resolveProcessStartIdentity: () => owner.processStartIdentity,
+  }), false);
+  assert.equal(evaluate(owner, {
+    now: 2000,
+    processExists: () => false,
+    resolveProcessStartIdentity: () => owner.processStartIdentity,
+  }), false);
+});
+
+test("BSD process-start identities are stable across contender timezones", {
+  skip: !["linux", "darwin", "freebsd", "openbsd", "netbsd", "dragonfly"]
+    .includes(process.platform),
+}, (t) => {
+  const identity = stateModule.psProcessStartIdentity;
+  assert.equal(typeof identity, "function");
+  const hadTimezone = Object.hasOwn(process.env, "TZ");
+  const originalTimezone = process.env.TZ;
+  t.after(() => {
+    if (hadTimezone) process.env.TZ = originalTimezone;
+    else delete process.env.TZ;
+  });
+
+  process.env.TZ = "UTC";
+  const utc = identity(process.pid, "darwin");
+  process.env.TZ = "Asia/Shanghai";
+  const shanghai = identity(process.pid, "darwin");
+
+  assert.equal(shanghai, utc);
+  assert.match(utc, /^ps:darwin:[0-9a-f]{64}$/);
 });
 
 test("a reused live PID with a different Linux start identity is reclaimed", {

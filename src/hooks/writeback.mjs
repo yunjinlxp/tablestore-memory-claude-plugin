@@ -18,7 +18,8 @@ import {
   releaseClaim,
   requiredMetadataReady,
 } from "../core/capture-state.mjs";
-import { runDream, shouldRunTurnDream } from "../core/dream.mjs";
+import { shouldRunTurnDream } from "../core/dream.mjs";
+import { runSessionDreams } from "../core/session-dream.mjs";
 import { countCompletedTurns, readNewCompletedTurns } from "../core/transcript.mjs";
 import {
   stateDir as defaultStateDir,
@@ -26,9 +27,6 @@ import {
   setCursor,
   updateSessionState,
   advanceSessionCompletedTurns,
-  claimSessionDream,
-  releaseSessionDream,
-  completeSessionDream,
 } from "../core/state.mjs";
 
 const SAFE_WRITEBACK_FAILURE = Symbol("safeWritebackFailure");
@@ -58,38 +56,16 @@ async function queueAutomaticDream({
   scope,
   targetTurn,
 }) {
-  const taskType = "memory";
-  const ownerId = randomUUID();
-  const reservation = claimSessionDream(dir, sessionId, {
-    taskType,
-    ownerId,
+  return runSessionDreams({
+    client,
+    config,
+    logger,
+    dir,
+    sessionId,
+    scope,
     targetTurn,
-    now: Date.now(),
     leaseTtlMs: config.writeback.claimTtlMs,
   });
-  if (reservation.status !== "claimed") return reservation;
-
-  let result;
-  try {
-    result = await runDream(client, config, { scopes: [scope], wait: false });
-  } catch (error) {
-    try {
-      releaseSessionDream(dir, sessionId, { taskType, ownerId, targetTurn });
-    } catch { /* The original remote failure remains the useful error. */ }
-    throw error;
-  }
-  const committed = completeSessionDream(dir, sessionId, {
-    taskType,
-    ownerId,
-    targetTurn,
-    dreamId: result?.dreamId,
-  });
-  if (committed.status === "committed") {
-    logger.debug(
-      `session dream queued dreamId=${result?.dreamId} session=${sessionId} turns=${targetTurn}`,
-    );
-  }
-  return committed;
 }
 
 async function runLegacyWriteback(input, { client, config, logger, dir, sessionId }) {
