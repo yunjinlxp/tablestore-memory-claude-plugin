@@ -491,6 +491,133 @@ test("enqueue rejects malformed records and limits atomically without stringifyi
   assert.deepEqual(getCaptureSession(dir, "s1").queue.map(({ id }) => id), ["s1:1"]);
 });
 
+test("enqueue rejects operational, unknown, accessor, and serialization-hook fields atomically", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  const candidate = () => record("s1:2");
+
+  const claimed = { ...candidate(), claimId: "caller-claim", claimedAt: 10 };
+  const claimIdOnly = { ...candidate(), claimId: "caller-claim" };
+  const unknownRecord = { ...candidate(), extra: "must not persist" };
+  const recordToJson = { ...candidate(), toJSON: () => ({ attacker: true }) };
+  const accessorRecord = candidate();
+  Object.defineProperty(accessorRecord, "id", {
+    get: () => "s1:2",
+    enumerable: true,
+  });
+  const unknownMessage = candidate();
+  unknownMessage.messages[0].extra = "must not persist";
+  const messageToJson = candidate();
+  messageToJson.messages[0].toJSON = () => ({ attacker: true });
+  const accessorMessage = candidate();
+  Object.defineProperty(accessorMessage.messages[0], "content", {
+    get: () => "accessor content",
+    enumerable: true,
+  });
+  const accessorMetadata = candidate();
+  accessorMetadata.messages[0].metadata = {};
+  Object.defineProperty(accessorMetadata.messages[0].metadata, "key", {
+    get: () => "accessor value",
+    enumerable: true,
+  });
+
+  for (const invalidRecord of [
+    claimed,
+    claimIdOnly,
+    unknownRecord,
+    recordToJson,
+    accessorRecord,
+    unknownMessage,
+    messageToJson,
+    accessorMessage,
+    accessorMetadata,
+  ]) {
+    fs.writeFileSync(file, before);
+    assert.throws(() => enqueueRecord(dir, "s1", invalidRecord, limits));
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+});
+
+test("enqueue canonicalizes null-prototype records and prototype-named metadata", (t) => {
+  const dir = tmp(t);
+  const metadata = Object.create(null);
+  metadata.__proto__ = "safe";
+  const message = Object.assign(Object.create(null), {
+    role: "assistant",
+    content: "answer",
+    messageId: "m1",
+    metadata,
+  });
+  const input = Object.assign(Object.create(null), {
+    id: "s1:1",
+    sequence: 1,
+    mode: "assistant_output",
+    capturedAt: 10,
+    messages: [message],
+  });
+
+  enqueueRecord(dir, "s1", input, limits);
+  input.id = "caller-mutated";
+  message.content = "caller-mutated";
+  metadata.__proto__ = "caller-mutated";
+
+  const stored = getCaptureSession(dir, "s1").queue[0];
+  assert.deepEqual(Object.keys(stored), ["id", "sequence", "mode", "capturedAt", "messages"]);
+  assert.equal(stored.id, "s1:1");
+  assert.equal(stored.messages[0].content, "answer");
+  assert.equal(Object.hasOwn(stored.messages[0].metadata, "__proto__"), true);
+  assert.equal(stored.messages[0].metadata.__proto__, "safe");
+});
+
+test("message IDs must be unique across the entire pending session queue", (t) => {
+  const dir = tmp(t);
+  const first = record("s1:1", "first");
+  first.messages[0].messageId = "shared-message-id";
+  const second = record("s1:2", "second");
+  second.messages[0].messageId = "shared-message-id";
+  enqueueRecord(dir, "s1", first, limits);
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+
+  assert.throws(
+    () => enqueueRecord(dir, "s1", second, limits),
+    /messageId.*pending queue/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  assert.deepEqual(getCaptureSession(dir, "s1").queue.map(({ id }) => id), ["s1:1"]);
+
+  claimRecords(dir, "s1", { claimId: "claim-1", now: 1000, claimTtlMs: 100 });
+  acknowledgeMessages(dir, "s1", "claim-1", ["shared-message-id"]);
+  assert.equal(getCaptureSession(dir, "s1").queue.length, 0);
+  assert.equal(getCaptureSession(dir, "s1").uploadedRecords, 1);
+});
+
+test("persisted cross-record duplicate message IDs fail closed before acknowledgement", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  const file = path.join(dir, "capture-state.json");
+  const malformed = JSON.parse(fs.readFileSync(file, "utf8"));
+  malformed.sessions.s1.queue[0].claimId = "claim-1";
+  malformed.sessions.s1.queue[0].claimedAt = 1000;
+  const duplicate = record("s1:2");
+  duplicate.messages[0].messageId = malformed.sessions.s1.queue[0].messages[0].messageId;
+  duplicate.claimId = "claim-1";
+  duplicate.claimedAt = 1000;
+  malformed.sessions.s1.queue.push(duplicate);
+  malformed.sessions.s1.nextSequence = 2;
+  malformed.sessions.s1.lastCapturedSequence = 2;
+  const serialized = JSON.stringify(malformed, null, 2);
+  fs.writeFileSync(file, serialized);
+
+  assert.throws(
+    () => acknowledgeMessages(dir, "s1", "claim-1", [duplicate.messages[0].messageId]),
+    /invalid capture state.*messageId/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), serialized);
+});
+
 test("required metadata and diagnostics reveal names, counts, and errors but no values or content", (t) => {
   const dir = tmp(t);
   const diagnosticSchema = {
@@ -667,4 +794,81 @@ test("required metadata readiness needs an own non-empty string value", () => {
     assert.equal(requiredMetadataReady({ metadata }, required), false);
   }
   assert.equal(requiredMetadataReady({ metadata: { cluster: "cluster-a" } }, required), true);
+});
+
+test("every public session and token boundary rejects undefined or blank identifiers atomically", (t) => {
+  const dir = tmp(t);
+  registerPrompt(dir, "valid-session", "prompt", { tokenFactory: () => "valid-token" });
+  enqueueRecord(dir, "valid-session", record("valid-session:1"), limits);
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  const sessionCalls = [
+    (sessionId) => getCaptureSession(dir, sessionId),
+    (sessionId) => registerPrompt(dir, sessionId, "prompt", { tokenFactory: () => "other-token" }),
+    (sessionId) => enqueueRecord(dir, sessionId, record("other:2"), limits),
+    (sessionId) => claimRecords(dir, sessionId, {
+      claimId: "claim-1",
+      now: 1000,
+      claimTtlMs: 100,
+    }),
+    (sessionId) => acknowledgeMessages(dir, sessionId, "claim-1", ["valid-session:1:m"]),
+    (sessionId) => releaseClaim(dir, sessionId, "claim-1", "network"),
+  ];
+  for (const invalidSessionId of [undefined, null, "", "  \n", 123, {}]) {
+    for (const call of sessionCalls) {
+      assert.throws(() => call(invalidSessionId), /sessionId.*non-empty string/i);
+      assert.equal(fs.readFileSync(file, "utf8"), before);
+    }
+  }
+
+  for (const invalidToken of [undefined, null, "", "  \n", 123, {}]) {
+    assert.throws(
+      () => setMetadataByToken(dir, invalidToken, { cluster: "x" }, schema),
+      /session token.*non-empty string/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  assert.doesNotThrow(() => JSON.parse(fs.readFileSync(file, "utf8")));
+});
+
+test("token factories return non-empty strings without coercion or partial state", (t) => {
+  const dir = tmp(t);
+  registerPrompt(dir, "seed", "prompt", { tokenFactory: () => "seed-token" });
+  const file = path.join(dir, "capture-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  let coercions = 0;
+  const coercible = {
+    toString() {
+      coercions += 1;
+      return "coerced-token";
+    },
+  };
+
+  for (const tokenValue of [undefined, null, "", "  \n", 123, coercible]) {
+    assert.throws(
+      () => registerPrompt(dir, "new-session", "prompt", { tokenFactory: () => tokenValue }),
+      /session token factory.*non-empty string/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  assert.equal(coercions, 0);
+  assert.equal(Object.hasOwn(JSON.parse(before).sessions, "new-session"), false);
+});
+
+test("corrupt token-map errors never disclose opaque token values", (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", record("s1:1"), limits);
+  const file = path.join(dir, "capture-state.json");
+  const malformed = JSON.parse(fs.readFileSync(file, "utf8"));
+  const secretToken = "opaque-secret-token-value";
+  malformed.tokens[secretToken] = "missing-session";
+  const serialized = JSON.stringify(malformed, null, 2);
+  fs.writeFileSync(file, serialized);
+
+  assert.throws(
+    () => getCaptureSession(dir, "s1"),
+    (error) => /invalid capture state.*token mapping/i.test(error.message)
+      && !error.message.includes(secretToken),
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), serialized);
 });

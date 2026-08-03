@@ -72,6 +72,13 @@ function normalizePersistedSession(source, location) {
   if (Object.hasOwn(source, "token") && typeof source.token !== "string") {
     throw invalidState(`${location}.token must be a string`);
   }
+  if (typeof source.token === "string" && source.token !== "") {
+    try {
+      validateSessionToken(source.token);
+    } catch {
+      throw invalidState(`${location}.token is malformed`);
+    }
+  }
 
   let prompt = null;
   if (Object.hasOwn(source, "prompt") && source.prompt != null) {
@@ -100,13 +107,13 @@ function normalizePersistedSession(source, location) {
   let queue = [];
   if (Object.hasOwn(source, "queue")) {
     if (!Array.isArray(source.queue)) throw invalidState(`${location}.queue must be an array`);
-    queue = source.queue;
     let previousSequence = 0;
     const recordIds = new Set();
-    for (let index = 0; index < queue.length; index += 1) {
-      const record = queue[index];
+    const messageIds = new Set();
+    for (let index = 0; index < source.queue.length; index += 1) {
+      let record;
       try {
-        validateRecord(record);
+        record = canonicalizeRecord(source.queue[index], { allowOperationalFields: true });
       } catch (error) {
         throw invalidState(`${location}.queue[${index}] ${error.message}`);
       }
@@ -118,21 +125,13 @@ function normalizePersistedSession(source, location) {
       }
       previousSequence = record.sequence;
       recordIds.add(record.id);
-      const hasClaimId = Object.hasOwn(record, "claimId");
-      const hasClaimedAt = Object.hasOwn(record, "claimedAt");
-      if (hasClaimId !== hasClaimedAt) {
-        throw invalidState(`${location}.queue[${index}] claim fields must appear together`);
-      }
-      if (hasClaimId) {
-        try {
-          validateClaimId(record.claimId);
-        } catch (error) {
-          throw invalidState(`${location}.queue[${index}] ${error.message}`);
+      for (const message of record.messages) {
+        if (messageIds.has(message.messageId)) {
+          throw invalidState(`${location}.queue messageIds must be unique`);
         }
-        if (!Number.isFinite(record.claimedAt) || record.claimedAt < 0) {
-          throw invalidState(`${location}.queue[${index}].claimedAt is malformed`);
-        }
+        messageIds.add(message.messageId);
       }
+      queue.push(record);
     }
   }
 
@@ -181,21 +180,32 @@ function normalizePersistedRoot(value) {
 
   const root = blankRoot();
   for (const [sessionId, source] of Object.entries(value.sessions ?? {})) {
+    try {
+      validateSessionId(sessionId);
+    } catch {
+      throw invalidState("session mapping contains an invalid identifier");
+    }
     root.sessions[sessionId] = normalizePersistedSession(source, `sessions.${sessionId}`);
   }
   for (const [token, sessionId] of Object.entries(value.tokens ?? {})) {
-    if (!token || typeof sessionId !== "string" || !Object.hasOwn(root.sessions, sessionId)) {
-      throw invalidState(`token ${token} does not identify a stored session`);
+    try {
+      validateSessionToken(token);
+      validateSessionId(sessionId);
+    } catch {
+      throw invalidState("token mapping is malformed");
+    }
+    if (!Object.hasOwn(root.sessions, sessionId)) {
+      throw invalidState("token mapping does not identify a stored session");
     }
     if (root.sessions[sessionId].token !== token) {
-      throw invalidState(`token ${token} does not match its stored session`);
+      throw invalidState("token mapping does not match its stored session");
     }
     root.tokens[token] = sessionId;
   }
   for (const [sessionId, session] of Object.entries(root.sessions)) {
     if (session.token
       && (!Object.hasOwn(root.tokens, session.token) || root.tokens[session.token] !== sessionId)) {
-      throw invalidState(`sessions.${sessionId}.token has no matching token mapping`);
+      throw invalidState(`sessions.${sessionId}.token has no matching mapping`);
     }
   }
   return root;
@@ -234,16 +244,20 @@ function sessionFrom(root, sessionId) {
 }
 
 export function getCaptureSession(dir, sessionId) {
+  validateSessionId(sessionId);
   const root = readCaptureRoot(dir);
   return cloneJson(sessionFrom(root, sessionId));
 }
 
 export function registerPrompt(dir, sessionId, prompt, { tokenFactory = randomUUID } = {}) {
+  validateSessionId(sessionId);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
     if (!session.token) {
       const token = tokenFactory();
-      if (typeof token !== "string" || token.length === 0) {
+      try {
+        validateSessionToken(token);
+      } catch {
         throw new Error("session token factory must return a non-empty string");
       }
       if (Object.hasOwn(root.tokens, token) && root.tokens[token] !== sessionId) {
@@ -272,6 +286,7 @@ export function registerPrompt(dir, sessionId, prompt, { tokenFactory = randomUU
 }
 
 export function setMetadataByToken(dir, token, patch, schema) {
+  validateSessionToken(token);
   return mutate(dir, (root) => {
     if (!Object.hasOwn(root.tokens, token)) {
       throw new Error("unknown or expired session token");
@@ -318,47 +333,148 @@ function queueBytes(queue) {
     ), 0);
 }
 
-function validateRecord(record) {
-  if (!isPlainObject(record)) throw new TypeError("record must be a plain object");
-  if (typeof record.id !== "string" || record.id.length === 0) {
-    throw new TypeError("record id must be a non-empty string");
+function dataValues(value, allowedKeys, requiredKeys, location) {
+  if (!isPlainObject(value)) throw new TypeError(`${location} must be a plain object`);
+  const output = Object.create(null);
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || !allowedKeys.has(key)) {
+      throw new TypeError(`${location} has an unknown field`);
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError(`${location}.${key} must be an enumerable data property`);
+    }
+    output[key] = descriptor.value;
   }
-  if (!Number.isSafeInteger(record.sequence) || record.sequence < 1) {
-    throw new TypeError("record sequence must be a positive safe integer");
+  for (const key of requiredKeys) {
+    if (!Object.hasOwn(output, key)) throw new TypeError(`${location}.${key} is required`);
   }
-  if (!Number.isFinite(record.capturedAt) || record.capturedAt < 0) {
-    throw new TypeError("record capturedAt must be a finite non-negative number");
+  return output;
+}
+
+function canonicalizeMetadata(metadata) {
+  if (!isPlainObject(metadata)) {
+    throw new TypeError("record message metadata must be a plain object");
   }
-  if (!SAFE_MODES.has(record.mode)) {
-    throw new TypeError("record mode must be conversation or assistant_output");
+  const output = Object.create(null);
+  for (const key of Reflect.ownKeys(metadata)) {
+    if (typeof key !== "string") {
+      throw new TypeError("record message metadata keys must be strings");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(metadata, key);
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")
+      || typeof descriptor.value !== "string") {
+      throw new TypeError("record message metadata must contain enumerable string values");
+    }
+    output[key] = descriptor.value;
   }
-  if (!Array.isArray(record.messages) || record.messages.length === 0) {
+  return output;
+}
+
+function canonicalizeMessage(message) {
+  const values = dataValues(
+    message,
+    new Set(["role", "content", "messageId", "metadata"]),
+    ["role", "content", "messageId"],
+    "record message",
+  );
+  if (values.role !== "user" && values.role !== "assistant") {
+    throw new TypeError("record message role must be user or assistant");
+  }
+  if (typeof values.content !== "string") {
+    throw new TypeError("record message content must be a string");
+  }
+  if (typeof values.messageId !== "string" || values.messageId.length === 0) {
+    throw new TypeError("record messageId must be a non-empty string");
+  }
+  const output = Object.assign(Object.create(null), {
+    role: values.role,
+    content: values.content,
+    messageId: values.messageId,
+  });
+  if (Object.hasOwn(values, "metadata")) {
+    output.metadata = canonicalizeMetadata(values.metadata);
+  }
+  return output;
+}
+
+function canonicalizeMessages(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) {
     throw new TypeError("record messages must be a non-empty array");
   }
+  const allowedKeys = new Set(["length"]);
+  for (let index = 0; index < messages.length; index += 1) allowedKeys.add(String(index));
+  for (const key of Reflect.ownKeys(messages)) {
+    if (typeof key !== "string" || !allowedKeys.has(key)) {
+      throw new TypeError("record messages array has an unknown field");
+    }
+  }
+  const output = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(messages, String(index));
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) {
+      throw new TypeError("record messages must contain only data elements");
+    }
+    output.push(canonicalizeMessage(descriptor.value));
+  }
+  return output;
+}
 
+function canonicalizeRecord(record, { allowOperationalFields = false } = {}) {
+  const allowedKeys = new Set(["id", "sequence", "mode", "capturedAt", "messages"]);
+  if (allowOperationalFields) {
+    allowedKeys.add("claimId");
+    allowedKeys.add("claimedAt");
+  }
+  const values = dataValues(
+    record,
+    allowedKeys,
+    ["id", "sequence", "mode", "capturedAt", "messages"],
+    "record",
+  );
+  if (typeof values.id !== "string" || values.id.length === 0) {
+    throw new TypeError("record id must be a non-empty string");
+  }
+  if (!Number.isSafeInteger(values.sequence) || values.sequence < 1) {
+    throw new TypeError("record sequence must be a positive safe integer");
+  }
+  if (!Number.isFinite(values.capturedAt) || values.capturedAt < 0) {
+    throw new TypeError("record capturedAt must be a finite non-negative number");
+  }
+  if (!SAFE_MODES.has(values.mode)) {
+    throw new TypeError("record mode must be conversation or assistant_output");
+  }
+
+  const messages = canonicalizeMessages(values.messages);
   const messageIds = new Set();
-  for (const message of record.messages) {
-    if (!isPlainObject(message)) throw new TypeError("record message must be a plain object");
-    if (message.role !== "user" && message.role !== "assistant") {
-      throw new TypeError("record message role must be user or assistant");
-    }
-    if (typeof message.content !== "string") {
-      throw new TypeError("record message content must be a string");
-    }
-    if (typeof message.messageId !== "string" || message.messageId.length === 0) {
-      throw new TypeError("record messageId must be a non-empty string");
-    }
+  for (const message of messages) {
     if (messageIds.has(message.messageId)) {
       throw new TypeError("record messageIds must be unique");
     }
     messageIds.add(message.messageId);
-    if (Object.hasOwn(message, "metadata")) {
-      if (!isPlainObject(message.metadata)
-        || Object.values(message.metadata).some((value) => typeof value !== "string")) {
-        throw new TypeError("record message metadata must be an object with string values");
-      }
-    }
   }
+
+  const output = Object.assign(Object.create(null), {
+    id: values.id,
+    sequence: values.sequence,
+    mode: values.mode,
+    capturedAt: values.capturedAt,
+    messages,
+  });
+  const hasClaimId = Object.hasOwn(values, "claimId");
+  const hasClaimedAt = Object.hasOwn(values, "claimedAt");
+  if (hasClaimId !== hasClaimedAt) {
+    throw new TypeError("record claim fields must appear together");
+  }
+  if (hasClaimId) {
+    validateClaimId(values.claimId);
+    if (!Number.isFinite(values.claimedAt) || values.claimedAt < 0) {
+      throw new TypeError("record claimedAt must be a finite non-negative number");
+    }
+    output.claimId = values.claimId;
+    output.claimedAt = values.claimedAt;
+  }
+  return output;
 }
 
 function validateLimits(limits) {
@@ -366,6 +482,18 @@ function validateLimits(limits) {
     || !Number.isSafeInteger(limits.pendingMaxRecords) || limits.pendingMaxRecords < 1
     || !Number.isSafeInteger(limits.pendingMaxBytes) || limits.pendingMaxBytes < 1) {
     throw new TypeError("pending limits must be positive safe integers");
+  }
+}
+
+function validateSessionId(sessionId) {
+  if (typeof sessionId !== "string" || sessionId.trim().length === 0) {
+    throw new TypeError("sessionId must be a non-empty string");
+  }
+}
+
+function validateSessionToken(token) {
+  if (typeof token !== "string" || token.trim().length === 0) {
+    throw new TypeError("session token must be a non-empty string");
   }
 }
 
@@ -392,28 +520,34 @@ function validateMessageIds(messageIds) {
 }
 
 export function enqueueRecord(dir, sessionId, record, limits) {
-  validateRecord(record);
+  validateSessionId(sessionId);
+  const canonicalRecord = canonicalizeRecord(record);
   validateLimits(limits);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
-    if (record.sequence <= session.lastCapturedSequence
-      || session.queue.some((queued) => queued?.id === record.id)) {
+    if (canonicalRecord.sequence <= session.lastCapturedSequence
+      || session.queue.some((queued) => queued?.id === canonicalRecord.id)) {
       return { accepted: true, duplicate: true };
+    }
+    const pendingMessageIds = new Set(session.queue.flatMap((queued) =>
+      queued.messages.map((message) => message.messageId)));
+    if (canonicalRecord.messages.some((message) => pendingMessageIds.has(message.messageId))) {
+      throw new Error("record messageId already exists in the pending queue");
     }
     if (session.queue.length >= limits.pendingMaxRecords) {
       session.capturePaused = true;
       root.sessions[sessionId] = session;
       return { accepted: false, reason: "pending record limit reached" };
     }
-    if (queueBytes(session.queue) + queueBytes([record]) > limits.pendingMaxBytes) {
+    if (queueBytes(session.queue) + queueBytes([canonicalRecord]) > limits.pendingMaxBytes) {
       session.capturePaused = true;
       root.sessions[sessionId] = session;
       return { accepted: false, reason: "pending byte limit reached" };
     }
 
-    session.queue.push(record);
-    session.lastCapturedSequence = record.sequence;
-    session.nextSequence = Math.max(session.nextSequence, record.sequence);
+    session.queue.push(canonicalRecord);
+    session.lastCapturedSequence = canonicalRecord.sequence;
+    session.nextSequence = Math.max(session.nextSequence, canonicalRecord.sequence);
     session.capturePaused = false;
     root.sessions[sessionId] = session;
     return { accepted: true, duplicate: false };
@@ -421,6 +555,7 @@ export function enqueueRecord(dir, sessionId, record, limits) {
 }
 
 export function claimRecords(dir, sessionId, { claimId, now, claimTtlMs }) {
+  validateSessionId(sessionId);
   validateClaimId(claimId);
   validateClaimTiming(now, claimTtlMs);
   return mutate(dir, (root) => {
@@ -447,6 +582,7 @@ export function claimRecords(dir, sessionId, { claimId, now, claimTtlMs }) {
 }
 
 export function acknowledgeMessages(dir, sessionId, claimId, messageIds) {
+  validateSessionId(sessionId);
   validateClaimId(claimId);
   validateMessageIds(messageIds);
   const requested = new Set(messageIds);
@@ -485,6 +621,7 @@ export function acknowledgeMessages(dir, sessionId, claimId, messageIds) {
 }
 
 export function releaseClaim(dir, sessionId, claimId, error = "") {
+  validateSessionId(sessionId);
   validateClaimId(claimId);
   return mutate(dir, (root) => {
     const session = sessionFrom(root, sessionId);
