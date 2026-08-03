@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 export const MAX_ADD_MESSAGES = 20;
 export const MAX_ADD_BYTES = 32000;
 
+const RESERVED_CHUNK_METADATA = ["chunk_group_id", "chunk_index", "chunk_count"];
+
 const bytes = (value) => Buffer.byteLength(String(value ?? ""), "utf8");
 
 function positiveInteger(value, name) {
@@ -12,35 +14,60 @@ function positiveInteger(value, name) {
   return value;
 }
 
-function utf8Prefix(value, maxBytes) {
-  const buffer = Buffer.from(value, "utf8");
-  if (buffer.length <= maxBytes) return value;
-  let end = maxBytes;
-  while (end > 0 && (buffer[end] & 0xc0) === 0x80) end--;
-  return buffer.subarray(0, end).toString("utf8");
+function codePointBytes(codePoint) {
+  if (codePoint <= 0x7f) return 1;
+  if (codePoint <= 0x7ff) return 2;
+  if (codePoint <= 0xffff) return 3;
+  return 4;
 }
 
 function splitContent(value, maxBytes) {
   positiveInteger(maxBytes, "maxBytes");
+  const text = String(value ?? "");
   const parts = [];
-  let remaining = String(value ?? "");
+  let chunkStart = 0;
+  let chunkBytes = 0;
+  let totalBytes = 0;
+  let lastLine = null;
+  let lastParagraph = null;
 
-  while (bytes(remaining) > maxBytes) {
-    const prefix = utf8Prefix(remaining, maxBytes);
-    if (!prefix) {
+  for (let index = 0; index < text.length;) {
+    const codePoint = text.codePointAt(index);
+    const width = codePoint > 0xffff ? 2 : 1;
+    const characterBytes = codePointBytes(codePoint);
+    if (characterBytes > maxBytes) {
       throw new RangeError("a UTF-8 character exceeds the maxBytes limit");
     }
 
-    const paragraph = prefix.lastIndexOf("\n\n");
-    const line = prefix.lastIndexOf("\n");
-    const cut = paragraph >= 0
-      ? paragraph + 2
-      : (line >= 0 ? line + 1 : prefix.length);
-    parts.push(remaining.slice(0, cut));
-    remaining = remaining.slice(cut);
+    while (chunkBytes + characterBytes > maxBytes) {
+      const boundary = lastParagraph?.index > chunkStart
+        ? lastParagraph
+        : (lastLine?.index > chunkStart
+          ? lastLine
+          : { index, byteOffset: totalBytes });
+      if (boundary.index === chunkStart) {
+        throw new RangeError("a UTF-8 character exceeds the maxBytes limit");
+      }
+      parts.push(text.slice(chunkStart, boundary.index));
+      chunkStart = boundary.index;
+      chunkBytes = totalBytes - boundary.byteOffset;
+      if (lastParagraph?.index <= chunkStart) lastParagraph = null;
+      if (lastLine?.index <= chunkStart) lastLine = null;
+    }
+
+    const nextIndex = index + width;
+    totalBytes += characterBytes;
+    chunkBytes += characterBytes;
+    if (text[index] === "\n") {
+      lastLine = { index: nextIndex, byteOffset: totalBytes };
+      if (index > chunkStart && text[index - 1] === "\n") {
+        lastParagraph = lastLine;
+      }
+    }
+    index = nextIndex;
   }
 
-  parts.push(remaining);
+  parts.push(text.slice(chunkStart));
   return parts;
 }
 
@@ -49,28 +76,44 @@ export function splitMessageForRecord(
   recordId,
   messageIndex,
   maxBytes = MAX_ADD_BYTES,
+  { assignUnsplitId = true } = {},
 ) {
   const content = String(message?.content ?? "");
   const parts = splitContent(content, maxBytes);
+  const reservedKey = parts.length > 1
+    ? RESERVED_CHUNK_METADATA.find((key) =>
+      message?.metadata != null && Object.hasOwn(message.metadata, key))
+    : undefined;
+  if (reservedKey) {
+    throw new Error(`reserved chunk metadata field ${reservedKey} cannot be supplied when splitting`);
+  }
   const group = createHash("sha256")
     .update(`${recordId}\0${messageIndex}\0${message?.role ?? ""}\0${content}`)
     .digest("hex")
     .slice(0, 24);
+  const hasCallerMessageId = message?.messageId != null;
   const baseMessageId = String(message?.messageId ?? group);
 
-  return parts.map((part, index) => ({
-    ...message,
-    content: part,
-    messageId: parts.length > 1 ? `${baseMessageId}:${index}` : baseMessageId,
-    ...(parts.length > 1 ? {
-      metadata: {
-        ...(message?.metadata ?? {}),
-        chunk_group_id: group,
-        chunk_index: String(index),
-        chunk_count: String(parts.length),
-      },
-    } : {}),
-  }));
+  return parts.map((part, index) => {
+    const assignMessageId = parts.length > 1 || hasCallerMessageId || assignUnsplitId;
+    const output = {
+      ...message,
+      content: part,
+      ...(assignMessageId ? {
+        messageId: parts.length > 1 ? `${baseMessageId}:${index}` : baseMessageId,
+      } : {}),
+      ...(parts.length > 1 ? {
+        metadata: {
+          ...(message?.metadata ?? {}),
+          chunk_group_id: group,
+          chunk_index: String(index),
+          chunk_count: String(parts.length),
+        },
+      } : {}),
+    };
+    if (!assignMessageId) delete output.messageId;
+    return output;
+  });
 }
 
 export function buildCapturedRecord({
@@ -84,7 +127,9 @@ export function buildCapturedRecord({
   const output = String(finalOutput ?? "");
   const trustedPrompt = String(prompt ?? "");
   const validSessionId = typeof sessionId === "string" && sessionId.trim().length > 0;
-  if (!validSessionId || !Number.isInteger(sequence) || sequence < 1 || !output.trim()) {
+  const validMode = mode === "conversation" || mode === "assistant_output";
+  if (!validSessionId || !validMode
+    || !Number.isSafeInteger(sequence) || sequence < 1 || !output.trim()) {
     return null;
   }
 
@@ -127,8 +172,12 @@ export function batchCapturedRecords(
   };
 
   for (const record of records) {
-    const messages = record.messages.flatMap((message, index) =>
-      splitMessageForRecord(message, record.id, index, maxBytes));
+    const messages = record.messages;
+    if (messages.some((message) => messageBytes(message) > maxBytes)) {
+      throw new RangeError(
+        `captured record ${record.id} has a message that exceeds maxBytes; split it before persistence`,
+      );
+    }
     const recordBytes = messages.reduce(
       (total, message) => total + messageBytes(message),
       0,

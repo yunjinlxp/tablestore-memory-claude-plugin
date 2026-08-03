@@ -45,6 +45,23 @@ test("generic splitting preserves existing message metadata", () => {
   ]);
 });
 
+test("independent generic splits use disjoint generated chunk IDs", () => {
+  const message = { role: "assistant", content: "abcdefgh" };
+  const firstIds = chunkMessages([message], 20, 4).flat().map(({ messageId }) => messageId);
+  const secondIds = chunkMessages([message], 20, 4).flat().map(({ messageId }) => messageId);
+
+  assert.ok(firstIds.every(Boolean));
+  assert.ok(secondIds.every(Boolean));
+  assert.equal(firstIds.some((messageId) => secondIds.includes(messageId)), false);
+});
+
+test("an unsplit generic message without a caller ID remains without one", () => {
+  const saved = chunkMessages([{ role: "user", content: "small" }]).flat();
+
+  assert.equal(saved.length, 1);
+  assert.equal(Object.hasOwn(saved[0], "messageId"), false);
+});
+
 test("addMemories text writes with concrete scope and sync flag", async () => {
   const c = makeFakeClient({ addMemories: {} });
   const scope = { appId: "a", tenantId: "t", agentId: "g", runId: "r" };

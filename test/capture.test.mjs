@@ -40,6 +40,25 @@ test("assistant_output excludes the user prompt", () => {
   ]);
 });
 
+test("capture rejects an unsupported mode", () => {
+  assert.equal(buildCapturedRecord({
+    sessionId: "s1",
+    sequence: 1,
+    mode: "legacy_transcript",
+    prompt: "question",
+    finalOutput: "answer",
+  }), null);
+});
+
+test("capture rejects a positive but unsafe integer sequence", () => {
+  assert.equal(buildCapturedRecord({
+    sessionId: "s1",
+    sequence: Number.MAX_SAFE_INTEGER + 1,
+    mode: "assistant_output",
+    finalOutput: "answer",
+  }), null);
+});
+
 test("capture preserves trusted whitespace and rejects whitespace-only required content", () => {
   const record = buildCapturedRecord({
     sessionId: "s1",
@@ -87,6 +106,28 @@ test("oversized UTF-8 output is split without loss", () => {
   assert.ok(record.messages.every((message) => !message.content.includes("�")));
 });
 
+test("large lossless splitting encodes the input at most once", () => {
+  const content = "中".repeat(400000);
+  const originalFrom = Buffer.from;
+  let stringEncodes = 0;
+  let messages;
+  Buffer.from = function countedBufferFrom(...args) {
+    if (typeof args[0] === "string") stringEncodes++;
+    return Reflect.apply(originalFrom, Buffer, args);
+  };
+  try {
+    messages = splitMessageForRecord({ role: "assistant", content }, "s1:large", 0);
+  } finally {
+    Buffer.from = originalFrom;
+  }
+
+  assert.equal(messages.map((message) => message.content).join(""), content);
+  assert.ok(messages.every(
+    (message) => Buffer.byteLength(message.content, "utf8") <= MAX_ADD_BYTES,
+  ));
+  assert.ok(stringEncodes <= 1);
+});
+
 test("split pieces carry stable message IDs and chunk metadata", () => {
   const input = { role: "assistant", content: "中".repeat(22000) };
   const first = splitMessageForRecord(input, "s1:7", 0);
@@ -121,6 +162,19 @@ test("custom split limits remain UTF-8 safe and invalid limits fail clearly", ()
   );
 });
 
+test("splitting rejects caller metadata that owns reserved chunk fields", () => {
+  for (const key of ["chunk_group_id", "chunk_index", "chunk_count"]) {
+    assert.throws(
+      () => splitMessageForRecord({
+        role: "assistant",
+        content: "abcdefgh",
+        metadata: { [key]: "caller-value" },
+      }, "s1:reserved", 0, 4),
+      new RegExp(`reserved chunk metadata.*${key}`, "i"),
+    );
+  }
+});
+
 test("batching keeps a complete pair together when it fits", () => {
   const records = Array.from({ length: 11 }, (_, index) => buildCapturedRecord({
     sessionId: "s1",
@@ -152,6 +206,34 @@ test("batching obeys aggregate UTF-8 byte and message limits", () => {
     (total, message) => total + Buffer.byteLength(message.content, "utf8"),
     0,
   ) <= MAX_ADD_BYTES));
+});
+
+test("batching preserves pre-chunked messages exactly as persisted", () => {
+  const messages = splitMessageForRecord({
+    role: "assistant",
+    content: "abcdefgh",
+    messageId: "original",
+  }, "s1:9", 0, 4);
+
+  const batches = batchCapturedRecords([{ id: "s1:9", messages }], 20, 4);
+  const saved = batches.flatMap((batch) => batch.messages);
+
+  assert.deepEqual(saved.map((message) => message.messageId), ["original:0", "original:1"]);
+  assert.equal(new Set(saved.map((message) => message.metadata.chunk_group_id)).size, 1);
+  assert.equal(saved[0], messages[0]);
+  assert.equal(saved[1], messages[1]);
+});
+
+test("batching rejects a persisted message that exceeds its byte limit", () => {
+  const record = {
+    id: "s1:10",
+    messages: [{ role: "assistant", content: "abcde", messageId: "stored" }],
+  };
+
+  assert.throws(
+    () => batchCapturedRecords([record], 20, 4),
+    /message.*exceeds.*maxBytes.*split.*before persistence/i,
+  );
 });
 
 test("metadata instruction names only unresolved configured fields", () => {

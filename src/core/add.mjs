@@ -1,4 +1,5 @@
 // src/core/add.mjs
+import { randomUUID } from "node:crypto";
 import { batchCapturedRecords, splitMessageForRecord } from "./capture.mjs";
 
 const bytes = (s) => Buffer.byteLength(String(s ?? ""), "utf8");
@@ -18,9 +19,16 @@ function normalizeMessage(message, maxBytes) {
 }
 
 export function chunkMessages(messages, maxCount = 20, maxBytes = 32000) {
+  const namespace = `generic:${randomUUID()}`;
   const records = messages.map((message, index) => ({
-    id: `generic:${index}`,
-    messages: splitMessageForRecord(message, `generic:${index}`, 0, maxBytes),
+    id: `${namespace}:${index}`,
+    messages: splitMessageForRecord(
+      message,
+      `${namespace}:${index}`,
+      0,
+      maxBytes,
+      { assignUnsplitId: false },
+    ),
   }));
   return batchCapturedRecords(records, maxCount, maxBytes).map((batch) => batch.messages);
 }
