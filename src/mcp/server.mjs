@@ -15,6 +15,32 @@ import { z } from "zod";
 
 const text = (t) => ({ content: [{ type: "text", text: t }] });
 const RUN_ID = () => `mcp-${process.pid}-${Math.floor(Date.now() / 1000)}`;
+const metadataRecordSchema = z.unknown().superRefine((value, ctx) => {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) {
+    ctx.addIssue({ code: "custom", message: "metadata must be a plain object" });
+    return;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    ctx.addIssue({ code: "custom", message: "metadata must be a plain object" });
+    return;
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== "string"
+      || !Object.hasOwn(descriptor, "value")
+      || typeof descriptor.value !== "string") {
+      ctx.addIssue({
+        code: "custom",
+        path: typeof key === "string" ? [key] : [],
+        message: "metadata values must be strings",
+      });
+    }
+  }
+}).meta({
+  type: "object",
+  additionalProperties: { type: "string" },
+}).describe("configured metadata key/value pairs");
 
 // 纯逻辑工具处理器，便于单测；MCP 传输层在 main() 中接线。
 export function createToolHandlers({ client, config, stateDir = defaultStateDir() }) {
@@ -80,7 +106,7 @@ export async function main() {
     description: "Set configured write-only memory metadata inferred from the current conversation.",
     inputSchema: {
       sessionToken: z.string().min(1).describe("opaque token supplied in hidden memory context"),
-      metadata: z.record(z.string(), z.string()).describe("configured metadata key/value pairs"),
+      metadata: metadataRecordSchema,
     },
   }, guard(handlers.set_memory_metadata));
 
