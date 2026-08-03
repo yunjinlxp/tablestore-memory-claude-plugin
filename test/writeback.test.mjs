@@ -15,6 +15,7 @@ import {
   claimSessionDream,
   getCursor,
   getSessionState,
+  setCursor,
   updateSessionState,
 } from "../src/core/state.mjs";
 import {
@@ -479,6 +480,185 @@ test("failed periodic Dream keeps its watermark retryable", async (t) => {
   const dream = retry.calls.find((c) => c.name === "createMemoryDreamTask");
   assert.deepEqual(dream.body.scopes, [{ appId: "a", tenantId: "t", agentId: "g", runId: "claude-s1" }]);
   assert.equal(getSessionState(dir, "claude-s1").lastDreamTurn, 21);
+});
+
+test("legacy transcript reset rebases failed Dream progress before accepting new turns", async (t) => {
+  const dir = tmp(t);
+  const tp = path.join(dir, "t.jsonl");
+  const dreamConfig = {
+    ...config,
+    dream: { enabled: true, applyMode: "safe_auto", confidence: 0.9 },
+  };
+  fs.writeFileSync(tp, pairs(20));
+  const failed = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: {},
+    createMemoryDreamTask: new Error("dream unavailable"),
+  });
+  await assert.rejects(() => runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    { client: failed, config: dreamConfig, stateDir: dir },
+  ), /dream unavailable/);
+  assert.deepEqual(getSessionState(dir, "s1").dreamPendingTargets, { memory: 20 });
+  assert.equal(getCursor(dir, "s1"), 40);
+
+  fs.writeFileSync(tp, pairs(2));
+  const resetClient = makeFakeClient({});
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    { client: resetClient, config: dreamConfig, stateDir: dir },
+  );
+  assert.equal(resetClient.calls.length, 0);
+  assert.equal(getCursor(dir, "s1"), 4);
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 2,
+    lastDreamTurn: 0,
+  });
+
+  const resumed = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: {},
+    createMemoryDreamTask: { dreamId: "rebased-dream", status: "queued" },
+  });
+  fs.writeFileSync(tp, pairs(3));
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    { client: resumed, config: dreamConfig, stateDir: dir },
+  );
+  assert.deepEqual(
+    resumed.calls.filter((call) => call.name === "addMemories")
+      .flatMap((call) => call.body.messages.map((message) => message.content)),
+    ["u3", "a3"],
+  );
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 3,
+    lastDreamTurn: 0,
+  });
+
+  fs.writeFileSync(tp, pairs(20));
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    { client: resumed, config: dreamConfig, stateDir: dir },
+  );
+  assert.equal(
+    resumed.calls.filter((call) => call.name === "createMemoryDreamTask").length,
+    1,
+  );
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 20,
+    lastDreamTurn: 20,
+    dreamId: "rebased-dream",
+  });
+});
+
+test("legacy reset prevents an in-flight old transcript from restoring its coordinates", async (t) => {
+  const dir = tmp(t);
+  const tp = path.join(dir, "t.jsonl");
+  const secondBatchStarted = deferred();
+  const releaseSecondBatch = deferred();
+  let addAttempt = 0;
+  const oldClient = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: async () => {
+      addAttempt += 1;
+      if (addAttempt === 2) {
+        secondBatchStarted.resolve();
+        await releaseSecondBatch.promise;
+      }
+      return {};
+    },
+    createMemoryDreamTask: { dreamId: "obsolete-dream", status: "queued" },
+  });
+  const dreamConfig = {
+    ...config,
+    dream: { enabled: true, applyMode: "safe_auto", confidence: 0.9 },
+  };
+  fs.writeFileSync(tp, pairs(20));
+
+  const oldRun = runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    { client: oldClient, config: dreamConfig, stateDir: dir },
+  );
+  t.after(async () => {
+    releaseSecondBatch.resolve();
+    await oldRun.catch(() => {});
+  });
+  await secondBatchStarted.promise;
+  assert.equal(getCursor(dir, "s1"), 20);
+
+  fs.writeFileSync(tp, pairs(2));
+  const resetClient = makeFakeClient({});
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    { client: resetClient, config: dreamConfig, stateDir: dir },
+  );
+  assert.equal(getCursor(dir, "s1"), 4);
+  assert.equal(getSessionState(dir, "s1").completedTurns, 2);
+
+  releaseSecondBatch.resolve();
+  await oldRun;
+
+  assert.equal(getCursor(dir, "s1"), 4);
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 2,
+    lastDreamTurn: 0,
+  });
+  assert.equal(
+    oldClient.calls.filter((call) => call.name === "createMemoryDreamTask").length,
+    0,
+  );
+});
+
+test("legacy writeback snapshots its epoch before reading transcript contents", async (t) => {
+  const dir = tmp(t);
+  const tp = path.join(dir, "t.jsonl");
+  const staleTranscript = pairs(20);
+  fs.writeFileSync(tp, staleTranscript);
+  setCursor(dir, "s1", 40);
+  updateSessionState(dir, "s1", { completedTurns: 20 });
+  const dreamConfig = {
+    ...config,
+    dream: { enabled: true, applyMode: "safe_auto", confidence: 0.9 },
+  };
+  const resetClient = makeFakeClient({});
+  let resetRun;
+  let readCount = 0;
+  const oldClient = makeFakeClient({
+    getMemoryStore: {},
+    addMemories: {},
+    createMemoryDreamTask: { dreamId: "obsolete-read-dream", status: "queued" },
+  });
+
+  await runWriteback(
+    { session_id: "s1", transcript_path: tp },
+    {
+      client: oldClient,
+      config: dreamConfig,
+      stateDir: dir,
+      readTranscript(file) {
+        readCount += 1;
+        const contents = fs.readFileSync(file, "utf8");
+        fs.writeFileSync(file, pairs(2));
+        resetRun = runWriteback(
+          { session_id: "s1", transcript_path: file },
+          { client: resetClient, config: dreamConfig, stateDir: dir },
+        );
+        return contents;
+      },
+    },
+  );
+  await resetRun;
+
+  assert.equal(readCount, 1);
+  assert.equal(getCursor(dir, "s1"), 4);
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 2,
+    lastDreamTurn: 0,
+  });
+  assert.equal(
+    oldClient.calls.filter((call) => call.name === "createMemoryDreamTask").length,
+    0,
+  );
 });
 
 test("assistant_output writes only the exact trusted final response without reading transcript", async (t) => {

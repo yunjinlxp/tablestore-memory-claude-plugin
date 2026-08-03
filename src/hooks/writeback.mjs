@@ -23,10 +23,11 @@ import { runSessionDreams } from "../core/session-dream.mjs";
 import { countCompletedTurns, readNewCompletedTurns } from "../core/transcript.mjs";
 import {
   stateDir as defaultStateDir,
-  getCursor,
-  setCursor,
-  updateSessionState,
   advanceSessionCompletedTurns,
+  getLegacyWritebackSnapshot,
+  checkpointLegacyWritebackCursor,
+  commitLegacySessionCompletedTurns,
+  rebaseLegacySessionDreamProgress,
 } from "../core/state.mjs";
 
 const SAFE_WRITEBACK_FAILURE = Symbol("safeWritebackFailure");
@@ -55,6 +56,7 @@ async function queueAutomaticDream({
   sessionId,
   scope,
   targetTurn,
+  legacyTranscriptEpoch,
 }) {
   return runSessionDreams({
     client,
@@ -65,19 +67,42 @@ async function queueAutomaticDream({
     scope,
     targetTurn,
     leaseTtlMs: config.writeback.claimTtlMs,
+    ...(legacyTranscriptEpoch === undefined ? {} : { legacyTranscriptEpoch }),
   });
 }
 
-async function runLegacyWriteback(input, { client, config, logger, dir, sessionId }) {
+async function runLegacyWriteback(input, {
+  client,
+  config,
+  logger,
+  dir,
+  sessionId,
+  readTranscript,
+}) {
+  const { cursor, legacyTranscriptEpoch } = getLegacyWritebackSnapshot(dir, sessionId);
   let jsonl = "";
-  try { jsonl = fs.readFileSync(input.transcript_path, "utf8"); }
+  try { jsonl = readTranscript(input.transcript_path); }
   catch (e) { logger.warn(`cannot read transcript: ${e?.message || e}`); return; }
 
-  const cursor = getCursor(dir, sessionId);
+  const checkpointCursor = (nextCursor, expectedEpoch = legacyTranscriptEpoch) =>
+    checkpointLegacyWritebackCursor(dir, sessionId, {
+      legacyTranscriptEpoch: expectedEpoch,
+      cursor: nextCursor,
+    }).status === "updated";
   const turnOptions = { lastAssistantMessage: input.last_assistant_message };
   const { messages, messageCursors, newCursor, reset } = readNewCompletedTurns(jsonl, cursor, turnOptions);
-  if (reset) { setCursor(dir, sessionId, newCursor); return; }
-  if (!messages.length) { setCursor(dir, sessionId, newCursor); return; }
+  if (reset) {
+    const rebased = rebaseLegacySessionDreamProgress(dir, sessionId, {
+      taskType: "memory",
+      completedTurns: countCompletedTurns(jsonl, turnOptions),
+      expectedLegacyTranscriptEpoch: legacyTranscriptEpoch,
+      expectedCursor: cursor,
+    });
+    if (rebased.status !== "rebased") return;
+    checkpointCursor(newCursor, rebased.legacyTranscriptEpoch);
+    return;
+  }
+  if (!messages.length) { checkpointCursor(newCursor); return; }
 
   await ensureMemoryStore(client, config);
   const scope = writeScope(config, { sessionId });
@@ -86,12 +111,17 @@ async function runLegacyWriteback(input, { client, config, logger, dir, sessionI
   for (const batch of batches) {
     await addMemories(client, config, { messages: batch, scope, sync: false });
     completedMessages += batch.length;
-    setCursor(dir, sessionId, messageCursors[completedMessages - 1]);
+    if (!checkpointCursor(messageCursors[completedMessages - 1])) return;
   }
-  setCursor(dir, sessionId, newCursor);
+  if (!checkpointCursor(newCursor)) return;
 
   const completedTurns = countCompletedTurns(jsonl, turnOptions);
-  const sessionState = updateSessionState(dir, sessionId, { completedTurns });
+  const committed = commitLegacySessionCompletedTurns(dir, sessionId, {
+    legacyTranscriptEpoch,
+    completedTurns,
+  });
+  if (committed.status !== "updated") return;
+  const sessionState = committed.state;
   if (!config.dream?.enabled || !shouldRunTurnDream(sessionState.lastDreamTurn, completedTurns)) return;
 
   await queueAutomaticDream({
@@ -102,6 +132,7 @@ async function runLegacyWriteback(input, { client, config, logger, dir, sessionI
     sessionId,
     scope,
     targetTurn: sessionState.completedTurns,
+    legacyTranscriptEpoch,
   });
 }
 
@@ -375,14 +406,27 @@ async function runSafeWriteback(input, { client, config, logger, dir, sessionId 
   }
 }
 
-export async function runWriteback(input, { client, config, logger = makeLogger(), stateDir }) {
+export async function runWriteback(input, {
+  client,
+  config,
+  logger = makeLogger(),
+  stateDir,
+  readTranscript = (file) => fs.readFileSync(file, "utf8"),
+}) {
   if (!config.writebackEnabled) return;
   const dir = stateDir ?? defaultStateDir();
   const rawSessionId = String(input.session_id ?? "").trim();
   const mode = config.writeback?.mode ?? "legacy_transcript";
   if (mode === "legacy_transcript") {
     const sessionId = rawSessionId || "__default__";
-    return runLegacyWriteback(input, { client, config, logger, dir, sessionId });
+    return runLegacyWriteback(input, {
+      client,
+      config,
+      logger,
+      dir,
+      sessionId,
+      readTranscript,
+    });
   }
   if (!rawSessionId) {
     logger.warn("safe writeback skipped: missing session_id");

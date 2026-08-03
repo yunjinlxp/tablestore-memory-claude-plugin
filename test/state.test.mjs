@@ -16,6 +16,8 @@ import {
   updateSessionState,
 } from "../src/core/state.mjs";
 
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), "tsm-")); }
 
 function waitForFile(file, timeoutMs = 5000) {
@@ -126,6 +128,183 @@ test("safe completed-turn advances are atomic, monotonic, and reject invalid sna
 
   // Legacy transcript reset semantics remain an explicit non-monotonic patch.
   assert.equal(updateSessionState(dir, "s1", { completedTurns: 3 }).completedTurns, 3);
+});
+
+test("explicit Dream progress rebases discard old coordinates and invalidate the old owner", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rebase = stateModule.rebaseLegacySessionDreamProgress;
+  assert.equal(typeof rebase, "function");
+
+  updateSessionState(dir, "s1", {
+    completedTurns: 21,
+    lastDreamTurn: 10,
+    dreamId: "old-dream",
+  });
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "old-owner",
+    targetTurn: 20,
+    now: 1000,
+    leaseTtlMs: 100,
+  }), { status: "claimed", targetTurn: 20 });
+  assert.deepEqual(stateModule.claimSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "blocked-owner",
+    targetTurn: 21,
+    now: 1010,
+    leaseTtlMs: 100,
+  }), { status: "blocked", targetTurn: 20, pendingTarget: 21 });
+
+  const snapshot = stateModule.getLegacyWritebackSnapshot(dir, "s1");
+  const rebased = rebase(dir, "s1", {
+    taskType: "memory",
+    completedTurns: 2,
+    expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
+    expectedCursor: snapshot.cursor,
+  });
+  assert.equal(rebased.status, "rebased");
+  assert.match(rebased.legacyTranscriptEpoch, UUID_V4);
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 2,
+    lastDreamTurn: 0,
+  });
+  assert.deepEqual(stateModule.claimLegacySessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "stale-legacy-owner",
+    targetTurn: 2,
+    now: 1015,
+    leaseTtlMs: 100,
+    legacyTranscriptEpoch: null,
+  }), { status: "stale" });
+  assert.deepEqual(stateModule.completeSessionDream(dir, "s1", {
+    taskType: "memory",
+    ownerId: "old-owner",
+    targetTurn: 20,
+    dreamId: "late-old-dream",
+    now: 1020,
+  }), { status: "lost" });
+  assert.deepEqual(getSessionState(dir, "s1"), {
+    completedTurns: 2,
+    lastDreamTurn: 0,
+  });
+});
+
+test("Dream progress rebases preserve special session keys and reject invalid counts atomically", (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rebase = stateModule.rebaseLegacySessionDreamProgress;
+  assert.equal(typeof rebase, "function");
+
+  for (const sessionId of ["__proto__", "constructor", "toString"]) {
+    updateSessionState(dir, sessionId, {
+      completedTurns: 3,
+      lastDreamTurn: 2,
+      dreamId: `old-${sessionId}`,
+    });
+    const snapshot = stateModule.getLegacyWritebackSnapshot(dir, sessionId);
+    const rebased = rebase(dir, sessionId, {
+      taskType: "memory",
+      completedTurns: 1,
+      expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
+      expectedCursor: snapshot.cursor,
+    });
+    assert.equal(rebased.status, "rebased");
+    assert.match(rebased.legacyTranscriptEpoch, UUID_V4);
+    assert.deepEqual(getSessionState(dir, sessionId), {
+      completedTurns: 1,
+      lastDreamTurn: 0,
+    });
+    assert.deepEqual(stateModule.checkpointLegacyWritebackCursor(dir, sessionId, {
+      legacyTranscriptEpoch: null,
+      cursor: 9,
+    }), { status: "stale" });
+    assert.deepEqual(stateModule.commitLegacySessionCompletedTurns(dir, sessionId, {
+      legacyTranscriptEpoch: null,
+      completedTurns: 9,
+    }), { status: "stale" });
+    assert.deepEqual(stateModule.checkpointLegacyWritebackCursor(dir, sessionId, {
+      legacyTranscriptEpoch: rebased.legacyTranscriptEpoch,
+      cursor: 1,
+    }), { status: "updated" });
+    assert.equal(getCursor(dir, sessionId), 1);
+    assert.deepEqual(rebase(dir, sessionId, {
+      taskType: "memory",
+      completedTurns: 0,
+      expectedLegacyTranscriptEpoch: snapshot.legacyTranscriptEpoch,
+      expectedCursor: snapshot.cursor,
+    }), { status: "stale" });
+    assert.equal(getCursor(dir, sessionId), 1);
+    assert.deepEqual(getSessionState(dir, sessionId), {
+      completedTurns: 1,
+      lastDreamTurn: 0,
+    });
+  }
+
+  const file = path.join(dir, "session-state.json");
+  const before = fs.readFileSync(file, "utf8");
+  const current = stateModule.getLegacyWritebackSnapshot(dir, "__proto__");
+  for (const completedTurns of [
+    -1,
+    1.5,
+    "2",
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
+    assert.throws(
+      () => rebase(dir, "__proto__", {
+        taskType: "memory",
+        completedTurns,
+        expectedLegacyTranscriptEpoch: current.legacyTranscriptEpoch,
+        expectedCursor: current.cursor,
+      }),
+      /completed turns.*non-negative safe integer/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  assert.throws(
+    () => rebase(dir, "__proto__", {
+      taskType: "profile",
+      completedTurns: 1,
+      expectedLegacyTranscriptEpoch: current.legacyTranscriptEpoch,
+      expectedCursor: current.cursor,
+    }),
+    /Dream task type/i,
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+
+  for (const expectedLegacyTranscriptEpoch of ["not-a-uuid", 42]) {
+    assert.throws(
+      () => rebase(dir, "__proto__", {
+        taskType: "memory",
+        completedTurns: 1,
+        expectedLegacyTranscriptEpoch,
+        expectedCursor: current.cursor,
+      }),
+      /legacy transcript epoch.*UUID or null/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+    assert.equal(getCursor(dir, "__proto__"), current.cursor);
+  }
+  for (const expectedCursor of [-1, 1.5, "1", Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => rebase(dir, "__proto__", {
+        taskType: "memory",
+        completedTurns: 1,
+        expectedLegacyTranscriptEpoch: current.legacyTranscriptEpoch,
+        expectedCursor,
+      }),
+      /cursor.*non-negative safe integer/i,
+    );
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+    assert.equal(getCursor(dir, "__proto__"), current.cursor);
+  }
+
+  const persisted = JSON.parse(before);
+  for (const sessionId of ["__proto__", "constructor", "toString"]) {
+    assert.equal(Object.hasOwn(persisted, sessionId), true);
+  }
 });
 
 test("session Dream leases are atomic, expirable, retryable, and owner-committed", (t) => {

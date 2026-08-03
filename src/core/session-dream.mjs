@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { runDream } from "./dream.mjs";
 import {
   claimSessionDream,
+  claimLegacySessionDream,
   renewSessionDream,
   releaseSessionDream,
   completeSessionDream,
@@ -58,15 +59,20 @@ export async function runSessionDreams({
   scope,
   targetTurn,
   leaseTtlMs,
+  legacyTranscriptEpoch,
 }) {
   const taskType = "memory";
   const ownerId = randomUUID();
-  const reservation = claimSessionDream(dir, sessionId, {
+  const claim = legacyTranscriptEpoch === undefined
+    ? claimSessionDream
+    : claimLegacySessionDream;
+  const reservation = claim(dir, sessionId, {
     taskType,
     ownerId,
     targetTurn,
     now: Date.now(),
     leaseTtlMs,
+    ...(legacyTranscriptEpoch === undefined ? {} : { legacyTranscriptEpoch }),
   });
   if (reservation.status !== "claimed") return reservation;
 
