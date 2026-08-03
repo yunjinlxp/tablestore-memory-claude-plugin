@@ -380,6 +380,30 @@ const sessionsFile = (dir) => path.join(dir, "session-state.json");
 
 function readStateMap(file) {
   const source = readJson(file);
+  return stateMapFrom(source);
+}
+
+function readStateMapStrict(file) {
+  let content;
+  try {
+    content = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return Object.create(null);
+    throw new Error("cannot read local state JSON");
+  }
+  let source;
+  try {
+    source = JSON.parse(content);
+  } catch {
+    throw new Error("cannot read local state JSON: invalid JSON");
+  }
+  if (source == null || typeof source !== "object" || Array.isArray(source)) {
+    throw new Error("invalid local state JSON: root must be an object");
+  }
+  return stateMapFrom(source);
+}
+
+function stateMapFrom(source) {
   const output = Object.create(null);
   if (source == null || typeof source !== "object" || Array.isArray(source)) return output;
   for (const key of Object.keys(source)) {
@@ -920,6 +944,13 @@ export function getSessionState(dir, sessionId, taskType = "memory") {
   dreamTaskType(taskType);
   return publicSessionState(
     normalizeSessionState(stateMapValue(readStateMap(sessionsFile(dir)), sessionId)),
+    taskType,
+  );
+}
+export function getSessionStateForDiagnostics(dir, sessionId, taskType = "memory") {
+  dreamTaskType(taskType);
+  return publicSessionState(
+    normalizeSessionState(stateMapValue(readStateMapStrict(sessionsFile(dir)), sessionId)),
     taskType,
   );
 }

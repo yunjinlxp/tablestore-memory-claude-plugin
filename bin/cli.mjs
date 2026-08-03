@@ -13,7 +13,12 @@ import {
   runDream,
   validateDreamOptions,
 } from "../src/core/dream.mjs";
-import { safeErrorCategory } from "../src/core/error-category.mjs";
+import { summarizeCaptureState } from "../src/core/capture-state.mjs";
+import {
+  stateDir as defaultStateDir,
+  getSessionStateForDiagnostics,
+} from "../src/core/state.mjs";
+import { categorizedError, safeErrorCategory } from "../src/core/error-category.mjs";
 
 const RUN_ID = () => `cli-${process.pid}-${Math.floor(Date.now() / 1000)}`;
 const DREAM_ARGUMENT_ERRORS = new Map([
@@ -51,11 +56,42 @@ export async function cmdAdd(args, { client, config }) {
   return { ok: true, scope };
 }
 
-export async function cmdDoctor(args, { client, config }) {
-  const result = { ok: false, endpoint: config.endpoint, instanceName: config.instanceName, store: null, sample: [] };
+export async function cmdDoctor(args, { client, config, stateDir = defaultStateDir() }) {
+  const values = canonicalDreamArguments(args);
+  const taskType = config.dream?.taskType ?? "memory";
+  let capture;
+  try {
+    capture = summarizeCaptureState(
+      stateDir,
+      config.writeback?.dynamicMetadata ?? {},
+      { retentionHours: config.writeback?.pendingRetentionHours ?? 168 },
+    );
+    for (const session of capture.sessions) {
+      const dream = getSessionStateForDiagnostics(stateDir, session.sessionId, taskType);
+      session.dream = {
+        lastDreamRecord: dream.lastDreamTurn,
+        ...(Object.hasOwn(dream, "dreamId") ? { dreamId: dream.dreamId } : {}),
+        ...(Object.hasOwn(dream, "dreamStatus") ? { status: dream.dreamStatus } : {}),
+        lastError: dream.dreamLastError ?? "",
+      };
+    }
+  } catch (error) {
+    throw categorizedError("local diagnostics failed", error, "LocalDiagnosticsError");
+  }
+  const result = {
+    ok: false,
+    endpoint: config.endpoint,
+    instanceName: config.instanceName,
+    writebackMode: config.writeback?.mode ?? "legacy_transcript",
+    dreamTaskType: taskType,
+    dreamConfigError: config.dream?.configError ?? "",
+    store: null,
+    sample: [],
+    capture,
+  };
   await ensureMemoryStore(client, config);
   result.store = await client.getMemoryStore({ memoryStoreName: config.storeName });
-  const scope = readScope(config, { uid: args.uid });
+  const scope = readScope(config, { uid: values.uid });
   const list = await client.listMemories({ memoryStoreName: config.storeName, scope, limit: 3 });
   result.sample = list?.memories ?? list?.results ?? [];
   result.ok = true;
@@ -113,7 +149,9 @@ export async function main(argv = process.argv.slice(2)) {
     const out = await COMMANDS[cmd]({ ...values, _: positionals }, { client, config });
     process.stdout.write(JSON.stringify(values.quiet ? (out.results ?? out) : out, null, 2) + "\n");
   } catch (e) {
-    if (cmd === "dream") logger.error(`dream failed: ${safeErrorCategory(e)}`);
+    if (cmd === "dream" || cmd === "doctor") {
+      logger.error(`${cmd} failed: ${safeErrorCategory(e)}`);
+    }
     else logger.error(`${cmd} failed: ${e?.message || e}`);
     process.exit(1);
     return;

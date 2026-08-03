@@ -8,6 +8,14 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { cmdSearch, cmdAdd, cmdDoctor, cmdDream, main } from "../bin/cli.mjs";
 import { makeFakeClient } from "./helpers/fake-client.mjs";
+import {
+  claimRecords,
+  enqueueRecord,
+  registerPrompt,
+  releaseClaim,
+  setMetadataByToken,
+} from "../src/core/capture-state.mjs";
+import { updateSessionState } from "../src/core/state.mjs";
 
 const config = { storeName: "s", appId: "a", tenantId: "t", agentId: "g",
   searchTopK: 5, enableRerank: true, includeScores: true, autoCreateStore: true,
@@ -19,7 +27,7 @@ function tmp(t) {
   return dir;
 }
 
-function runCli(t, args, { scenario = "ok" } = {}) {
+function runCli(t, args, { scenario = "ok", command = "dream" } = {}) {
   const home = tmp(t);
   const callsFile = path.join(home, "calls.jsonl");
   const loaderPath = path.join(home, "client-loader.mjs");
@@ -52,6 +60,11 @@ function runCli(t, args, { scenario = "ok" } = {}) {
                 return {};
               },
               async createMemoryStore(body) { record("createMemoryStore", body); return {}; },
+              async listMemories(body) {
+                record("listMemories", body);
+                if (process.env.TEST_CLI_SCENARIO === "list") throw failure();
+                return { memories: [] };
+              },
               async createMemoryDreamTask(body) {
                 record("createMemoryDreamTask", body);
                 if (process.env.TEST_CLI_SCENARIO === "dream") throw failure();
@@ -68,7 +81,7 @@ function runCli(t, args, { scenario = "ok" } = {}) {
     "--experimental-loader",
     pathToFileURL(loaderPath).href,
     fileURLToPath(new URL("../bin/cli.mjs", import.meta.url)),
-    "dream",
+    command,
     ...args,
   ], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
@@ -109,11 +122,244 @@ test("cmdAdd writes text with concrete scope and uid override", async () => {
   assert.ok(b.scope.runId && b.scope.runId !== "*");
 });
 
-test("cmdDoctor reports endpoint and store", async () => {
+test("cmdDoctor reports endpoint and store with empty local diagnostics", async (t) => {
+  const dir = tmp(t);
   const client = makeFakeClient({ getMemoryStore: { memoryStoreName: "s" }, listMemories: { memories: [] } });
-  const out = await cmdDoctor({}, { client, config: { ...config, endpoint: "https://i", instanceName: "i" } });
+  const out = await cmdDoctor({}, {
+    client,
+    config: { ...config, endpoint: "https://i", instanceName: "i" },
+    stateDir: dir,
+  });
   assert.equal(out.ok, true);
   assert.equal(out.store.memoryStoreName, "s");
+  assert.equal(out.writebackMode, "legacy_transcript");
+  assert.equal(out.dreamTaskType, "memory");
+  assert.equal(out.dreamConfigError, "");
+  assert.deepEqual(out.capture, { sessions: [] });
+});
+
+test("cmdDoctor reports pending metadata and configured Dream state without values", async (t) => {
+  const dir = tmp(t);
+  const schema = { cluster: { description: "cluster", required: true } };
+  registerPrompt(dir, "s1", "question", { tokenFactory: () => "token" });
+  setMetadataByToken(dir, "token", { cluster: "secret-cluster" }, schema);
+  enqueueRecord(dir, "s1", {
+    id: "s1:1",
+    sequence: 1,
+    mode: "assistant_output",
+    capturedAt: Date.now(),
+    messages: [{ role: "assistant", content: "secret-answer", messageId: "m1" }],
+  }, { pendingMaxRecords: 1000, pendingMaxBytes: 10485760 });
+  updateSessionState(dir, "s1", {
+    completedTurns: 10,
+    lastDreamTurn: 9,
+    dreamId: "d-memory-hidden",
+    dreamStatus: "completed",
+    dreamLastError: "",
+  }, "memory");
+  updateSessionState(dir, "s1", {
+    completedTurns: 10,
+    lastDreamTurn: 5,
+    dreamId: "d-skill",
+    dreamStatus: "queued",
+    dreamLastError: "",
+  }, "skill");
+  const client = makeFakeClient({
+    getMemoryStore: { memoryStoreName: "s" },
+    listMemories: { memories: [] },
+  });
+
+  const out = await cmdDoctor({}, {
+    client,
+    stateDir: dir,
+    config: {
+      ...config,
+      endpoint: "https://i",
+      instanceName: "i",
+      writeback: {
+        mode: "assistant_output",
+        dynamicMetadata: schema,
+        pendingRetentionHours: 168,
+      },
+      dream: { ...config.dream, taskType: "skill", configError: "" },
+    },
+  });
+
+  assert.equal(out.writebackMode, "assistant_output");
+  assert.equal(out.dreamTaskType, "skill");
+  assert.equal(out.dreamConfigError, "");
+  assert.deepEqual(out.capture.sessions, [{
+    sessionId: "s1",
+    resolvedKeys: ["cluster"],
+    unresolvedRequiredKeys: [],
+    pendingRecords: 1,
+    pendingBytes: Buffer.byteLength("secret-answer", "utf8"),
+    expiredPendingRecords: 0,
+    uploadedRecords: 0,
+    uploadedBatches: 0,
+    capturePaused: false,
+    lastError: "",
+    dream: {
+      lastDreamRecord: 5,
+      dreamId: "d-skill",
+      status: "queued",
+      lastError: "",
+    },
+  }]);
+  const serialized = JSON.stringify(out);
+  for (const secret of [
+    "secret-cluster",
+    "token",
+    "question",
+    "secret-answer",
+    "m1",
+    "d-memory-hidden",
+  ]) {
+    assert.doesNotMatch(serialized, new RegExp(secret));
+  }
+});
+
+test("cmdDoctor reports unresolved expired paused uploads and only the configured Dream type", async (t) => {
+  const dir = tmp(t);
+  const schema = { cluster: { description: "cluster", required: true } };
+  registerPrompt(dir, "s1", "missing-metadata-prompt", {
+    tokenFactory: () => "missing-metadata-token",
+  });
+  const limits = { pendingMaxRecords: 1, pendingMaxBytes: 10485760 };
+  enqueueRecord(dir, "s1", {
+    id: "s1:1",
+    sequence: 1,
+    mode: "assistant_output",
+    capturedAt: 0,
+    messages: [{
+      role: "assistant",
+      content: "expired-output-canary",
+      messageId: "expired-message-canary",
+    }],
+  }, limits);
+  enqueueRecord(dir, "s1", {
+    id: "s1:2",
+    sequence: 2,
+    mode: "assistant_output",
+    capturedAt: Date.now(),
+    messages: [{ role: "assistant", content: "rejected-output", messageId: "rejected-id" }],
+  }, limits);
+  claimRecords(dir, "s1", { claimId: "upload-claim", now: 1000, claimTtlMs: 100 });
+  releaseClaim(dir, "s1", "upload-claim", {
+    code: "ECONNRESET",
+    message: "raw-upload-error-canary",
+  });
+  for (const [taskType, lastDreamTurn, dreamId] of [
+    ["memory", 8, "d-memory-hidden"],
+    ["skill", 7, "d-skill-hidden"],
+    ["profile", 6, "d-profile"],
+  ]) {
+    updateSessionState(dir, "s1", {
+      completedTurns: 10,
+      lastDreamTurn,
+      dreamId,
+      dreamStatus: "queued",
+      dreamLastError: "network",
+    }, taskType);
+  }
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  const out = await cmdDoctor({}, {
+    client,
+    stateDir: dir,
+    config: {
+      ...config,
+      writeback: { mode: "assistant_output", dynamicMetadata: schema, pendingRetentionHours: 1 },
+      dream: { ...config.dream, taskType: "profile", configError: "" },
+    },
+  });
+
+  const [session] = out.capture.sessions;
+  assert.deepEqual(session.unresolvedRequiredKeys, ["cluster"]);
+  assert.equal(session.pendingRecords, 1);
+  assert.ok(session.pendingBytes > 0);
+  assert.equal(session.expiredPendingRecords, 1);
+  assert.equal(session.uploadedBatches, 0);
+  assert.equal(session.capturePaused, true);
+  assert.equal(session.lastError, "network");
+  assert.deepEqual(session.dream, {
+    lastDreamRecord: 6,
+    dreamId: "d-profile",
+    status: "queued",
+    lastError: "network",
+  });
+  const serialized = JSON.stringify(out);
+  for (const secret of [
+    "missing-metadata-prompt",
+    "missing-metadata-token",
+    "expired-output-canary",
+    "expired-message-canary",
+    "raw-upload-error-canary",
+    "rejected-output",
+    "rejected-id",
+    "d-memory-hidden",
+    "d-skill-hidden",
+  ]) {
+    assert.doesNotMatch(serialized, new RegExp(secret));
+  }
+});
+
+test("cmdDoctor fails closed on corrupt local state without exposing its content", async (t) => {
+  const dir = tmp(t);
+  const corrupt = "local-state-secret-canary is not JSON";
+  fs.writeFileSync(path.join(dir, "capture-state.json"), corrupt);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "local diagnostics failed: unknown"
+      && !error.stack.includes("local-state-secret-canary"),
+  );
+  assert.deepEqual(client.calls, []);
+  assert.equal(fs.readFileSync(path.join(dir, "capture-state.json"), "utf8"), corrupt);
+});
+
+test("cmdDoctor fails closed on corrupt Dream state without exposing its content", async (t) => {
+  const dir = tmp(t);
+  enqueueRecord(dir, "s1", {
+    id: "s1:1",
+    sequence: 1,
+    mode: "assistant_output",
+    capturedAt: Date.now(),
+    messages: [{ role: "assistant", content: "pending-output", messageId: "pending-id" }],
+  }, { pendingMaxRecords: 10, pendingMaxBytes: 1000 });
+  const corrupt = "dream-state-secret-canary is not JSON";
+  fs.writeFileSync(path.join(dir, "session-state.json"), corrupt);
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor({}, { client, config, stateDir: dir }),
+    (error) => error.message === "local diagnostics failed: unknown"
+      && !error.stack.includes("dream-state-secret-canary"),
+  );
+  assert.deepEqual(client.calls, []);
+  assert.equal(fs.readFileSync(path.join(dir, "session-state.json"), "utf8"), corrupt);
+});
+
+test("cmdDoctor rejects argument accessors before local or remote work", async (t) => {
+  const dir = tmp(t);
+  let getterCalls = 0;
+  const args = {};
+  Object.defineProperty(args, "uid", {
+    enumerable: true,
+    get() {
+      getterCalls += 1;
+      return "alice";
+    },
+  });
+  const client = makeFakeClient({ getMemoryStore: {}, listMemories: { memories: [] } });
+
+  await assert.rejects(
+    () => cmdDoctor(args, { client, config, stateDir: dir }),
+    /data property/i,
+  );
+  assert.equal(getterCalls, 0);
+  assert.deepEqual(client.calls, []);
 });
 
 test("cmdDream creates one-call profile task for tenant scope", async () => {
@@ -325,6 +571,20 @@ for (const [scenario, category] of [["store", "auth"], ["dream", "network"]]) {
   });
 }
 
+for (const [scenario, category] of [["store", "auth"], ["list", "network"]]) {
+  test(`CLI sanitizes doctor ${scenario} failures to a safe category`, (t) => {
+    const result = runCli(t, [], { scenario, command: "doctor" });
+
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, `tablestore-memory-cli: doctor failed: ${category}\n`);
+    assert.doesNotMatch(
+      `${result.stdout}${result.stderr}`,
+      /cli-(?:sdk|secret|instructions|endpoint|instance)-canary/,
+    );
+  });
+}
+
 test("dream command documents task overrides and memory-only apply mode", () => {
   const document = fs.readFileSync(
     fileURLToPath(new URL("../commands/dream.md", import.meta.url)),
@@ -338,5 +598,31 @@ test("dream command documents task overrides and memory-only apply mode", () => 
   assert.match(
     document,
     /!`node "\$\{CLAUDE_PLUGIN_ROOT\}\/dist\/cli\.mjs" dream \$ARGUMENTS`/,
+  );
+});
+
+test("doctor command documents safe capture and configured Dream diagnostics", () => {
+  const document = fs.readFileSync(
+    fileURLToPath(new URL("../commands/doctor.md", import.meta.url)),
+    "utf8",
+  );
+  for (const pattern of [
+    /writeback mode/i,
+    /Dream task type/i,
+    /Dream configuration error/i,
+    /Dream ID, status, and error/i,
+    /pending record and byte counts/i,
+    /uploaded batch count/i,
+    /unresolved required metadata key names/i,
+    /expired pending record count/i,
+    /capturePaused/i,
+    /last upload error/i,
+    /metadata values.*prompt.*output content.*never shown/is,
+  ]) {
+    assert.match(document, pattern);
+  }
+  assert.match(
+    document,
+    /!`node "\$\{CLAUDE_PLUGIN_ROOT\}\/dist\/cli\.mjs" doctor`/,
   );
 });
